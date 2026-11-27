@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>워프레임 도우미</title>
+<link rel="icon" href="/favicon.ico">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <img src="/static/app.png" alt="" width="30" height="30">
+    <div>
+      <div class="brand-title">워프레임 도우미</div>
+      <div class="brand-sub" id="accountLine">계정 연결 전</div>
+    </div>
+  </div>
+  <nav class="tabs" id="tabs" aria-label="화면">
+    <button type="button" data-view="collection" class="on">컬렉션</button>
+    <button type="button" data-view="world">월드</button>
+    <button type="button" data-view="riven">리벤</button>
+    <button type="button" data-view="chores">숙제<span class="tab-n" id="choresBadge" hidden></span></button>
+  </nav>
+  <div class="top-actions">
+    <button class="btn primary" id="syncBtn" type="button">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 0 1-13.7 5.7M4 12a8 8 0 0 1 13.7-5.7M18 2v4.5h-4.5M6 22v-4.5h4.5"/></svg>
+      <span>동기화</span>
+    </button>
+    <div class="menu-wrap">
+      <button class="icon-btn" id="menuBtn" type="button" aria-label="메뉴" aria-haspopup="true">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>
+      </button>
+      <div class="menu" id="menu" hidden>
+        <button type="button" data-act="connect">계정 다시 연결</button>
+        <button type="button" data-act="import">예전 엑셀 체크 가져오기</button>
+        <button type="button" data-act="catalog">무기 목록·얻는 법 업데이트</button>
+        <button type="button" data-act="folder">설정 폴더 열기</button>
+        <div class="menu-foot" id="menuFoot"></div>
+      </div>
+    </div>
+  </div>
+</header>
+
+<div class="update-bar" id="updateBar" hidden></div>
+
+<main class="view" id="view-collection">
+  <div class="banner" id="banner" hidden></div>
+
+  <section class="stats" id="stats" aria-label="진행 현황"></section>
+
+  <section class="toolbar">
+    <div class="search">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="q" type="search" placeholder="이름으로 찾기 (한글·영문)" autocomplete="off">
+    </div>
+    <div class="seg" id="statusSeg" role="group" aria-label="마스터리 상태">
+      <button type="button" data-v="all" class="on">전체</button>
+      <button type="button" data-v="todo">미완료</button>
+      <button type="button" data-v="done">완료</button>
+      <button type="button" data-v="check">확인 필요</button>
+    </div>
+    <select id="ownSel" aria-label="보유">
+      <option value="all">보유: 전체</option>
+      <option value="own">보유한 것</option>
+      <option value="not">없는 것</option>
+    </select>
+    <select id="catSel" aria-label="분류"></select>
+    <select id="sortSel" aria-label="정렬">
+      <option value="default">기본 순서</option>
+      <option value="name">이름순</option>
+      <option value="tier">등급 높은 순</option>
+      <option value="mr">MR 낮은 순</option>
+      <option value="rank">진행도 높은 순</option>
+    </select>
+    <span class="count" id="count"></span>
+  </section>
+
+  <section class="grid" id="grid" aria-live="polite"></section>
+  <div class="empty" id="empty" hidden>조건에 맞는 항목이 없어요.</div>
+</main>
+
+<!-- 월드 -->
+<main class="view" id="view-world" hidden>
+  <div class="view-head">
+    <h1>월드 <small id="worldWhen"></small></h1>
+    <button class="btn" type="button" id="worldRefresh">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 0 1-13.7 5.7M4 12a8 8 0 0 1 13.7-5.7M18 2v4.5h-4.5M6 22v-4.5h4.5"/></svg>
+      <span>새로 고침</span>
+    </button>
+  </div>
+  <div class="banner warn" id="worldError" hidden></div>
+  <div class="world-grid">
+    <section class="panel" id="fissurePanel">
+      <div class="panel-head">
+        <h2>균열</h2>
+        <div class="seg" id="fissureSeg" role="group" aria-label="균열 종류">
+          <button type="button" data-v="normal" class="on">일반</button>
+          <button type="button" data-v="hard">강철의 길</button>
+          <button type="button" data-v="storm">보이드 폭풍</button>
+        </div>
+      </div>
+      <div id="fissureList" class="fis-list"></div>
+    </section>
+    <div class="world-side">
+      <section class="panel" id="arbPanel"></section>
+      <section class="panel" id="alertPanel"></section>
+      <section class="panel" id="sortiePanel"></section>
+      <section class="panel" id="archonPanel"></section>
+      <section class="panel" id="baroPanel"></section>
+    </div>
+  </div>
+</main>
+
+<!-- 리벤 -->
+<main class="view" id="view-riven" hidden>
+  <div class="view-head">
+    <h1>리벤 <small>추천 옵션 · 목표 · 수치 판정</small></h1>
+  </div>
+  <div class="riven-grid">
+    <div class="riven-main">
+      <section class="panel">
+        <div class="panel-head"><h2>무기</h2></div>
+        <div class="picker">
+          <div class="search">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input id="rivenQ" type="search" placeholder="리벤을 돌릴 무기 이름 (한글·영문)" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="rivenList">
+          </div>
+          <div class="pick-list" id="rivenList" role="listbox" hidden></div>
+        </div>
+        <div id="rivenWeapon" class="r-weapon"></div>
+      </section>
+      <section class="panel" id="rivenRec" hidden></section>
+      <section class="panel" id="rivenManual" hidden>
+        <div class="panel-head"><h2>수치 판정 <small>게임에 보이는 옵션을 넣어 보세요</small></h2></div>
+        <div id="manualRows" class="manual-rows"></div>
+        <div class="manual-foot">
+          <label>리벤 랭크 <select id="manualRank">
+            <option value="auto">자동 추정</option>
+            <option value="0">0 (순환할 때)</option><option value="1">1</option><option value="2">2</option><option value="3">3</option>
+            <option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8 (최대)</option>
+          </select></label>
+          <button class="btn primary" type="button" id="manualGo">판정</button>
+        </div>
+        <div id="manualOut"></div>
+      </section>
+    </div>
+    <aside class="riven-side">
+      <section class="panel" id="overlayPanel"></section>
+      <section class="panel" id="lastPanel" hidden></section>
+      <section class="panel guide">
+        <h2>등급 기준</h2>
+        <p>같은 옵션이 나올 수 있는 범위(최저 0% ~ 최고 100%) 안에서 어디쯤인지로 나눠요.</p>
+        <div class="grade-scale">
+          <span class="g g-best">최상옵 90+</span><span class="g g-good">상옵 70+</span><span class="g g-mid">중옵 40+</span><span class="g g-low">중하옵 15+</span><span class="g g-bad">하옵</span>
+        </div>
+        <p class="fine">마이너스 옵션은 작을수록 좋아서 거꾸로 계산해요. 2026년 10월부터 모든 무기의 리벤 성향이 같아서(1.2) 무기마다 따로 보정하지 않아요.</p>
+      </section>
+    </aside>
+  </div>
+</main>
+
+<!-- 숙제 -->
+<main class="view" id="view-chores" hidden>
+  <div class="view-head">
+    <h1>숙제 <small id="choresSummary"></small></h1>
+    <div class="head-actions">
+      <button class="btn" type="button" id="choreAdd">+ 항목 추가</button>
+    </div>
+  </div>
+  <div class="reset-line" id="resetLine"></div>
+  <div class="chores-grid">
+    <div class="chores-main" id="choreLists"></div>
+    <aside class="chores-side">
+      <section class="panel" id="pulsePanel"></section>
+    </aside>
+  </div>
+</main>
+
+<div class="scrim" id="scrim" hidden></div>
+<aside class="drawer" id="drawer" aria-hidden="true">
+  <button class="icon-btn close" id="drawerClose" type="button" aria-label="닫기">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+  </button>
+  <div id="drawerBody"></div>
+</aside>
+
+<!-- 계정 연결 -->
+<div class="modal" id="connectModal" hidden role="dialog" aria-modal="true" aria-labelledby="connectTitle">
+  <div class="modal-card">
+    <h2 id="connectTitle">계정 연결 <small>처음 한 번만</small></h2>
+    <p class="lead" id="connectLead">워프레임 홈페이지에 로그인만 하면 자동으로 연결돼요.</p>
+    <button class="btn primary big" type="button" id="loginBtn">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3"/></svg>
+      <span>로그인 창 열기</span>
+    </button>
+    <ul class="bullets">
+      <li>새 창에 <b>진짜 warframe.com</b> 로그인 화면이 열려요. 주소창으로 확인할 수 있어요.</li>
+      <li>로그인하면 창이 저절로 닫히고 연결이 끝나요.</li>
+      <li>비밀번호는 홈페이지에만 입력해요. 이 프로그램은 보지도 저장하지도 않아요.</li>
+    </ul>
+    <div class="watch" id="connectWatch"><span class="dot"></span><span>[로그인 창 열기]를 눌러 주세요</span></div>
+
+    <details class="alt" id="altConnect">
+      <summary>로그인 창이 안 열리거나 안 될 때 (다른 방법)</summary>
+      <ol class="steps">
+        <li><span class="num">1</span><div><button class="btn" type="button" data-open="home">워프레임 홈페이지 열기</button><div class="hint">평소 쓰는 브라우저에서 로그인돼 있으면 돼요.</div></div></li>
+        <li><span class="num">2</span><div><button class="btn" type="button" id="copyCmd">명령 한 줄 복사</button></div></li>
+        <li><span class="num">3</span><div><b>홈페이지에서 <kbd>F12</kbd> → 콘솔(Console) → <kbd>Ctrl</kbd>+<kbd>V</kbd> → <kbd>Enter</kbd></b>
+          <div class="hint">처음엔 <code>붙여넣기 허용</code>(또는 <code>allow pasting</code>)을 입력하라고 나와요. 입력하고 Enter 후 다시 붙여 넣으세요. "복사됨!"이 나오면 자동으로 연결돼요.</div></div></li>
+      </ol>
+      <textarea id="connectPaste" rows="2" placeholder="계정 번호(24자리)를 알고 있으면 여기에 Ctrl+V"></textarea>
+    </details>
+    <p class="fine">스팀으로만 접속해서 홈페이지 비밀번호를 모르면, 로그인 화면의 비밀번호 재설정(계정 이메일로 메일이 와요)으로 만들 수 있어요.</p>
+    <div class="modal-actions"><button class="btn ghost" type="button" data-close>닫기</button></div>
+  </div>
+</div>
+
+<!-- 브라우저로 받기 -->
+<div class="modal" id="browserModal" hidden role="dialog" aria-modal="true" aria-labelledby="browserTitle">
+  <div class="modal-card">
+    <h2 id="browserTitle">브라우저로 내 정보 받기</h2>
+    <p class="lead" id="browserLead">워프레임 서버에서 바로 받지 못했어요. 브라우저로 열어서 복사해 오면 돼요.</p>
+    <ol class="steps">
+      <li><span class="num">1</span><div><button class="btn" type="button" data-open="profile">내 정보 페이지 열기</button><div class="hint">글자가 잔뜩 나오면 정상이에요</div></div></li>
+      <li><span class="num">2</span><div><b>열린 페이지에서 <kbd>Ctrl</kbd>+<kbd>A</kbd> → <kbd>Ctrl</kbd>+<kbd>C</kbd></b><div class="hint">복사하면 자동으로 동기화돼요</div></div></li>
+    </ol>
+    <div class="watch" id="browserWatch"><span class="dot"></span><span>복사하기를 기다리는 중…</span></div>
+    <textarea id="browserPaste" rows="2" placeholder="자동으로 안 되면 여기를 누르고 Ctrl+V"></textarea>
+    <p class="fine">파이어폭스는 화면 위쪽 '원본 데이터(Raw Data)'를 누른 뒤 복사하세요. 새로고침은 여러 번 하지 마세요.</p>
+    <div class="modal-actions"><button class="btn ghost" type="button" data-close>닫기</button></div>
+  </div>
+</div>
+
+<div class="offline" id="offline" hidden>
+  <div class="modal-card">
+    <h2>프로그램이 꺼졌어요</h2>
+    <p class="lead">이 창을 닫고 프로그램을 다시 실행해 주세요.</p>
+  </div>
+</div>
+
+<!-- 숙제 항목 편집 -->
+<div class="modal" id="choreModal" hidden role="dialog" aria-modal="true" aria-labelledby="choreTitle">
+  <form class="modal-card" id="choreForm">
+    <h2 id="choreTitle">항목 편집</h2>
+    <input type="hidden" name="id">
+    <label class="field">이름<input name="name" required maxlength="60" placeholder="예: 칼의 주둔지"></label>
+    <div class="field-row">
+      <label class="field">주기<select name="cycle">
+        <option value="daily">매일 (오전 9시 초기화)</option>
+        <option value="weekly">매주 (월요일 오전 9시 초기화)</option>
+        <option value="hours">N시간마다 (체크한 때부터)</option>
+        <option value="tickets">입장권 (매주 받고, 안 쓰면 쌓임)</option>
+      </select></label>
+      <label class="field" data-for="daily weekly">횟수<input name="max" type="number" min="1" max="99" value="1"></label>
+      <label class="field" data-for="hours">몇 시간마다<input name="hours" type="number" min="1" max="168" value="8"></label>
+      <label class="field" data-for="tickets">매주 받는 장수<input name="perWeek" type="number" min="1" max="20" value="3"></label>
+      <label class="field" data-for="tickets">최대 보관<input name="cap" type="number" min="1" max="99" value="6"></label>
+    </div>
+    <div class="field-row">
+      <label class="field">묶음<select name="group"><option value="mission">미션</option><option value="exchange">교환</option></select></label>
+      <label class="check"><input type="checkbox" name="canGraduate"> 졸업 가능 (보상을 다 모으면 목록에서 뺄 수 있게)</label>
+    </div>
+    <label class="field">메모<input name="note" maxlength="200" placeholder="예: 드리프터 캠프"></label>
+    <div class="modal-actions">
+      <button class="btn ghost danger" type="button" id="choreDelete">지우기</button>
+      <span class="spacer"></span>
+      <button class="btn ghost" type="button" data-close>취소</button>
+      <button class="btn primary" type="submit">저장</button>
+    </div>
+  </form>
+</div>
+
+<input type="file" id="importFile" accept=".xlsx" hidden>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<script src="/static/app.js"></script>
+<script src="/static/extra.js"></script>
+</body>
+</html>

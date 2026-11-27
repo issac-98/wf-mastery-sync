@@ -1,0 +1,607 @@
+"use strict";
+(() => {
+  const TOKEN = new URLSearchParams(location.search).get("t") || "";
+  const SLOTS = [
+    { id: "warframe", name: "워프레임" },
+    { id: "primary", name: "주무기" },
+    { id: "secondary", name: "보조무기" },
+    { id: "melee", name: "근접무기" },
+  ];
+  const CATS = ["프라임", "인카논", "쿠바", "코다", "일반", "신규"];
+  const TIER_ORDER = { "S+": 0, S: 1, A: 2, B: 3, C: 4, D: 5 };
+  const $ = (s, el = document) => el.querySelector(s);
+  const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  const ui = { slot: "warframe", status: "all", own: "all", cat: "all", sort: "default", q: "" };
+  let STATE = null;
+  let ITEMS = [];
+  let byKey = new Map();
+  let openKey = null;
+
+  // ------------------------------------------------------------------ API
+  async function api(path, body) {
+    const opt = { headers: { "X-Token": TOKEN } };
+    if (body !== undefined) {
+      opt.method = "POST";
+      opt.headers["Content-Type"] = "application/json";
+      opt.body = JSON.stringify(body);
+    }
+    const res = await fetch(path, opt);
+    return res.json();
+  }
+
+  function toast(html, kind = "", ms = 4200) {
+    const el = document.createElement("div");
+    el.className = `toast ${kind}`;
+    el.innerHTML = html;
+    $("#toasts").appendChild(el);
+    setTimeout(() => el.remove(), ms);
+  }
+
+  // ------------------------------------------------------------------ 상태
+  function ago(sec) {
+    const d = Math.max(0, Math.floor(Date.now() / 1000 - sec));
+    if (d < 60) return "방금";
+    if (d < 3600) return `${Math.floor(d / 60)}분 전`;
+    if (d < 86400) return `${Math.floor(d / 3600)}시간 전`;
+    return `${Math.floor(d / 86400)}일 전`;
+  }
+
+  function renderHeader() {
+    const s = STATE;
+    let line = "계정 연결 전";
+    if (s.account.connected) {
+      const name = s.lastSync?.name || s.account.nickname;
+      const parts = [];
+      parts.push(name ? esc(name) : `계정 ${esc(s.account.short)}`);
+      if (s.lastSync?.mr) parts.push(`MR ${s.lastSync.mr}`);
+      parts.push(s.lastSync ? `${ago(s.lastSync.time)} 동기화` : "아직 동기화 안 함");
+      line = parts.join(" · ");
+    }
+    $("#accountLine").innerHTML = line;
+    $("#menuFoot").textContent = `v${s.version} · 목록 ${s.catalog.date} (${s.catalog.source})`;
+    const banner = $("#banner");
+    const sync = $("#syncBtn");
+    sync.classList.toggle("pulse", s.account.connected && !s.synced);
+    if (!s.account.connected) {
+      banner.hidden = false;
+      banner.innerHTML = `<span>먼저 <b>계정 연결</b>을 해 주세요. 처음 한 번만 하면 돼요.</span><button class="btn" type="button" id="bannerConnect">계정 연결</button>`;
+      $("#bannerConnect").onclick = openConnect;
+    } else if (!s.synced) {
+      banner.hidden = false;
+      banner.innerHTML = `<span>오른쪽 위 <b>동기화</b>를 누르면 마스터리 완료가 자동으로 채워져요.</span>`;
+    } else {
+      banner.hidden = true;
+    }
+  }
+
+  function renderStats() {
+    const sum = STATE.summary;
+    $("#stats").innerHTML = SLOTS.map(({ id, name }) => {
+      const s = sum[id] || { total: 0, mastered: 0, owned: 0 };
+      const pct = s.total ? Math.round((s.mastered / s.total) * 100) : 0;
+      return `<button type="button" class="stat ${ui.slot === id ? "on" : ""}" data-slot="${id}">
+        <div class="stat-top"><span class="stat-name">${name}</span><span class="stat-pct">${STATE.synced ? pct + "%" : "–"}</span></div>
+        <div class="stat-sub">마스터리 ${s.mastered} / ${s.total} · 보유 ${s.owned}</div>
+        <div class="bar ${pct === 100 ? "ok" : ""}"><i style="width:${STATE.synced ? pct : 0}%"></i></div>
+      </button>`;
+    }).join("");
+    $$(".stat").forEach((b) => (b.onclick = () => setSlot(b.dataset.slot)));
+  }
+
+  function setSlot(slot) {
+    ui.slot = slot;
+    ui.cat = "all";
+    renderStats();
+    renderCatSelect();
+    renderGrid();
+  }
+
+  function renderCatSelect() {
+    const sel = $("#catSel");
+    if (ui.slot === "warframe") {
+      sel.hidden = true;
+      return;
+    }
+    sel.hidden = false;
+    const present = new Set(ITEMS.filter((r) => r.slot === ui.slot).map((r) => r.category));
+    sel.innerHTML = `<option value="all">분류: 전체</option>` +
+      CATS.filter((c) => present.has(c)).map((c) => `<option value="${c}" ${ui.cat === c ? "selected" : ""}>${c}</option>`).join("");
+  }
+
+  // ------------------------------------------------------------------ 목록
+  function frameDone(r) {
+    return r.base.status === "mastered" && (!r.prime || r.prime.status === "mastered");
+  }
+  function itemState(r) {
+    if (r.slot === "warframe") return frameDone(r) ? "done" : "todo";
+    if (r.status === "mastered") return "done";
+    if (r.status === "check40") return "check";
+    if (r.status === "excluded" || r.status === "unknown") return "other";
+    return "todo";
+  }
+  function progressOf(r) {
+    const m = r.slot === "warframe" ? r.base : r;
+    if (!m || !m.maxRank) return 0;
+    if (m.status === "mastered") return 1;
+    return Math.min(1, (m.rank || 0) / m.maxRank);
+  }
+
+  // 검색어가 있으면 모든 탭에서 찾는다
+  function baseRows() {
+    const q = ui.q.trim().toLowerCase();
+    if (!q) return ITEMS.filter((r) => r.slot === ui.slot);
+    return ITEMS.filter((r) => (r.ko || "").toLowerCase().includes(q) || r.en.toLowerCase().includes(q));
+  }
+
+  function filtered() {
+    let rows = baseRows();
+    if (ui.status !== "all") rows = rows.filter((r) => itemState(r) === ui.status);
+    if (ui.own === "own") rows = rows.filter((r) => r.owned);
+    if (ui.own === "not") rows = rows.filter((r) => !r.owned);
+    if (ui.cat !== "all") rows = rows.filter((r) => r.category === ui.cat);
+    const by = {
+      name: (a, b) => (a.ko || a.en).localeCompare(b.ko || b.en, "ko"),
+      tier: (a, b) => (TIER_ORDER[a.tier] ?? 9) - (TIER_ORDER[b.tier] ?? 9),
+      mr: (a, b) => (a.mr ?? 99) - (b.mr ?? 99),
+      rank: (a, b) => progressOf(b) - progressOf(a),
+    }[ui.sort];
+    if (by) rows = [...rows].sort(by);
+    return rows;
+  }
+
+  function counts() {
+    const rows = baseRows();
+    const c = { all: rows.length, todo: 0, done: 0, check: 0 };
+    rows.forEach((r) => { const s = itemState(r); if (s in c) c[s]++; });
+    $$("#statusSeg button").forEach((b) => {
+      const n = c[b.dataset.v];
+      b.innerHTML = `${{ all: "전체", todo: "미완료", done: "완료", check: "확인 필요" }[b.dataset.v]}<span class="n">${n}</span>`;
+      b.hidden = b.dataset.v === "check" && !n;
+    });
+  }
+
+  function thumb(img, label, cls = "thumb") {
+    const ch = esc((label || "?").trim().charAt(0));
+    return img
+      ? `<div class="${cls}"><img src="${esc(img)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.replaceWith(document.createTextNode('${ch}'))"></div>`
+      : `<div class="${cls}">${ch}</div>`;
+  }
+
+  function statusPill(m, synced) {
+    if (!m) return "";
+    if (!synced) return `<span class="pill none">동기화 전</span>`;
+    switch (m.status) {
+      case "mastered": return `<span class="pill done">✔ 완료${m.manual40 ? " (직접)" : ""}</span>`;
+      case "check40": return `<span class="pill check">30랭크 이상 · 40?</span>`;
+      case "progress": return `<span class="pill prog">랭크 ${m.rank}/${m.maxRank}</span>`;
+      case "excluded": return `<span class="pill none">대상 아님</span>`;
+      case "unknown": return `<span class="pill none">정보 없음</span>`;
+      default: return `<span class="pill none">경험치 없음</span>`;
+    }
+  }
+
+  function tog(key, field, on, label) {
+    return `<span class="tog ${on ? "on" : ""}" role="checkbox" tabindex="0" aria-checked="${on}" data-key="${esc(key)}" data-field="${field}"><span class="box"></span>${label}</span>`;
+  }
+
+  // 랭크 40 무기: 자동으로 완료가 아니면 카드에서 바로 '40 찍음'을 누를 수 있게
+  function r40Tog(r) {
+    if (r.maxRank !== 40 || !STATE.synced) return "";
+    if (r.status === "mastered" && !r.manual40) return "";
+    if (!r.xp && !r.rank40Confirmed) return "";  // 한 번도 안 쓴 무기는 40일 수 없다
+    return tog(r.key, "rank40", r.rank40Confirmed, "40 찍음").replace('class="tog', 'class="tog r40');
+  }
+
+  function tierBadge(t) {
+    if (!t || t === "미평가") return "";
+    const cls = t.startsWith("S") ? "S" : t.charAt(0);
+    return `<span class="tier ${cls}">${esc(t)}</span>`;
+  }
+
+  function cardHTML(r) {
+    const synced = STATE.synced;
+    const state = itemState(r);
+    if (r.slot === "warframe") {
+      const row = (label, m) => {
+        if (!m) return `<div class="frame-row"><span>${label}</span><span class="c-rank">없음</span><span></span></div>`;
+        const pct = !synced ? 0 : m.status === "mastered" ? 100 : Math.round(((m.rank || 0) / m.maxRank) * 100);
+        return `<div class="frame-row"><span>${label}</span><div class="bar ${pct === 100 ? "ok" : ""}"><i style="width:${pct}%"></i></div>${statusPill(m, synced)}</div>`;
+      };
+      return `<article class="card ${state === "done" && synced ? "done" : ""}" tabindex="0" data-key="${esc(r.key)}">
+        ${thumb(r.base.image, r.ko || r.en)}
+        <div>
+          <div class="c-title"><span class="ko">${esc(r.ko || r.en)}</span>${r.new ? `<span class="tag new">신규</span>` : ""}</div>
+          <div class="c-sub">${ui.q.trim() ? "워프레임 · " : ""}${esc(r.en)}${r.desc ? " · " + esc(r.desc) : ""}</div>
+          <div class="frame-rows">${row("기본", r.base)}${row("프라임", r.prime)}</div>
+          <div class="c-foot"><div class="toggles">${tog(r.key, "owned", r.owned, "보유")}${r.prime ? tog(r.key, "primeOwned", r.primeOwned, "프라임") : ""}${tog(r.key, "helminth", r.helminth, "헬민스")}</div></div>
+        </div>
+      </article>`;
+    }
+    const pct = !synced ? 0 : r.status === "mastered" ? 100 : r.maxRank ? Math.round(((r.rank || 0) / r.maxRank) * 100) : 0;
+    const slotName = ui.q.trim() ? SLOTS.find((s) => s.id === r.slot)?.name : "";
+    const sub = [slotName, r.en, r.category, r.mr != null ? `MR ${r.mr}` : ""].filter(Boolean).map(esc).join(" · ");
+    return `<article class="card ${state === "done" && synced ? "done" : ""}" tabindex="0" data-key="${esc(r.key)}">
+      ${thumb(r.image, r.ko || r.en)}
+      <div>
+        <div class="c-title"><span class="ko">${esc(r.ko || r.en)}</span>${tierBadge(r.tier)}${r.new ? `<span class="tag new">신규</span>` : ""}</div>
+        <div class="c-sub">${sub}</div>
+        <div class="bar ${pct === 100 ? "ok" : ""}"><i style="width:${pct}%"></i></div>
+        <div class="c-foot">${statusPill(r, synced)}<div class="toggles">${r40Tog(r)}${tog(r.key, "owned", r.owned, "보유")}</div></div>
+      </div>
+    </article>`;
+  }
+
+  function renderGrid() {
+    counts();
+    const rows = filtered();
+    $("#grid").classList.toggle("frames", !ui.q.trim() && ui.slot === "warframe");
+    $("#grid").innerHTML = rows.map(cardHTML).join("");
+    $("#empty").hidden = rows.length > 0;
+    $("#count").textContent = ui.q.trim() ? `전체에서 ${rows.length}개 찾음` : `${rows.length}개`;
+  }
+
+  // ------------------------------------------------------------------ 체크 토글
+  async function toggleFlag(el) {
+    const key = el.dataset.key;
+    const field = el.dataset.field;
+    const value = !el.classList.contains("on");
+    const r = byKey.get(key);
+    const res = await api("/api/flag", { key, field, value });
+    if (!res.ok) return toast(esc(res.message || "저장하지 못했어요."), "err");
+    if (field === "rank40") {
+      await reloadAll();
+      if (value) toast(`<b>${esc(r ? r.ko || r.en : "")}</b> 랭크 40 완료로 표시했어요.`, "ok", 2500);
+    } else {
+      if (r) r[field] = value;
+      await refreshState();
+      renderGrid();
+    }
+    if (openKey === key) openDetail(key, true);
+  }
+
+  // ------------------------------------------------------------------ 상세
+  function srcTable(sources) {
+    if (!sources.length) return `<div class="d-box">드롭 정보 없음</div>`;
+    const live = sources.filter((s) => s.kind !== "relic" || s.available);
+    const vault = sources.filter((s) => s.kind === "relic" && !s.available);
+    const row = (s) => `<tr class="${s.kind === "relic" && !s.available ? "vault" : ""}">
+      <td>${esc(s.where)}${s.kind === "relic" ? (s.available ? `<span class="badge live">지금 나옴</span>` : `<span class="badge vaulted">볼트</span>`) : ""}</td>
+      <td class="r">${esc(s.rarity || "")}</td>
+      <td class="p">${s.chance != null ? s.chance + "%" : ""}</td></tr>`;
+    const shown = live.length ? live : vault.slice(0, 6);
+    const hidden = live.length ? vault : vault.slice(6);
+    return `<table class="src"><tbody>${shown.map(row).join("")}</tbody>
+      ${hidden.length ? `<tbody hidden>${hidden.map(row).join("")}</tbody>` : ""}</table>
+      ${hidden.length ? `<button type="button" class="more">볼트된 렐릭 ${hidden.length}개 더 보기</button>` : ""}`;
+  }
+
+  function acqHTML(d) {
+    const parts = (d.parts || []).map((p) => {
+      const live = p.sources.some((s) => s.kind !== "relic" || s.available);
+      const top = p.sources[0];
+      const meta = top ? `${esc(top.where)}${top.chance != null ? " " + top.chance + "%" : ""}${p.sources.length > 1 ? ` 외 ${p.sources.length - 1}곳` : ""}` : "";
+      return `<details class="part" ${live && d.parts.length <= 4 ? "open" : ""}>
+        <summary><span>${esc(p.name)}</span><span class="meta">${meta}</span></summary>${srcTable(p.sources)}</details>`;
+    }).join("");
+    const direct = (d.direct || []).length
+      ? `<details class="part" open><summary><span>완제품·설계도 받는 곳</span></summary>${srcTable(d.direct)}</details>` : "";
+    return `<div class="d-sec"><h3>얻는 법</h3><div class="d-box"><ul class="how">${d.how.map((h) => `<li>${esc(h)}</li>`).join("")}</ul></div></div>
+      ${parts || direct ? `<div class="d-sec"><h3>부품별 드롭 위치·확률</h3>${direct}${parts}</div>` : ""}
+      ${d.wiki ? `<div class="wiki-row"><a class="btn" href="${esc(d.wiki)}" target="_blank" rel="noopener">위키에서 자세히 보기 ↗</a></div>` : ""}`;
+  }
+
+  async function openDetail(key, keepTab) {
+    const res = await api(`/api/item?key=${encodeURIComponent(key)}`);
+    if (!res.ok) return toast(esc(res.message), "err");
+    openKey = key;
+    const r = res.item;
+    const d = res.detail;
+    const synced = STATE.synced;
+    let body = "";
+    if (r.slot === "warframe") {
+      const tab = keepTab && $("#drawer").dataset.tab ? $("#drawer").dataset.tab : "base";
+      const cur = tab === "prime" && d.prime ? d.prime : d.base;
+      const m = tab === "prime" && r.prime ? r.prime : r.base;
+      body = `<div class="d-head">${thumb(m.image, r.ko || r.en)}
+          <div><div class="d-title">${esc(r.ko || r.en)}${tab === "prime" ? " 프라임" : ""}</div><div class="d-en">${esc(cur.en)}</div>
+          <div class="d-tags">${statusPill(m, synced)}${m.vaulted ? `<span class="tag">볼트됨</span>` : ""}</div></div></div>
+        ${r.desc ? `<div class="d-box d-desc">${esc(r.desc)}</div>` : ""}
+        <div class="d-sec"><h3>내 체크</h3><div class="toggles">${tog(r.key, "owned", r.owned, "워프레임 보유")}${r.prime ? tog(r.key, "primeOwned", r.primeOwned, "프라임 보유") : ""}${tog(r.key, "helminth", r.helminth, "헬민스 흡수")}</div></div>
+        ${d.prime ? `<div class="d-sec"><div class="tabs"><button type="button" data-tab="base" class="${tab === "base" ? "on" : ""}">기본</button><button type="button" data-tab="prime" class="${tab === "prime" ? "on" : ""}">프라임</button></div></div>` : ""}
+        ${acqHTML(cur)}`;
+      $("#drawer").dataset.tab = tab;
+    } else {
+      const kv = [
+        ["분류", [r.category, r.family && r.family !== r.category ? r.family : ""].filter(Boolean).join(" · ")],
+        ["무기 유형", r.wtype], ["인카논", r.incarnon], ["MR", r.mr], ["등급", r.tier ? `${r.tier}${r.tierSource ? " · " + r.tierSource : ""}` : ""],
+        ["경험치", synced ? Number(r.xp || 0).toLocaleString() : ""],
+      ].filter(([, v]) => v !== undefined && v !== null && v !== "");
+      body = `<div class="d-head">${thumb(r.image, r.ko || r.en)}
+          <div><div class="d-title">${esc(r.ko || r.en)}</div><div class="d-en">${esc(r.en)}</div>
+          <div class="d-tags">${statusPill(r, synced)}${tierBadge(r.tier)}${r.vaulted ? `<span class="tag">볼트됨</span>` : ""}</div></div></div>
+        <div class="d-sec"><h3>내 체크</h3><div class="toggles">${tog(r.key, "owned", r.owned, "보유")}
+          ${r40Tog(r)}</div>
+          ${r.maxRank === 40 ? `<p class="fine">프로필의 경험치는 최대 랭크를 찍은 뒤에도 계속 쌓여서, 30랭크까지만 정확히 알 수 있어요. 31~40랭크는 게임에서 확인하고 '40 찍음'을 눌러 주세요. 카드에서 바로 눌러도 돼요.</p>` : ""}</div>
+        <div class="d-sec"><h3>정보</h3><dl class="kv">${kv.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}</dl></div>
+        ${acqHTML(d.base)}`;
+    }
+    $("#drawerBody").innerHTML = body;
+    $$("#drawerBody .tabs button").forEach((b) => (b.onclick = () => { $("#drawer").dataset.tab = b.dataset.tab; openDetail(key, true); }));
+    $$("#drawerBody .more").forEach((b) => (b.onclick = () => { b.previousElementSibling.querySelector("tbody[hidden]").hidden = false; b.remove(); }));
+    if (!$("#drawer").classList.contains("open")) {
+      $("#drawer").classList.add("open");
+      $("#drawer").setAttribute("aria-hidden", "false");
+      $("#scrim").hidden = false;
+      $("#drawer").scrollTop = 0;
+    }
+  }
+  function closeDetail() {
+    openKey = null;
+    $("#drawer").classList.remove("open");
+    $("#drawer").setAttribute("aria-hidden", "true");
+    $("#drawer").dataset.tab = "";
+    $("#scrim").hidden = true;
+  }
+
+  // ------------------------------------------------------------------ 복사 감지 창
+  let watchTimer = null;
+  function stopWatch() { clearInterval(watchTimer); watchTimer = null; }
+
+  function showModal(id) {
+    $$(".modal").forEach((m) => (m.hidden = true));
+    $(id).hidden = false;
+  }
+  function hideModals() {
+    $$(".modal").forEach((m) => (m.hidden = true));
+    stopWatch();
+    if (loginTimer) { stopLoginPoll(); api("/api/login/stop", {}); }
+  }
+
+  function setWatch(el, text, kind = "") {
+    el.className = `watch ${kind}`;
+    el.innerHTML = `<span class="dot"></span><span>${esc(text)}</span>`;
+  }
+
+  async function startWatch(mode, watchEl, onDone) {
+    stopWatch();
+    setWatch(watchEl, mode === "account" ? "계정 번호를 기다리는 중…" : "복사하기를 기다리는 중…");
+    await api("/api/clipboard/watch", {});
+    watchTimer = setInterval(async () => {
+      try {
+        const r = await api(`/api/clipboard?mode=${mode}`);
+        if (r.found) { stopWatch(); onDone(r); }
+        else if (r.copied) setWatch(watchEl, "명령을 복사했어요. 홈페이지 화면에서 F12 → 콘솔에 붙여 넣고 Enter 하세요.");
+        else if (r.hint) setWatch(watchEl, r.hint, "err");
+        else if (r.message && r.ok === false) setWatch(watchEl, r.message, "err");
+      } catch { /* 다음에 다시 */ }
+    }, 1000);
+  }
+
+  let loginTimer = null;
+  function stopLoginPoll() { clearInterval(loginTimer); loginTimer = null; }
+
+  function openConnect() {
+    $("#connectPaste").value = "";
+    $("#connectLead").textContent = STATE.account.connected
+      ? "다른 계정으로 바꾸거나 다시 연결할 때 써요. 워프레임 홈페이지에 로그인만 하면 돼요."
+      : "워프레임 홈페이지에 로그인만 하면 자동으로 연결돼요.";
+    showModal("#connectModal");
+    // 다른 방법(콘솔 명령)으로 복사해도 알아채도록 클립보드도 같이 본다
+    startWatch("account", $("#connectWatch"), connected).then(() =>
+      setWatch($("#connectWatch"), "[로그인 창 열기]를 눌러 주세요"));
+  }
+
+  async function startLogin() {
+    const r = await api("/api/login/start", {});
+    if (!r.ok) {
+      setWatch($("#connectWatch"), r.message, "err");
+      $("#altConnect").open = true;
+      return;
+    }
+    setWatch($("#connectWatch"), "로그인 창을 여는 중…");
+    stopLoginPoll();
+    loginTimer = setInterval(async () => {
+      const st = await api("/api/login/status");
+      if (st.state === "waiting") setWatch($("#connectWatch"), "새 창에서 로그인해 주세요. 로그인하면 자동으로 연결돼요.");
+      else if (st.state === "done" || (st.connected && st.state !== "waiting" && st.state !== "starting")) {
+        stopLoginPoll(); stopWatch(); connected({});
+      } else if (st.state === "closed" || st.state === "error") {
+        stopLoginPoll();
+        setWatch($("#connectWatch"), `${st.message} 다시 [로그인 창 열기]를 누르거나 아래 '다른 방법'을 써 주세요.`, "err");
+      }
+    }, 1000);
+  }
+
+  async function connected(res) {
+    if (loginTimer) api("/api/login/stop", {});  // 다른 방법으로 먼저 연결되면 로그인 창은 닫는다
+    stopLoginPoll();
+    setWatch($("#connectWatch"), "연결됐어요!", "ok");
+    setTimeout(hideModals, 600);
+    toast(`<b>계정을 연결했어요.</b> 이제 동기화를 누르면 마스터리가 채워져요.`, "ok");
+    await reloadAll();
+    syncNow();
+  }
+
+  function openBrowserSync(message) {
+    $("#browserPaste").value = "";
+    $("#browserLead").textContent = `워프레임 서버에서 바로 받지 못했어요${message ? ` (${message})` : ""}. 브라우저로 열어서 복사해 오면 돼요.`;
+    showModal("#browserModal");
+    startWatch("profile", $("#browserWatch"), (res) => { hideModals(); afterSync(res); });
+  }
+
+  // ------------------------------------------------------------------ 동기화
+  let syncing = false;
+  async function syncNow() {
+    if (syncing) return;
+    if (!STATE.account.connected) return openConnect();
+    syncing = true;
+    const btn = $("#syncBtn");
+    btn.disabled = true;
+    btn.classList.add("busy");
+    $("span", btn).textContent = "받는 중…";
+    try {
+      const res = await api("/api/sync", {});
+      if (res.ok) await afterSync(res);
+      else if (res.kind === "no_account") openConnect();
+      else if (res.canBrowser) openBrowserSync(res.message);
+      else toast(esc(res.message), "err", 6000);
+    } catch (e) {
+      toast("동기화 중 문제가 생겼어요.", "err");
+    } finally {
+      syncing = false;
+      btn.disabled = false;
+      btn.classList.remove("busy");
+      $("span", btn).textContent = "동기화";
+    }
+  }
+
+  async function afterSync(res) {
+    await reloadAll();
+    if (!res.ok) return toast(esc(res.message), "err");
+    if (res.source === "cache") {
+      toast(`30분 안에 다시 눌러서 <b>방금 받은 정보</b>로 보여 드려요. (서버 보호)`, "", 4500);
+    } else if (res.first) {
+      toast(`<b>동기화 완료!</b> 마스터리 완료 ${res.mastered}개를 불러왔어요.`, "ok", 5000);
+    } else if (res.newly.length) {
+      const names = res.newly.slice(0, 6).map(esc).join(", ") + (res.newly.length > 6 ? ` 외 ${res.newly.length - 6}개` : "");
+      toast(`<b>새로 마스터리 완료 ${res.newly.length}개</b> · ${names}`, "ok", 7000);
+    } else {
+      toast(`<b>동기화 완료.</b> 새로 완료된 항목은 없어요.`, "ok");
+    }
+  }
+
+  // ------------------------------------------------------------------ 메뉴
+  function toggleMenu(show) {
+    const m = $("#menu");
+    m.hidden = show === undefined ? !m.hidden : !show;
+  }
+  async function menuAction(act) {
+    toggleMenu(false);
+    if (act === "connect") openConnect();
+    if (act === "folder") api("/api/open-folder", {});
+    if (act === "import") $("#importFile").click();
+    if (act === "catalog") {
+      toast("최신 목록을 받는 중… (몇 초 걸려요)", "", 3000);
+      const r = await api("/api/catalog/update", {});
+      toast(esc(r.message), r.ok ? "ok" : "err", 5000);
+      if (r.ok) await reloadAll();
+    }
+  }
+  async function importExcel(file) {
+    const buf = await file.arrayBuffer();
+    let bin = "";
+    const bytes = new Uint8Array(buf);
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    const r = await api("/api/import", { name: file.name, data: btoa(bin) });
+    toast(esc(r.message), r.ok ? "ok" : "err", 5000);
+    if (r.ok) await reloadAll();
+  }
+
+  // ------------------------------------------------------------------ 시작
+  async function refreshState() {
+    STATE = await api("/api/state");
+    renderHeader();
+    renderStats();
+  }
+  async function reloadAll() {
+    const [st, items] = await Promise.all([api("/api/state"), api("/api/items")]);
+    STATE = st;
+    ITEMS = items.items;
+    byKey = new Map(ITEMS.map((r) => [r.key, r]));
+    renderHeader();
+    renderStats();
+    renderCatSelect();
+    renderGrid();
+  }
+
+  function bind() {
+    $("#syncBtn").onclick = syncNow;
+    $("#menuBtn").onclick = (e) => { e.stopPropagation(); toggleMenu(); };
+    document.addEventListener("click", (e) => { if (!e.target.closest(".menu-wrap")) toggleMenu(false); });
+    $$("#menu button").forEach((b) => (b.onclick = () => menuAction(b.dataset.act)));
+    $("#importFile").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) importExcel(f); };
+
+    let t = null;
+    $("#q").oninput = (e) => { clearTimeout(t); t = setTimeout(() => { ui.q = e.target.value; renderGrid(); }, 120); };
+    $$("#statusSeg button").forEach((b) => (b.onclick = () => {
+      ui.status = b.dataset.v;
+      $$("#statusSeg button").forEach((x) => x.classList.toggle("on", x === b));
+      renderGrid();
+    }));
+    $("#ownSel").onchange = (e) => { ui.own = e.target.value; renderGrid(); };
+    $("#catSel").onchange = (e) => { ui.cat = e.target.value; renderGrid(); };
+    $("#sortSel").onchange = (e) => { ui.sort = e.target.value; renderGrid(); };
+
+    const onToggle = (e) => {
+      const el = e.target.closest(".tog");
+      if (!el) return false;
+      e.stopPropagation();
+      toggleFlag(el);
+      return true;
+    };
+    $("#grid").addEventListener("click", (e) => {
+      if (onToggle(e)) return;
+      const card = e.target.closest(".card");
+      if (card) openDetail(card.dataset.key);
+    });
+    $("#grid").addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      if (e.target.closest(".tog")) { e.preventDefault(); onToggle(e); return; }
+      const card = e.target.closest(".card");
+      if (card) { e.preventDefault(); openDetail(card.dataset.key); }
+    });
+    $("#drawerBody").addEventListener("click", onToggle);
+    $("#drawerClose").onclick = closeDetail;
+    $("#scrim").onclick = closeDetail;
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") { if ($$(".modal").some((m) => !m.hidden)) hideModals(); else closeDetail(); }
+    });
+
+    $$("[data-close]").forEach((b) => (b.onclick = hideModals));
+    $("#loginBtn").onclick = startLogin;
+    $("#copyCmd").onclick = async () => {
+      const cmd = STATE.consoleCommand;
+      try {
+        await navigator.clipboard.writeText(cmd);
+      } catch {
+        const ta = document.createElement("textarea");
+        ta.value = cmd; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove();
+      }
+      $("#copyCmd").textContent = "복사했어요 ✓";
+      setTimeout(() => ($("#copyCmd").textContent = "명령 한 줄 복사"), 2500);
+      setWatch($("#connectWatch"), "명령을 복사했어요. 홈페이지 화면에서 F12 → 콘솔에 붙여 넣고 Enter 하세요.");
+    };
+    $$("[data-open]").forEach((b) => (b.onclick = () => {
+      const url = STATE.links[b.dataset.open];
+      if (url) window.open(url, "_blank", "noopener");
+    }));
+    $("#connectPaste").addEventListener("paste", () => setTimeout(async () => {
+      const r = await api("/api/account", { text: $("#connectPaste").value });
+      if (r.ok) { stopWatch(); connected(r); } else setWatch($("#connectWatch"), r.message, "err");
+    }, 30));
+    $("#browserPaste").addEventListener("paste", () => setTimeout(async () => {
+      const r = await api("/api/sync/paste", { text: $("#browserPaste").value });
+      if (r.ok) { hideModals(); afterSync(r); } else setWatch($("#browserWatch"), r.message, "err");
+    }, 30));
+  }
+
+  // 창이 열려 있다는 신호. 끊기면 프로그램이 스스로 종료한다.
+  let misses = 0;
+  async function ping() {
+    try {
+      const r = await fetch("/api/ping", { method: "POST", headers: { "X-Token": TOKEN, "Content-Type": "application/json" }, body: "{}" });
+      misses = r.ok ? 0 : misses + 1;
+    } catch { misses++; }
+    $("#offline").hidden = misses < 2;
+  }
+  window.addEventListener("pagehide", () => navigator.sendBeacon(`/api/bye?t=${encodeURIComponent(TOKEN)}`));
+
+  window.WF = { api, toast, esc, $, $$, showModal, hideModals };
+  bind();
+  ping();
+  setInterval(ping, 5000);
+  setInterval(() => STATE && renderHeader(), 60000);
+  reloadAll().then(() => { if (!STATE.account.connected) openConnect(); });
+})();

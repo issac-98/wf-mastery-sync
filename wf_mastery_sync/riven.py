@@ -1,0 +1,396 @@
+"""리벤 모드 계산: 옵션 등급(하옵~최상옵), 무기 스탯 기반 추천, 화면 글자(OCR)에서 옵션 읽기.
+
+계산식 (커뮤니티에서 검증된 리벤 공식)
+  최대 랭크 기준값 = 기본값 × 90 (% 옵션은 ×100 더) × 성향 × 개수 배수
+  개수 배수: 좋은 옵션 2개 0.99 / 2개+마이너스 1.2375(마이너스 0.495) / 3개 0.75 / 3개+마이너스 0.9375(마이너스 0.75)
+  랭크 r(0~8)에서는 × (r+1)/9, 실제 값은 그 0.9~1.1배 사이에서 무작위
+  성향(disposition): 2026년 10월 22일부터 모든 무기 1.2(점 4개)로 통일
+기본값 출처: WFCD/warframe-items Mods.json 의 리벤 upgradeEntries
+"""
+from __future__ import annotations
+
+import json
+import re
+
+from . import paths
+
+DISPO = 1.2
+BUFF_MULT = {(2, False): 0.99, (2, True): 1.2375, (3, False): 0.75, (3, True): 0.9375}
+CURSE_MULT = {2: 0.495, 3: 0.75}
+
+# 한국어 이름과 화면 인식용 다른 표기
+ELEMENTS = {
+    "WeaponFireDamageMod": "화염", "WeaponFreezeDamageMod": "냉기", "WeaponElectricityDamageMod": "전기",
+    "WeaponToxinDamageMod": "독", "WeaponGasDamageMod": "가스", "WeaponCorrosiveDamageMod": "부식",
+    "WeaponViralDamageMod": "바이러스", "WeaponRadiationDamageMod": "방사능", "WeaponBlastDamageMod": "폭발",
+    "WeaponMagneticDamageMod": "자성",
+}
+PHYSICAL = {"WeaponImpactDamageMod": "충격", "WeaponArmorPiercingDamageMod": "관통", "WeaponSlashDamageMod": "베기"}
+FACTIONS = {"Grineer": "그리니어", "Corpus": "코퍼스", "Infested": "인페스티드", "Orokin": "오로킨",
+            "Techrot": "테크롯", "Scaldra": "스칼드라"}
+LABELS: dict[str, tuple[str, list[str]]] = {
+    "WeaponCritChanceMod": ("치명타 확률", ["치명타확률", "치명확률"]),
+    "WeaponCritDamageMod": ("치명타 피해", ["치명타피해", "치명피해"]),
+    "WeaponDamageAmountMod": ("피해", []),
+    "WeaponMeleeDamageMod": ("근접 피해", ["근접공격피해"]),
+    "WeaponFireIterationsMod": ("멀티샷", ["멀티 샷"]),
+    "WeaponStunChanceMod": ("상태이상 확률", ["상태 이상 확률"]),
+    "WeaponProcTimeMod": ("상태이상 지속 시간", ["상태이상 지속시간", "상태 이상 지속"]),
+    "WeaponStatusDamage": ("상태이상 피해", ["상태 이상 피해"]),
+    "WeaponFireRateMod": ("발사 속도", ["공격 속도", "발사속도"]),
+    "WeaponReloadSpeedMod": ("재장전 속도", ["재장전"]),
+    "WeaponClipMaxMod": ("탄창 용량", ["탄창"]),
+    "WeaponAmmoMaxMod": ("최대 탄약", ["탄약 최대"]),
+    "WeaponAmmoEfficiency": ("탄약 효율", []),
+    "WeaponProjectileSpeedMod": ("투사체 속도", ["투사체"]),
+    "WeaponPunctureDepthMod": ("관통력", ["펀치 스루", "관통 거리"]),
+    "WeaponRecoilReductionMod": ("무기 반동", ["반동"]),
+    "WeaponZoomFovMod": ("줌", ["확대", "조준 배율"]),
+    "WeaponWeakpointDamage": ("약점 피해", []),
+    "WeaponWeakpointCriticalChance": ("약점 치명타 확률", ["약점 치명타"]),
+    "WeaponMagazineReloadHolstered": ("넣어 둔 동안 탄창 재장전", ["넣어 둔 동안", "홀스터"]),
+    "ComboDurationMod": ("콤보 지속 시간", ["콤보 지속"]),
+    "SlideAttackCritChanceMod": ("슬라이드 공격 치명타 확률", ["슬라이드 공격 치명타", "슬라이드"]),
+    "WeaponMeleeRangeIncMod": ("사거리", ["범위", "공격 범위"]),
+    "WeaponMeleeFinisherDamageMod": ("마무리 공격 피해", ["마무리 피해", "피니셔"]),
+    "WeaponMeleeComboEfficiencyMod": ("강공격 효율", ["강공격효율"]),
+    "WeaponMeleeComboInitialBonusMod": ("초기 콤보", ["초기콤보"]),
+    "WeaponMeleeComboPointsOnHitMod": ("콤보 획득 확률", ["콤보 카운트 획득", "콤보 수 획득"]),
+    "WeaponMeleeComboBonusOnHitMod": ("추가 콤보 획득 확률", ["추가 콤보", "추가콤보"]),
+    "WeaponMeleeHeavyAttackDamageMod": ("강공격 근접 피해", ["강공격 피해"]),
+    "WeaponMeleeHeavyAttackChargeMod": ("강공격 준비 속도", ["강공격 충전", "강공격 준비"]),
+    "WeaponMeleeParryAngleMod": ("패리 각도", ["막기 각도"]),
+    "WeaponMeleeSlamDamageMod": ("내려찍기 피해", ["슬램", "내려 찍기"]),
+}
+for tag, ko in {**ELEMENTS, **PHYSICAL}.items():
+    LABELS[tag] = (ko, [f"{ko} 피해"])
+for fac, ko in FACTIONS.items():
+    for prefix in ("WeaponFactionDamage", "WeaponMeleeFactionDamage"):
+        LABELS[f"{prefix}{fac}"] = (f"{ko}에게 주는 피해", [f"{ko} 대상", f"{ko}에게", ko])
+
+_data: dict | None = None
+
+
+def data() -> dict:
+    global _data
+    if _data is None:
+        _data = json.loads((paths.DATA_DIR / "riven.json").read_text(encoding="utf-8"))
+    return _data
+
+
+def stats_for(rtype: str) -> dict:
+    return data()["stats"].get(rtype, {})
+
+
+def label(tag: str, rtype: str = "") -> str:
+    ko = LABELS.get(tag, (None, []))[0]
+    if tag == "WeaponFireRateMod" and rtype == "melee":
+        return "공격 속도"
+    return ko or stats_for(rtype).get(tag, {}).get("en", tag)
+
+
+def is_faction(tag: str) -> bool:
+    return "FactionDamage" in tag
+
+
+def base_max(rtype: str, tag: str) -> float:
+    """랭크 8·성향 1·배수 1 기준값 (% 옵션은 % 단위, 세력 피해는 0.45 같은 배수 증가분)."""
+    st = stats_for(rtype)[tag]
+    return abs(st["value"]) * 90 * (100 if st["pct"] else 1)
+
+
+# ---------------------------------------------------------------- 등급
+
+GRADES = [(90, "최상옵"), (70, "상옵"), (40, "중옵"), (15, "중하옵"), (0, "하옵")]
+
+
+def grade_label(pct: float) -> str:
+    return next(name for cut, name in GRADES if pct >= cut)
+
+
+def _is_curse(rtype: str, tag: str, display: float) -> bool:
+    if is_faction(tag):
+        return display < 1  # x0.xx
+    st = stats_for(rtype)[tag]
+    good_sign = 1 if st["value"] > 0 else -1
+    if st.get("reverse"):
+        good_sign = -good_sign
+    return (1 if display > 0 else -1) != good_sign
+
+
+def magnitude(tag: str, display: float) -> float:
+    return abs(display - 1) if is_faction(tag) else abs(display)
+
+
+def grade(rtype: str, lines: list[dict], rank: int | None = None) -> dict:
+    """lines: [{tag, value}] value는 화면 표시 그대로(+123.4, -45.6, 세력은 1.23 같은 배수).
+    결과: 줄마다 좋은/마이너스, 가능 범위, 몇 %, 등급. rank=None이면 값으로 랭크를 추정."""
+    rows = []
+    for ln in lines:
+        tag = ln["tag"]
+        if tag not in stats_for(rtype):
+            rows.append({**ln, "label": label(tag, rtype), "error": "이 무기 종류에 없는 옵션"})
+            continue
+        rows.append({**ln, "label": label(tag, rtype), "curse": _is_curse(rtype, tag, float(ln["value"])),
+                     "mag": magnitude(tag, float(ln["value"]))})
+    valid = [r for r in rows if "error" not in r]
+    buffs = [r for r in valid if not r["curse"]]
+    curses = [r for r in valid if r["curse"]]
+    nb, has_curse = len(buffs), bool(curses)
+    if nb not in (2, 3) or len(curses) > 1:
+        return {"ok": False, "rows": rows, "buffs": nb, "curse": has_curse,
+                "message": f"좋은 옵션 {nb}개, 마이너스 {len(curses)}개는 리벤에서 나올 수 없는 조합이에요. 옵션을 다시 확인해 주세요."}
+    for r in valid:
+        mult = CURSE_MULT[nb] if r["curse"] else BUFF_MULT[(nb, has_curse)]
+        r["expected"] = base_max(rtype, r["tag"]) * DISPO * mult
+
+    def ratios(rk: int) -> list[float]:
+        f = (rk + 1) / 9
+        return [r["mag"] / (r["expected"] * f) for r in valid]
+
+    guessed = rank is None
+    if guessed:
+        # 리벤을 돌릴 때는 거의 0랭크(처음) 아니면 8랭크(최대)라서, 둘 중 하나가 맞으면 그쪽을 고른다.
+        # (8랭크에 낮게 나온 값은 7랭크 값과 겹치기 때문)
+        feasible = []
+        for rk in range(8, -1, -1):
+            q = ratios(rk)
+            if all(0.895 <= x <= 1.105 for x in q):
+                feasible.append((rk, sum(abs(x - 1) for x in q) / len(q)))
+        ends = [f for f in feasible if f[0] in (0, 8)]
+        pool = ends or feasible
+        if pool:
+            rank = min(pool, key=lambda f: f[1])[0]
+        else:  # 어느 랭크에도 딱 맞지 않으면(숫자를 잘못 읽었거나 넣었을 때) 가장 가까운 랭크
+            import math
+            rank = min(range(9), key=lambda rk: sum(abs(math.log(max(x, 1e-6))) for x in ratios(rk)))
+    f = (rank + 1) / 9
+    out_of_range = False
+    for r in valid:
+        q = r["mag"] / (r["expected"] * f)
+        r["ratio"] = round(q, 4)
+        lo, hi = r["expected"] * f * 0.9, r["expected"] * f * 1.1
+        r["range"] = [round(lo, 2), round(hi, 2)]
+        # 게임은 소수 첫째 자리까지만 보여 줘서, 범위가 좁은 작은 값은 등급이 대략적이다
+        st = stats_for(rtype)[r["tag"]]
+        r["approx"] = (hi - lo) < (0.02 if is_faction(r["tag"]) else 1.0) and not st["pct"] or (hi - lo) < 0.6
+        pct = max(0.0, min(100.0, (q - 0.9) / 0.2 * 100))
+        if not (0.895 <= q <= 1.105):
+            r["warn"] = "가능한 범위 밖이에요 (옵션이나 숫자를 다시 확인)"
+            out_of_range = True
+        if r["curse"]:
+            pct = 100 - pct  # 마이너스는 작을수록 좋다
+        r["pct"] = round(pct)
+        r["grade"] = grade_label(pct) if "warn" not in r else "범위 밖"
+    return {"ok": True, "rows": rows, "buffs": nb, "curse": has_curse, "rank": rank, "rankGuessed": guessed,
+            "outOfRange": out_of_range}
+
+
+# ---------------------------------------------------------------- 추천
+
+def weapons() -> list[dict]:
+    return data()["weapons"]
+
+
+def weapon(name: str) -> dict | None:
+    low = name.strip().lower()
+    return next((w for w in weapons() if w["name"].lower() == low), None)
+
+
+def _phys(w: dict) -> dict:
+    d = w.get("dmg") or {}
+    tot = sum(d.values()) or 1
+    return {k: d.get(k, 0) / tot for k in ("impact", "puncture", "slash")}
+
+
+def recommend(w: dict) -> dict:
+    """무기 스탯으로 좋은 옵션 / 괜찮은 마이너스 / 피할 마이너스. 각 항목: (tag, 별점 1~3, 이유)"""
+    rtype = w["riven"]
+    tags = set(stats_for(rtype))
+    cc, cd, sc = w.get("cc") or 0, w.get("cd") or 0, w.get("sc") or 0
+    fr, mag = w.get("fr") or 0, w.get("mag") or 0
+    crit = cc >= 0.2 or (cc >= 0.15 and cd >= 2.0)
+    status = sc >= 0.25
+    ph = _phys(w)
+    melee = rtype == "melee"
+    slow = w.get("trigger") in ("Semi", "Charge") or (fr and fr < 2) or w.get("wtype") in ("Bow", "Sniper")
+    hitscan = (w.get("shot") or "").lower().startswith("hit")
+    good, ok_neg, bad_neg = [], [], []
+
+    def add(lst, tag, stars, why):
+        if tag in tags:
+            lst.append({"tag": tag, "label": label(tag, rtype), "stars": stars, "why": why})
+
+    dmg_tag = "WeaponMeleeDamageMod" if melee else "WeaponDamageAmountMod"
+    if crit:
+        add(good, "WeaponCritDamageMod", 3, "치명타 무기라 치명타 피해 효율이 커요")
+        add(good, "WeaponCritChanceMod", 3 if cc < 0.5 else 1,
+            "치명타 확률을 끌어올려요" if cc < 0.5 else "이미 치명타 확률이 높아 효율이 낮아요")
+    else:
+        add(good, "WeaponCritChanceMod", 1, "기본 치명타 확률이 낮아 크게 오르진 않아요")
+        add(good, "WeaponCritDamageMod", 1, "치명타가 자주 안 터져 효율이 낮아요")
+    if not melee:
+        add(good, "WeaponFireIterationsMod", 3, "멀티샷은 거의 모든 총에 최상급 옵션")
+    add(good, dmg_tag, 3 if melee else 2, "기본 피해 증가")
+    for t in ELEMENTS:
+        add(good, t, 2, "속성 피해 (빌드 속성과 맞추면 더 좋아요)")
+    add(good, "WeaponStunChanceMod", 3 if status and not crit else (2 if status else 1),
+        "상태이상 무기라 효율이 좋아요" if status else "기본 상태이상 확률이 낮아요")
+    add(good, "WeaponStatusDamage", 2 if status else 1, "상태이상 위주 빌드에 좋아요")
+    if melee:
+        add(good, "WeaponFireRateMod", 2, "공격 속도 = 초당 피해")
+        add(good, "WeaponMeleeRangeIncMod", 2, "사거리는 체감이 커요")
+        add(good, "WeaponMeleeComboBonusOnHitMod", 2, "콤보가 빨리 쌓여요")
+        add(good, "WeaponMeleeComboEfficiencyMod", 1, "강공격 빌드면 좋아요")
+        add(good, "WeaponMeleeComboInitialBonusMod", 1, "시작 콤보")
+    else:
+        add(good, "WeaponFireRateMod", 2 if slow else 1, "느린 무기라 발사 속도 체감이 커요" if slow else "보통")
+        if w.get("wtype") in ("Sniper", "Bow"):
+            add(good, "WeaponWeakpointCriticalChance", 2, "약점(머리) 저격 위주 무기에 좋아요")
+            add(good, "WeaponWeakpointDamage", 1, "약점 위주 무기에 약간 좋아요")
+        if mag and mag <= 6:
+            add(good, "WeaponClipMaxMod", 1, "탄창이 작아요")
+            add(good, "WeaponReloadSpeedMod", 1, "재장전이 잦아요")
+        add(good, "WeaponPunctureDepthMod", 1, "벽·적 관통")
+
+    # 괜찮은 마이너스
+    if not melee:
+        add(ok_neg, "WeaponZoomFovMod", 3, "줌은 거의 영향 없음")
+        add(ok_neg, "WeaponRecoilReductionMod", 3, "반동만 조금 늘어요")
+        add(ok_neg, "WeaponProjectileSpeedMod", 3 if hitscan else 1,
+            "즉발(히트스캔) 무기라 영향 없음" if hitscan else "투사체 무기라 조준이 조금 어려워져요")
+        add(ok_neg, "WeaponMagazineReloadHolstered", 3, "넣어 둔 동안 재장전만 느려져요")
+        add(ok_neg, "WeaponAmmoMaxMod", 2 if w.get("wtype") not in ("Sniper", "Launcher") else 1, "탄약이 넉넉하면 괜찮아요")
+        add(ok_neg, "WeaponPunctureDepthMod", 2, "관통력은 기본 0이면 영향 없음")
+    else:
+        add(ok_neg, "WeaponMeleeFinisherDamageMod", 3, "마무리 공격 피해만 줄어요")
+        add(ok_neg, "WeaponMeleeParryAngleMod", 3, "막기 각도만 줄어요")
+        add(ok_neg, "WeaponMeleeSlamDamageMod", 2, "내려찍기를 안 쓰면 괜찮아요")
+        add(ok_neg, "WeaponMeleeHeavyAttackChargeMod", 2, "강공격을 안 쓰면 괜찮아요")
+        add(ok_neg, "WeaponMeleeComboInitialBonusMod", 2, "시작 콤보만 줄어요")
+        add(ok_neg, "ComboDurationMod", 1, "콤보 유지가 조금 짧아져요")
+    add(ok_neg, "WeaponProcTimeMod", 2, "상태이상 지속 시간은 영향이 작아요")
+    for p, key in (("WeaponImpactDamageMod", "impact"), ("WeaponArmorPiercingDamageMod", "puncture")):
+        if ph[key] < 0.3:
+            add(ok_neg, p, 3, f"{label(p)} 비중이 작아 영향 거의 없음")
+    if ph["slash"] < 0.2 and not status:
+        add(ok_neg, "WeaponSlashDamageMod", 2, "베기 비중이 작아요")
+    for fac in FACTIONS:
+        add(ok_neg, f"{'WeaponMeleeFactionDamage' if melee and fac in ('Grineer', 'Corpus', 'Infested') else 'WeaponFactionDamage'}{fac}",
+            2, "한 세력에게만 피해가 줄어요")
+
+    # 피할 마이너스
+    add(bad_neg, dmg_tag, 3, "모든 피해가 줄어요")
+    if not melee:
+        add(bad_neg, "WeaponFireIterationsMod", 3, "멀티샷 감소는 치명적")
+    if crit:
+        add(bad_neg, "WeaponCritChanceMod", 3, "치명타 무기에 치명적")
+        add(bad_neg, "WeaponCritDamageMod", 3, "치명타 무기에 치명적")
+    if status:
+        add(bad_neg, "WeaponStunChanceMod", 3, "상태이상 무기에 치명적")
+    add(bad_neg, "WeaponFireRateMod", 2, "초당 피해가 줄어요")
+    if melee:
+        add(bad_neg, "WeaponMeleeRangeIncMod", 2, "사거리 감소는 체감이 커요")
+        add(bad_neg, "WeaponMeleeComboPointsOnHitMod", 1, "콤보가 덜 쌓여요")
+    else:
+        if mag and mag <= 10:
+            add(bad_neg, "WeaponClipMaxMod", 2, "탄창이 작아 더 작아지면 불편")
+        add(bad_neg, "WeaponReloadSpeedMod", 1, "재장전이 느려져요")
+        add(bad_neg, "WeaponAmmoEfficiency", 2, "탄약 소모가 늘어요")
+    if ph["slash"] >= 0.3 or status:
+        add(bad_neg, "WeaponSlashDamageMod", 1, "베기 비중이 커요")
+
+    good.sort(key=lambda x: -x["stars"])
+    ok_neg.sort(key=lambda x: -x["stars"])
+    return {"weapon": w["name"], "riven": rtype, "crit": crit, "status": status,
+            "good": good, "okNeg": ok_neg, "badNeg": bad_neg}
+
+
+def stat_options(rtype: str) -> list[dict]:
+    return [{"tag": t, "label": label(t, rtype), "faction": is_faction(t), "pct": v["pct"]}
+            for t, v in stats_for(rtype).items()]
+
+
+# ---------------------------------------------------------------- 화면 글자에서 옵션 읽기
+
+_VALUE = re.compile(r"^\s*(?P<x>[x×X]\s*)?(?P<sign>[+\-−–]?)\s*(?P<num>\d+(?:[.,]\d+)?)\s*(?P<unit>%|초|s|m|미터)?\s*(?P<rest>.*)$")
+# 이름이 앞에 오는 표기 ("치명타 피해 +123.4%")
+_VALUE_AFTER = re.compile(r"^\s*(?P<rest>.*?[^\d\s+\-−–.,x×X])\s*(?P<x>[x×X]\s*)?(?P<sign>[+\-−–]?)\s*(?P<num>\d+(?:[.,]\d+)?)\s*(?P<unit>%|초|s|m|미터)?\s*$")
+
+
+def _norm(s: str) -> str:
+    return re.sub(r"[\s·:()\[\]<>.,%+\-−–]", "", s).lower()
+
+
+def match_label(rtype: str, text: str) -> str | None:
+    n = _norm(text)
+    if not n:
+        return None
+    best, best_len = None, 0
+    for tag in stats_for(rtype):
+        names = [label(tag, rtype)] + LABELS.get(tag, ("", []))[1]
+        if tag == "WeaponFireRateMod":
+            names = ["공격 속도", "발사 속도", "발사속도", "공격속도"]
+        for nm in names:
+            k = _norm(nm)
+            if k and k in n and len(k) > best_len:
+                best, best_len = tag, len(k)
+    return best
+
+
+def parse_line(rtype: str, text: str) -> dict | None:
+    tag = None
+    m = _VALUE.match(text.strip())
+    if m and m.group("rest"):
+        tag = match_label(rtype, m.group("rest"))
+    if not tag:
+        m = _VALUE_AFTER.match(text.strip())
+        if m:
+            tag = match_label(rtype, m.group("rest"))
+    if not tag:
+        return None
+    num = float(m.group("num").replace(",", "."))
+    if m.group("x") or is_faction(tag):
+        value = num  # x1.23 → 1.23
+    else:
+        value = -num if m.group("sign") in ("-", "−", "–") else num
+    return {"tag": tag, "value": value, "text": text.strip()}
+
+
+def parse_screen(rtype: str, lines: list[dict], width: int | None = None) -> list[dict]:
+    """OCR 줄 [{text, x, y, w, h}] → 리벤 카드별 옵션 묶음 [{x, lines:[{tag,value,text}]}] (왼쪽부터)."""
+    found = []
+    for ln in lines:
+        p = parse_line(rtype, ln.get("text", ""))
+        if p:
+            p.update(x=ln.get("x", 0) + ln.get("w", 0) / 2, y=ln.get("y", 0))
+            found.append(p)
+    if not found:
+        return []
+    found.sort(key=lambda p: p["x"])
+    gap = (width or max(p["x"] for p in found) or 1) * 0.12
+    groups: list[list[dict]] = [[found[0]]]
+    for p in found[1:]:
+        if p["x"] - groups[-1][-1]["x"] > gap:
+            groups.append([p])
+        else:
+            groups[-1].append(p)
+    out = []
+    for g in groups:
+        g.sort(key=lambda p: p["y"])
+        out.append({"x": sum(p["x"] for p in g) / len(g),
+                    "lines": [{"tag": p["tag"], "value": p["value"], "text": p["text"]} for p in g][:4]})
+    return out
+
+
+def find_weapon_in_text(text: str) -> dict | None:
+    """화면 글자에서 무기 이름(한글/영문) 찾기 — 가장 긴 이름 우선."""
+    from .library import load_curated
+    n = _norm(text)
+    names = {}
+    for it in load_curated()["items"]:
+        if it["slot"] != "warframe":
+            names[_norm(it.get("ko", ""))] = it["en"]
+            names[_norm(it["en"])] = it["en"]
+    best = max((k for k in names if k and len(k) >= 2 and k in n), key=len, default=None)
+    return weapon(names[best]) if best else None

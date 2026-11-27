@@ -1,0 +1,10 @@
+openpyxl>=3.1
+# 리벤 화면 인식 (윈도우 전용)
+pillow>=10 ; sys_platform == "win32"
+winrt-runtime>=4,<5 ; sys_platform == "win32"
+winrt-Windows.Media.Ocr ; sys_platform == "win32"
+winrt-Windows.Globalization ; sys_platform == "win32"
+winrt-Windows.Graphics.Imaging ; sys_platform == "win32"
+winrt-Windows.Storage.Streams ; sys_platform == "win32"
+winrt-Windows.Foundation ; sys_platform == "win32"
+winrt-Windows.Foundation.Collections ; sys_platform == "win32"

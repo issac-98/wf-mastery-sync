@@ -1,0 +1,152 @@
+"""화면 캡처 + 윈도우 기본 글자 인식(Windows.Media.Ocr, 한국어).
+
+- 게임 파일이나 메모리는 건드리지 않고, 사람이 보는 화면을 찍어서 글자만 읽는다.
+- 게임이 '테두리 없는 창'이어야 화면이 제대로 찍힌다 (전체 화면 독점 모드는 검은 화면일 수 있음).
+- 문제 확인용으로 마지막 캡처(축소본)와 인식 결과를 %APPDATA%\\wf-mastery-sync\\ocr 에 남긴다.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import sys
+from pathlib import Path
+
+from . import paths
+
+
+class OcrError(Exception):
+    pass
+
+
+def debug_dir() -> Path:
+    d = paths.user_dir() / "ocr"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def capture():
+    """주 모니터 화면 캡처 (PIL.Image)."""
+    try:
+        from PIL import ImageGrab
+    except ImportError as e:
+        raise OcrError("화면 캡처 기능을 불러오지 못했어요.") from e
+    try:
+        return ImageGrab.grab()
+    except Exception as e:  # noqa: BLE001
+        raise OcrError(f"화면을 찍지 못했어요: {e}") from e
+
+
+def _engine():
+    if sys.platform != "win32":
+        raise OcrError("글자 인식은 윈도우에서만 돼요.")
+    try:
+        from winrt.windows.globalization import Language
+        from winrt.windows.media.ocr import OcrEngine
+    except ImportError as e:
+        raise OcrError("윈도우 글자 인식 기능을 불러오지 못했어요.") from e
+    for tag in ("ko", "ko-KR"):
+        try:
+            lang = Language(tag)
+            if OcrEngine.is_language_supported(lang):
+                eng = OcrEngine.try_create_from_language(lang)
+                if eng:
+                    return eng
+        except Exception:  # noqa: BLE001
+            continue
+    raise OcrError("윈도우에 한국어 글자 인식(OCR)이 설치돼 있지 않아요. 설정 → 시간 및 언어 → 언어 → 한국어 → 언어 옵션에서 '광학 문자 인식'을 설치해 주세요.")
+
+
+async def _recognize(img):
+    from winrt.windows.graphics.imaging import BitmapAlphaMode, BitmapPixelFormat, SoftwareBitmap
+
+    eng = _engine()
+    rgba = img.convert("RGBA")
+    r, g, b, a = rgba.split()
+    from PIL import Image
+    bgra = Image.merge("RGBA", (b, g, r, a)).tobytes()
+    bmp = SoftwareBitmap.create_copy_from_buffer(bgra, BitmapPixelFormat.BGRA8, rgba.width, rgba.height,
+                                                 BitmapAlphaMode.PREMULTIPLIED)
+    return await eng.recognize_async(bmp)
+
+
+def recognize(img, scale: float = 1.0) -> list[dict]:
+    """이미지 → OCR 줄 [{text, x, y, w, h}] (원래 화면 좌표)."""
+    try:
+        from winrt.windows.media.ocr import OcrEngine
+        limit = int(OcrEngine.max_image_dimension)
+    except Exception:  # noqa: BLE001
+        limit = 10000
+    work = img
+    if scale != 1.0:
+        work = img.resize((int(img.width * scale), int(img.height * scale)))
+    if max(work.size) > limit:
+        f = limit / max(work.size)
+        work = work.resize((int(work.width * f), int(work.height * f)))
+        scale *= f
+    try:
+        result = asyncio.run(_recognize(work))
+    except OcrError:
+        raise
+    except Exception as e:  # noqa: BLE001
+        raise OcrError(f"글자 인식에 실패했어요: {e}") from e
+    lines = []
+    for line in result.lines:
+        rects = [w.bounding_rect for w in line.words]
+        if not rects:
+            continue
+        x0 = min(r.x for r in rects) / scale
+        y0 = min(r.y for r in rects) / scale
+        x1 = max(r.x + r.width for r in rects) / scale
+        y1 = max(r.y + r.height for r in rects) / scale
+        text = " ".join(w.text for w in line.words)
+        lines.append({"text": clean(text), "x": x0, "y": y0, "w": x1 - x0, "h": y1 - y0})
+    return lines
+
+
+def clean(text: str) -> str:
+    """OCR이 자주 헷갈리는 글자 정리."""
+    return (text.replace("十", "+").replace("×", "x").replace("％", "%").replace("，", ",")
+            .replace("ㅇ%", "0%").replace(" %", "%").replace("+ ", "+").replace("- ", "-"))
+
+
+_avail: tuple[float, tuple[bool, str]] | None = None
+
+
+def available() -> tuple[bool, str]:
+    """(쓸 수 있는지, 안 되면 이유) — 리벤 탭이 2초마다 묻기 때문에 1분 동안 기억한다."""
+    global _avail
+    import time
+    if _avail and time.time() - _avail[0] < 60:
+        return _avail[1]
+    try:
+        _engine()
+        from PIL import ImageGrab  # noqa: F401
+        res = (True, "")
+    except OcrError as e:
+        res = (False, str(e))
+    except ImportError:
+        res = (False, "화면 캡처 기능을 불러오지 못했어요.")
+    _avail = (time.time(), res)
+    return res
+
+
+def read_screen(mask: list[tuple[int, int, int, int]] | None = None) -> dict:
+    """화면을 찍고 글자를 읽는다. mask 영역(우리 판정 창)은 검게 지운다. 진단용 파일도 남긴다."""
+    img = capture()
+    if mask:
+        from PIL import ImageDraw
+        dr = ImageDraw.Draw(img)
+        for x, y, w, h in mask:
+            dr.rectangle([x - 4, y - 4, x + w + 4, y + h + 4], fill=(0, 0, 0))
+    scale = 1.5 if img.width <= 2560 else 1.0  # 작은 글자는 키워서 읽으면 더 잘 읽힌다
+    lines = recognize(img, scale)
+    try:
+        d = debug_dir()
+        small = img.copy()
+        small.thumbnail((1600, 1600))
+        small.save(d / "last_capture.jpg", quality=80)
+        (d / "last_ocr.json").write_text(json.dumps({"size": [img.width, img.height], "lines": lines},
+                                                    ensure_ascii=False, indent=1), encoding="utf-8")
+    except OSError:
+        pass
+    return {"width": img.width, "height": img.height, "lines": lines}
