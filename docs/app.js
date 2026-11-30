@@ -630,8 +630,19 @@
     const arbs = [a.current, ...(a.next || [])].filter(Boolean);
     const cur = arbs.find((x) => (x.start || 0) <= now && now < x.expiry);
     const nexts = arbs.filter((x) => (x.start || 0) > now).slice(0, 4);
-    const arbHtml = cur ? `<div class="big"><b>${esc(cur.mission)}</b> ${esc(cur.node)} <span class="tag">${esc(cur.enemy)}</span></div>
-        ${nexts.map((n) => `<div class="fine">${new Date(n.start).toLocaleTimeString("ko-KR", { hour: "numeric", minute: "2-digit" })} · ${esc(n.mission)} · ${esc(n.node)}</div>`).join("")}`
+    // 티어 (arbi.guide 의 비투스 정수 효율 기준, PC v2.13.2 이상이 올린 월드에만 있음)
+    const tb = (t) => (t ? `<span class="tier ${esc(t[0])}">${esc(t)}</span> ` : "");
+    const when = (ms) => {
+      const x = new Date(ms), t = x.toLocaleTimeString("ko-KR", { hour: "numeric", minute: "2-digit" });
+      const days = Math.round((new Date(x.getFullYear(), x.getMonth(), x.getDate()) - new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate())) / 86400000);
+      return days <= 0 ? t : days === 1 ? `내일 ${t}` : `${x.getMonth() + 1}/${x.getDate()} ${t}`;
+    };
+    const best = (a.best || []).filter((x) => (x.start || 0) > now && !nexts.some((n) => n.start === x.start));
+    const arbLine = (n) => `<div class="fine arb-l">${when(n.start)} · ${tb(n.tier)}${esc(n.mission)} · ${esc(n.node)}</div>`;
+    const arbHtml = cur ? `<div class="big">${tb(cur.tier)}<b>${esc(cur.mission)}</b> ${esc(cur.node)} <span class="tag">${esc(cur.enemy)}</span></div>
+        ${nexts.map(arbLine).join("")}
+        ${best.length ? `<div class="arb-best"><div class="arb-best-h">다음 S·A 티어</div>${best.map(arbLine).join("")}</div>` : ""}
+        ${cur.tier ? `<div class="arb-note">티어: arbi.guide 기준 비투스 정수 효율 (S가 가장 좋음)</div>` : ""}`
       : `<div class="fine">지금 중재 정보가 없어요.</div>`;
     // 얼럿
     const alerts = (d.alerts || []).filter((x) => x.expiry > now);

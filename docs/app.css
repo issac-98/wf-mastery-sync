@@ -290,3 +290,11 @@ textarea { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px sol
 .nt-t { font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .nt-s { font-size: 12.5px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .nt-s time { color: var(--faint); margin-left: 6px; }
+
+/* 중재 티어 */
+.tier.F { color: var(--faint); }
+.big .tier { margin-right: 4px; vertical-align: 1px; }
+.arb-l .tier { font-size: 10.5px; padding: 0 5px; }
+.arb-best { border-top: 1px dashed var(--border); margin-top: 6px; padding-top: 4px; }
+.arb-best-h { font-size: 11.5px; font-weight: 600; color: var(--faint); }
+.arb-note { margin-top: 8px; font-size: 11.5px; color: var(--faint); }
