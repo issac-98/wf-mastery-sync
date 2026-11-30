@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#11141a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="WF 도우미">
+<title>워프레임 도우미</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><img src="icon-192.png" alt="" width="28" height="28">
+    <div><b>워프레임 도우미</b><div class="who" id="who"></div></div></div>
+  <div class="top-acts">
+    <button class="icon-btn bell" id="bellBtn" type="button" aria-label="알림" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0"/></svg>
+      <span class="bell-n" id="bellN" hidden></span></button>
+    <button class="icon-btn" id="refreshBtn" type="button" aria-label="새로 고침" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5"/></svg></button>
+  </div>
+</header>
+
+<div class="banner" id="banner" hidden></div>
+
+<!-- 로그인 -->
+<main class="view" id="view-login" hidden>
+  <section class="card login">
+    <h1>휴대폰에서 보기</h1>
+    <p class="lead">PC 프로그램의 <b>⋯ → 여러 PC에서 쓰기</b>에서 정한 비밀번호로 연결해요.
+      컬렉션과 체크·숙제가 PC와 맞춰지고, 월드와 커뮤니티도 볼 수 있어요.</p>
+    <form id="loginForm" autocomplete="on">
+      <label class="field">워프레임 계정 번호 (24자리)
+        <input name="acc" inputmode="text" autocapitalize="off" autocomplete="username" spellcheck="false" placeholder="PC에서 QR을 찍으면 자동으로 들어가요" required></label>
+      <label class="field">커뮤니티 비밀번호
+        <input name="pw" type="password" autocomplete="current-password" minlength="6" maxlength="64" required></label>
+      <button class="btn primary wide" type="submit" id="loginBtn">연결</button>
+      <div class="msg" id="loginMsg" hidden></div>
+    </form>
+    <p class="fine">비밀번호는 이 휴대폰에 저장하지 않아요 (비밀번호로 만든 열쇠만 저장). 비밀번호를 잊었다면 관리자에게 초기화를 부탁하세요.</p>
+  </section>
+</main>
+
+<!-- 컬렉션 -->
+<main class="view" id="view-collection" hidden>
+  <div class="slots" id="slots" role="tablist" aria-label="종류"></div>
+  <div class="tools">
+    <input id="q" type="search" placeholder="이름으로 찾기 (한글·영문)" autocomplete="off">
+    <div class="seg" id="filterSeg" role="group" aria-label="보기">
+      <button type="button" data-v="all" class="on">전체</button>
+      <button type="button" data-v="todo">미완료</button>
+      <button type="button" data-v="done">완료</button>
+    </div>
+  </div>
+  <div class="list" id="list"></div>
+</main>
+
+<!-- 월드 -->
+<main class="view" id="view-world" hidden>
+  <div id="world"></div>
+</main>
+
+<!-- 커뮤니티 -->
+<main class="view" id="view-community" hidden>
+  <div class="chips" id="boardChips" role="tablist" aria-label="게시판">
+    <button type="button" data-b="" class="on">전체</button>
+    <button type="button" data-b="build">빌드</button>
+    <button type="button" data-b="qna">질문·답변</button>
+    <button type="button" data-b="tips">공략·팁</button>
+    <button type="button" data-b="bug">버그 신고</button>
+  </div>
+  <div class="tools row">
+    <input id="postQ" type="search" placeholder="제목·내용·이름으로 찾기" autocomplete="off">
+    <div class="seg small" id="sortSeg" role="group" aria-label="정렬">
+      <button type="button" data-v="new" class="on">최신</button>
+      <button type="button" data-v="likes">추천</button>
+    </div>
+  </div>
+  <div class="list" id="posts"></div>
+  <button class="fab" id="writeBtn" type="button" aria-label="글쓰기">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>글쓰기</span></button>
+</main>
+
+<!-- 숙제 -->
+<main class="view" id="view-chores" hidden>
+  <div id="chores"></div>
+</main>
+
+<!-- 설정 -->
+<main class="view" id="view-settings" hidden>
+  <section class="card" id="settingsCard"></section>
+</main>
+
+<!-- 상세 (아래에서 올라오는 창) -->
+<div class="sheet-back" id="sheetBack" hidden></div>
+<section class="sheet" id="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+  <div class="sheet-grip"></div>
+  <div id="sheetBody"></div>
+</section>
+
+<!-- 글쓰기 (질문·팁·버그 신고. 빌드 글은 모드 칸 편집이 필요해서 PC에서) -->
+<section class="sheet writer" id="writer" hidden role="dialog" aria-modal="true" aria-labelledby="writerTitle">
+  <div class="sheet-grip"></div>
+  <form id="writeForm" autocomplete="off">
+    <div class="sh-row"><h2 id="writerTitle">글쓰기</h2><button class="close" type="button" data-act="write-close" aria-label="닫기">×</button></div>
+    <div class="seg" id="writeBoard" role="group" aria-label="게시판">
+      <button type="button" data-b="qna" class="on">질문·답변</button>
+      <button type="button" data-b="tips">공략·팁</button>
+      <button type="button" data-b="bug">버그 신고</button>
+    </div>
+    <label class="field">제목<input name="title" maxlength="80" required></label>
+    <label class="field">내용<textarea name="body" rows="6" maxlength="5000"></textarea></label>
+    <div class="field"><span>사진 <span class="fine" id="writeImgN">0/4</span></span>
+      <div class="w-imgs" id="writeImgs"></div>
+      <label class="btn small img-pick">사진 넣기<input type="file" id="writeFile" accept="image/*" multiple hidden></label></div>
+    <p class="fine">빌드 글(모드 칸)은 PC 프로그램에서 써요. 여기서 쓴 글은 PC 커뮤니티에도 그대로 보여요.</p>
+    <button class="btn primary wide" type="submit" id="writeGo">올리기</button>
+  </form>
+</section>
+
+<div class="lightbox" id="lightbox" hidden><img alt=""></div>
+
+<nav class="tabbar" id="tabbar" hidden>
+  <button type="button" data-view="collection" class="on"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h7v6H4zM13 5h7v6h-7zM4 13h7v6H4zM13 13h7v6h-7z"/></svg>컬렉션</button>
+  <button type="button" data-view="world"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4c2.5 2.5 2.5 13.5 0 16M12 4c-2.5 2.5-2.5 13.5 0 16"/></svg>월드</button>
+  <button type="button" data-view="community"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14v9H9l-4 3z"/></svg>커뮤니티<span class="n alert" id="commN" hidden></span></button>
+  <button type="button" data-view="chores"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/></svg>숙제<span class="n" id="choreN" hidden></span></button>
+  <button type="button" data-view="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></svg>내 정보</button>
+</nav>
+
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<script src="app.js"></script>
+</body>
+</html>
