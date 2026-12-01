@@ -10,11 +10,14 @@ import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import __version__, acquisition, paths
+from . import __version__, acquisition, net, paths
 
 ITEMS_URL = "https://raw.githubusercontent.com/WFCD/warframe-items/master/data/json/{}.json"
 DROPS_URL = "https://raw.githubusercontent.com/WFCD/warframe-drop-data/gh-pages/data/all.slim.json"
-FILES = ["Primary", "Secondary", "Melee", "Misc", "Warframes"]
+FILES = ["Primary", "Secondary", "Melee", "Misc", "Warframes", "Archwing", "Arch-Gun", "Arch-Melee", "Pets", "Sentinels",
+         "SentinelWeapons"]
+FRAME_LIKE = {"Warframes", "Archwing", "Pets", "Sentinels"}  # 워프레임처럼 랭크당 경험치가 2배 (1000 × n²)
+ONLY_MASTERABLE = {"Archwing", "Arch-Gun", "Arch-Melee", "Pets", "Sentinels", "SentinelWeapons"}  # 동반자 부품·장식 등은 뺀다
 MIN_ITEMS = 500  # 이보다 적으면 받다가 잘못된 것으로 보고 저장하지 않는다.
 
 # Misc.json에서는 무기처럼 보이는 것만 가져온다 (가루다 탈론 등 체크리스트에 있는 항목).
@@ -24,7 +27,7 @@ WARFRAME_XP_UNIT = 1000  # 워프레임은 랭크 n까지 1000 × n² (무기는
 
 def _get(url: str):
     req = urllib.request.Request(url, headers={"User-Agent": f"wf-mastery-sync/{__version__}"})
-    with urllib.request.urlopen(req, timeout=90) as resp:
+    with net.urlopen(req, timeout=90) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
 
@@ -52,6 +55,8 @@ def build(src_dir: Path | None = None, with_drops: bool = True) -> dict:
                 continue
             if name == "Warframes" and "/Powersuits/" not in unique:
                 continue
+            if name in ONLY_MASTERABLE and not it.get("masterable"):
+                continue
             raw_items.append(it)
             items.append({
                 "name": it["name"],
@@ -59,7 +64,7 @@ def build(src_dir: Path | None = None, with_drops: bool = True) -> dict:
                 "slot": name,
                 "masterable": bool(it.get("masterable", False)),
                 "maxRank": int(it.get("maxLevelCap") or 30),
-                "xpUnit": WARFRAME_XP_UNIT if name == "Warframes" else 500,
+                "xpUnit": WARFRAME_XP_UNIT if name in FRAME_LIKE else 500,
                 "mr": it.get("masteryReq"),
                 "prime": bool(it.get("isPrime")) or it["name"].endswith(" Prime"),
                 "vaulted": it.get("vaulted"),

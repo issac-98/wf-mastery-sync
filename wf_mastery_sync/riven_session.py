@@ -12,6 +12,7 @@ from . import ocr, paths, riven
 from .library import load_curated
 
 _names: dict[str, str] | None = None
+_alias: dict[str, list[str]] | None = None
 
 
 def ko_names() -> dict[str, str]:
@@ -22,10 +23,18 @@ def ko_names() -> dict[str, str]:
     return _names
 
 
+def aliases() -> dict[str, list[str]]:
+    """영문 무기 이름 → 예전 한글 표기들 (찾기용)"""
+    global _alias
+    if _alias is None:
+        _alias = {it["en"]: it.get("alias", []) for it in load_curated()["items"] if it.get("alias")}
+    return _alias
+
+
 def weapon_list() -> list[dict]:
-    ko = ko_names()
-    return [{"name": w["name"], "ko": ko.get(w["name"], w["name"]), "wtype": w["wtype"], "riven": w["riven"]}
-            for w in riven.weapons()]
+    ko, al = ko_names(), aliases()
+    return [{"name": w["name"], "ko": ko.get(w["name"], w["name"]), "alias": al.get(w["name"], []), "wtype": w["wtype"],
+             "riven": w["riven"]} for w in riven.weapons()]
 
 
 def info(name: str) -> dict | None:
@@ -73,8 +82,18 @@ def evaluate(g: dict, targets: list[str], avoid: list[str], need: int) -> dict:
     return g
 
 
+def _found(res: dict) -> int:
+    """판정 결과에서 읽은 옵션 줄 수 (+ 범위에 맞은 줄 수)"""
+    n = 0
+    for g in res.get("groups") or []:
+        rows = [r for r in g.get("rows", []) if not r.get("error")]
+        n += len(rows) * 2 + sum(1 for r in rows if not r.get("warn"))
+    return n
+
+
 class RivenSession:
-    def __init__(self) -> None:
+    def __init__(self, hotkeys=None) -> None:
+        self.hotkeys = hotkeys
         self.lock = threading.RLock()
         self.cfg = self._load()
         self.last: dict | None = None
@@ -155,8 +174,12 @@ class RivenSession:
         self._push(status="화면 읽는 중…")
         try:
             mask = [self.overlay.geom] if self.overlay and self.overlay.geom else None
-            scr = ocr.read_screen(mask)
+            scr = ocr.read_screen(mask, both=True)
             res = self._interpret(scr)
+            if scr.get("alt"):  # 원본으로 읽은 쪽이 리벤 옵션을 더 많이 찾으면 그쪽을 쓴다
+                res2 = self._interpret({**scr, "lines": scr["alt"]})
+                if _found(res2) > _found(res):
+                    res = res2
         except ocr.OcrError as e:
             res = {"ok": False, "error": True, "message": str(e), "groups": [], "at": time.time()}
         finally:
@@ -216,9 +239,8 @@ class RivenSession:
         from .winutil import set_dpi_aware
         set_dpi_aware()
         if not (self.overlay and self.overlay.running):
-            self.overlay = Overlay(on_read=self.read_screen, on_close=self._closed)
+            self.overlay = Overlay(on_read=self.read_screen, on_close=self._closed, hotkeys=self.hotkeys)
         self.overlay.start(self._payload())
-        time.sleep(0.3)  # 단축키 등록 결과
         return self.state()
 
     def _closed(self, pos) -> None:

@@ -1,0 +1,41 @@
+# (선택) GitHub에서 직접 윈도우 exe를 빌드한다. Actions 탭 → build-windows-exe → Run workflow.
+# 빌드 결과는 Artifacts로 받는다. 릴리스는 손으로 만든다(릴리스에 zip을 올리면 프로그램이 새 버전을 알아챈다).
+name: build-windows-exe
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pyinstaller pytest
+
+      - name: Test
+        run: python -m pytest -q tests
+
+      - name: Build exe
+        run: python -m PyInstaller --noconfirm --clean wf-mastery-sync.spec
+
+      - name: Package
+        run: python tools/make_release.py
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wf-mastery-sync-windows
+          path: |
+            release/*.zip
+            release/SHA256SUMS.txt
+

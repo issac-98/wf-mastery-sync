@@ -13,20 +13,22 @@ import time
 
 BG, FG, DIM, LINE = "#15181d", "#e9ebee", "#9aa3ad", "#2a3038"
 GRADE_COLOR = {"최상옵": "#f0c35c", "상옵": "#4cc286", "중옵": "#79a8ff", "중하옵": "#a0a8b2", "하옵": "#f07167"}
-VK_F9, MOD_NOREPEAT, WM_HOTKEY, WM_QUIT = 0x78, 0x4000, 0x0312, 0x0012
 
 
 class Overlay:
-    def __init__(self, on_read, on_close=None):
+    def __init__(self, on_read, on_close=None, hotkeys=None):
         self.on_read = on_read          # F9 / [읽기] → 서버가 화면을 읽고 update() 로 결과를 보낸다
         self.on_close = on_close
+        self.hotkeys = hotkeys          # hotkey.HotkeyService (F9를 다른 기능과 나눠 씀)
+        self._hk = None
         self.q: queue.Queue = queue.Queue()
         self.thread: threading.Thread | None = None
-        self.hotkey_thread: threading.Thread | None = None
-        self.hotkey_tid = None
-        self.hotkey_ok = False
         self.running = False
         self.geom: tuple[int, int, int, int] | None = None  # (x, y, w, h) 화면 픽셀, 캡처할 때 가린다
+
+    @property
+    def hotkey_ok(self) -> bool:
+        return bool(self.hotkeys and self.hotkeys.ok)
 
     # ------------------------------------------------------------------ 바깥에서 부르는 것
     def start(self, payload: dict) -> None:
@@ -34,11 +36,10 @@ class Overlay:
             self.update(payload)
             return
         self.running = True
+        if self.hotkeys and self._hk is None:
+            self._hk = self.hotkeys.push(self.on_read)
         self.thread = threading.Thread(target=self._run, args=(payload,), daemon=True)
         self.thread.start()
-        if sys.platform == "win32":
-            self.hotkey_thread = threading.Thread(target=self._hotkey_loop, daemon=True)
-            self.hotkey_thread.start()
 
     def update(self, payload: dict) -> None:
         self.q.put(("update", payload))
@@ -51,27 +52,10 @@ class Overlay:
         if self.thread and self.thread is not threading.current_thread():
             self.thread.join(wait)
 
-    # ------------------------------------------------------------------ 단축키
-    def _hotkey_loop(self) -> None:
-        import ctypes
-        from ctypes import wintypes
-        user32, kernel32 = ctypes.windll.user32, ctypes.windll.kernel32
-        self.hotkey_tid = kernel32.GetCurrentThreadId()
-        self.hotkey_ok = bool(user32.RegisterHotKey(None, 1, MOD_NOREPEAT, VK_F9))
-        msg = wintypes.MSG()
-        try:
-            while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
-                if msg.message == WM_HOTKEY:
-                    threading.Thread(target=self.on_read, daemon=True).start()
-        finally:
-            if self.hotkey_ok:
-                user32.UnregisterHotKey(None, 1)
-
     def _stop_hotkey(self) -> None:
-        if sys.platform == "win32" and self.hotkey_tid:
-            import ctypes
-            ctypes.windll.user32.PostThreadMessageW(self.hotkey_tid, WM_QUIT, 0, 0)
-            self.hotkey_tid = None
+        if self.hotkeys and self._hk is not None:
+            self.hotkeys.pop(self._hk)
+            self._hk = None
 
     # ------------------------------------------------------------------ 창
     def _run(self, payload: dict) -> None:
@@ -171,7 +155,7 @@ class Overlay:
         tg = p.get("targetsText")
         if tg:
             self._label(self.body, f"목표: {tg}", fg=DIM, font=self.f_small, wraplength=300).pack(anchor="w", pady=(2, 4))
-        if not self.hotkey_ok and sys.platform == "win32" and self.hotkey_tid:
+        if not self.hotkey_ok and sys.platform == "win32" and self._hk is not None:
             self._label(self.body, "F9 단축키를 등록하지 못했어요. [읽기]를 눌러 주세요.", fg="#f0a24a", font=self.f_small).pack(anchor="w")
         status = p.get("status")
         if status:
@@ -200,6 +184,8 @@ class Overlay:
                 self._label(line, f"{mark}{sign} {r['label']}", fg=FG if not r["curse"] else "#f0a24a").pack(side="left")
                 self._label(line, f"  {'≈' if r.get('approx') else ''}{r['grade']}{'' if r.get('warn') else ' ' + str(r['pct'])}", fg=GRADE_COLOR.get(r["grade"], FG),
                             font=self.f_title).pack(side="right")
+            if g.get("note"):
+                self._label(col, g["note"], fg="#f0a24a", font=self.f_small, wraplength=200).pack(anchor="w", pady=(4, 0))
             if g.get("verdict"):
                 self._label(col, g["verdict"], fg="#4cc286" if g.get("goal") else DIM, font=self.f_small,
                             wraplength=200).pack(anchor="w", pady=(4, 0))

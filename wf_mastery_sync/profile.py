@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-from . import __version__, paths
+from . import __version__, net, paths
 
 PROFILE_URL = "https://api.warframe.com/cdn/getProfileViewingData.php?playerId={id}"
 COOLDOWN_SECONDS = 30 * 60
@@ -213,7 +213,7 @@ def fetch(account_id: str, *, ignore_cooldown: bool = False, timeout: int = 30) 
 
     req = urllib.request.Request(profile_url(account_id), headers={"User-Agent": USER_AGENT})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with net.urlopen(req, timeout=timeout, retries=0) as resp:  # 비공식 주소라 다시 시도하지 않음 (인증서 방식만 바꿈)
             raw = resp.read()
     except urllib.error.HTTPError as e:
         if e.code in (403, 429):
@@ -222,7 +222,7 @@ def fetch(account_id: str, *, ignore_cooldown: bool = False, timeout: int = 30) 
             raise ProfileError("다른 플랫폼(콘솔 등) 계정입니다. 이 프로그램은 PC 계정용입니다.", NOT_FOUND, e.code) from e
         raise ProfileError(f"워프레임 서버 오류(HTTP {e.code})", OTHER, e.code) from e
     except (urllib.error.URLError, TimeoutError, OSError) as e:
-        raise ProfileError(f"인터넷 연결을 확인해 주세요. ({getattr(e, 'reason', e)})", NETWORK) from e
+        raise ProfileError(f"{net.describe(e)} ({getattr(e, 'reason', e)})", NETWORK) from e
 
     # 해석에 실패해도 원문은 남겨 둔다(문제 확인용).
     cache = _store(raw, account_id, "app")

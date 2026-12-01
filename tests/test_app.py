@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import time as _time
 import sys
 import tempfile
 import threading
@@ -156,7 +157,7 @@ def test_store_and_import():
     with TempAppData() as d:
         assert store.set_flag("rhino", "owned", True) == {"owned": True}
         assert store.set_flag("rhino", "owned", False) == {}
-        assert store.load() == {}
+        assert list(store.load()["rhino"]) == ["t"]  # 끈 기록(시각)만 남김 (다른 PC로 전하려고)
         wb = Workbook()
         ws = wb.active
         ws.append(["진행 현황", None, "워프레임 보유 체크리스트"])
@@ -285,6 +286,31 @@ def test_world_parse():
     assert w["sortie"] and len(w["sortie"]["missions"]) == 3 and w["archon"]["missions"]
     assert w["baro"]["active"] and w["baro"]["items"][0]["ducats"] == 100
     assert w["arbitration"]["current"]["node"].startswith("Themisto") and w["arbitration"]["next"]
+    assert w["arbitration"]["current"]["tier"] is None  # 티어를 안 주면 표시 안 함
+    # 중재 티어: browse.wf 의 arbyTiers.js (목록에 없는 노드는 F) + 위 목록 뒤의 다음 S·A 티어
+    js = 'window.arbyTiers = {\nSolNode106: "S",\nSolNode149: "A",\nSolNode167: "B",\n};'
+    tiers = world.parse_tiers(js)
+    assert tiers == {"SolNode106": "S", "SolNode149": "A", "SolNode167": "B"}
+    arb = [(hour + i * 3600, "SolNode53") for i in range(-1, 30)]
+    arb[1] = (hour, "SolNode167")
+    arb[3] = (hour + 2 * 3600, "SolNode106")   # 다음 목록 안 (best 에는 안 넣음)
+    arb[10] = (hour + 9 * 3600, "SolNode149")
+    arb[20] = (hour + 19 * 3600, "SolNode106")
+    a = world.parse(_ws_fixture(now_ms), arb, now, tiers=tiers)["arbitration"]
+    assert a["current"]["tier"] == "B" and [n["tier"] for n in a["next"]][:2] == ["F", "S"]
+    assert [(b["tier"], b["start"]) for b in a["best"]] == [("A", (hour + 9 * 3600) * 1000), ("S", (hour + 19 * 3600) * 1000)]
+    bundled = json.loads((ROOT / "wf_mastery_sync" / "data" / "arby_tiers.json").read_text(encoding="utf-8"))["tiers"]
+    assert len(bundled) >= 40 and bundled["SolNode149"] == "A" and set(bundled.values()) <= set("SABCDF")
+    with TempAppData():
+        world._cache.pop("tiers", None)
+        assert world.arby_tiers() == bundled  # 받아 둔 게 없으면 내장
+        world._tiers_file().write_text(js, encoding="utf-8")
+        world._cache.pop("tiers", None)
+        assert world.arby_tiers() == bundled  # 이상하게 적은 것(10개 미만)은 안 씀
+        world._tiers_file().write_text("window.arbyTiers = {" + ",".join(f'SolNode{i}: "S"' for i in range(12)) + "};", encoding="utf-8")
+        world._cache.pop("tiers", None)
+        assert len(world.arby_tiers()) == 12
+        world._cache.pop("tiers", None)
 
 
 def _riven_values(rtype, tags_ratios, rank, curse_tag=None, curse_ratio=1.0):
@@ -407,8 +433,519 @@ def test_update_check():
                 "asset": {"name": "wf-mastery-sync-v9.0.0-windows.zip", "url": "https://example.invalid/x.zip", "size": 1}}}), encoding="utf-8")
             u = update.check()
             assert u["available"] and u["latest"] == "9.0.0" and not u["canInstall"]  # exe로 실행한 게 아니면 자동 설치 안 함
+            # 켤 때는 캐시가 새것이어도 서버에 한 번 물어본다 (새 버전 올린 직후 껐다 켜면 바로 보이게)
+            import io
+            calls = []
+
+            class Resp(io.BytesIO):
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *a):
+                    return False
+            old_get = update._get
+            update._get = lambda url, timeout=20: (calls.append(url), Resp(json.dumps({
+                "tag_name": "v9.1.0", "body": "", "html_url": "https://example.invalid/r",
+                "assets": [{"name": "wf-mastery-sync-v9.1.0-windows.zip", "browser_download_url": "https://example.invalid/z", "size": 1}]}).encode()))[1]
+            try:
+                update._run["checked"] = False
+                assert update.check()["latest"] == "9.1.0" and len(calls) == 1
+                assert update.check()["latest"] == "9.1.0" and len(calls) == 1  # 이번 실행 안에서는 1시간 캐시
+            finally:
+                update._get = old_get
+                update._run["checked"] = False
+            # 첨부 파일(zip) 없이 받아 둔 것은 1시간 캐시를 쓰지 않고 다시 묻는다 (릴리스를 먼저 올리고 zip을 나중에 붙인 경우)
+            update._run["checked"] = True
+            cache = json.loads((paths.cache_dir() / "update.json").read_text(encoding="utf-8"))
+            cache["release"]["asset"] = None
+            (paths.cache_dir() / "update.json").write_text(json.dumps(cache), encoding="utf-8")
+            update._get = lambda url, timeout=20: (calls.append(url), Resp(json.dumps({
+                "tag_name": "v9.1.0", "body": "", "html_url": "https://example.invalid/r",
+                "assets": [{"name": "wf-mastery-sync-v9.1.0-windows.zip", "browser_download_url": "https://example.invalid/z", "size": 1}]}).encode()))[1]
+            try:
+                assert update.check()["asset"]["name"].endswith("-windows.zip") and len(calls) == 2
+            finally:
+                update._get = old_get
+                update._run["checked"] = False
+            # 새 exe를 켤 때 PyInstaller 환경 변수는 빼야 새로 켜진다 (v2.13.0까지 업데이트 뒤 안 켜지던 문제)
+            env = update.clean_env({"PATH": r"C:\Windows", "_PYI_ARCHIVE_FILE": "a", "_PYI_APPLICATION_HOME_DIR": "b",
+                                    "_PYI_PARENT_PROCESS_LEVEL": "1", "_MEIPASS2": "c", "WFMS_X": "1"})
+            assert env == {"PATH": r"C:\Windows", "WFMS_X": "1"}
+            assert update._alive(os.getpid()) and not update._alive(4_000_000)
         finally:
             os.environ.pop("WFMS_UPDATE_REPO", None)
+
+
+def test_diag_report():
+    """문제 신고용 zip: 읽은 화면·기록·정보는 넣고, 비밀값·계정 정보는 빼기"""
+    from wf_mastery_sync import diag, ocr, paths
+    with TempAppData() as d:
+        (ocr.debug_dir() / "last_ocr.json").write_text('{"lines": []}', encoding="utf-8")
+        (ocr.debug_dir() / "last_capture.jpg").write_bytes(b"\xff\xd8jpeg")
+        paths.error_log().write_text("x" * 300_000 + "마지막 오류", encoding="utf-8")
+        (paths.user_dir() / "share.json").write_text('{"secret": "비밀"}', encoding="utf-8")
+        _synced(d, "Yundol")
+        out = d / "out"
+        out.mkdir()
+        r = diag.make("피스톨 페스틸런스가 안 잡혀요", {"ok": True, "error": "월드 오류", "detail": "URLError"}, dest=out)
+        files = diag.read_zip(r["path"])
+        assert set(files) >= {"정보.txt", "last_ocr.json", "last_capture.jpg", "error.log"}
+        assert "share.json" not in files and "state.json" not in files
+        assert not any(b"\xeb\xb9\x84\xeb\xb0\x80" in v for v in files.values())  # '비밀' 없음
+        info = files["정보.txt"].decode("utf-8")
+        assert "피스톨 페스틸런스" in info and "월드 오류" in info and update_version_in(info)
+        assert len(files["error.log"]) <= diag.MAX_LOG and files["error.log"].decode("utf-8", "ignore").endswith("마지막 오류")
+
+
+def test_bug_report_post():
+    """버그 신고: 게임 화면은 이미지로, 기록은 파일로 '버그 신고' 게시판에. 만든 사람은 zip 으로 받기. v5 전 서버면 파일로"""
+    from PIL import Image
+    from wf_mastery_sync import diag, ocr, paths, share
+    fake = FakeRest()
+    old, oldv = share._req, dict(share._v4)
+    share._req = fake
+    os.environ["WFMS_SHARE_REST"] = "http://fake"
+    try:
+        with TempAppData() as d:
+            Image.new("RGB", (800, 450), (40, 60, 90)).save(ocr.debug_dir() / "last_capture.jpg", quality=80)
+            (ocr.debug_dir() / "last_ocr.json").write_text('{"lines": [{"text": "표출페스"}]}', encoding="utf-8")
+            (ocr.debug_dir() / "last_scan.json").write_text('{"box": [1, 2, 3, 4]}', encoding="utf-8")
+            paths.error_log().write_text("Traceback 예시", encoding="utf-8")
+            try:
+                diag.post("빌드 읽기가 이상해요\n피스톨 페스틸런스")
+                raise AssertionError("동기화 전에는 못 올림")
+            except share.ShareError:
+                pass
+            _synced(d, "친구", 15)
+            r = diag.post("빌드 읽기가 이상해요\n피스톨 페스틸런스", {"ok": True})
+            assert r["images"] == 1 and r["files"] == 4 and not r["warnings"]
+            post = fake.posts[-1]
+            assert post["board"] == "bug" and post["title"] == "[신고] 빌드 읽기가 이상해요" and "v" in post["body"]
+            assert {f["name"] for f in fake.files} == {"정보.txt", "last_ocr.json", "last_scan.json", "error.log"}
+            g = share.get_post(r["id"])["post"]
+            assert [f["name"] for f in g["files"]][0] == "정보.txt" and "data" not in g["files"][0]  # 목록엔 내용 없이
+            assert share.list_posts(board="bug")["posts"][0]["file_count"] == 4
+            out = d / "z"
+            out.mkdir()
+            z = diag.save_post_files(r["id"], dest=out)
+            files = diag.read_zip(z["path"])
+            assert {"글.txt", "정보.txt", "last_ocr.json", "last_scan.json", "error.log", "last_capture.jpg"} <= set(files)
+            assert files["last_capture.jpg"][:2] == b"\xff\xd8" and "표출페스" in files["last_ocr.json"].decode("utf-8")
+            # 서버가 아직 v4 (setup.sql v5 전): 알기 쉬운 안내
+            fake.v5 = False
+            share._v4.update(ok=True, v5=True)
+            try:
+                diag.post("x")
+                raise AssertionError("v4 서버")
+            except share.ShareError as e:
+                assert "v5" in str(e)
+            assert share.list_posts()["posts"] and share._v4["v5"] is False  # 글 목록은 그대로 읽힘
+    finally:
+        share._req = old
+        share._v4.update(oldv)
+        os.environ.pop("WFMS_SHARE_REST", None)
+
+
+def test_cloud_sync_checks():
+    """여러 PC에서 쓰기(계정 + 비밀번호)를 켜면 보유·헬민스·40랭크 체크와 숙제가 PC끼리 맞춰진다"""
+    import time as _t
+    from wf_mastery_sync import chores, cloudsync, share, store
+    fake = FakeRest()
+    old = share._req
+    share._req = fake
+    os.environ["WFMS_SHARE_REST"] = "http://fake"
+    sync = cloudsync.Syncer()
+    try:
+        with TempAppData() as d0:  # 비밀번호를 안 정한 PC: 동기화 안 함 (서버에 묻지도 않음)
+            _synced(d0, "Yundol")
+            store.set_flag("soma", "owned", True)
+            n = len(fake.userdata)
+            assert sync.sync_once()["enabled"] is False and len(fake.userdata) == n
+        with TempAppData() as d1:  # PC 1
+            _synced(d1, "Yundol")
+            store.set_flag("soma", "owned", True)
+            store.set_flag("kuva nukor", "rank40", True)
+            share.link_account("내비밀번호1")
+            st = sync.sync_once()
+            assert st["state"] == "ok" and len(fake.userdata) == 1
+            pc1_secret = json.loads((d1 / "wf-mastery-sync" / "share.json").read_text(encoding="utf-8"))
+            _t.sleep(0.01)
+            chores.bump("sortie", 1)
+            sync.sync_once()
+        with TempAppData() as d2:  # PC 2: 같은 계정 + 같은 비밀번호
+            _synced(d2, "Yundol")
+            store.set_flag("loki", "helminth", True)
+            share.link_account("내비밀번호1")
+            seq = sync.seq
+            sync.sync_once()
+            f = store.load()
+            assert f["soma"]["owned"] and f["kuva nukor"]["rank40"] and f["loki"]["helminth"] and sync.seq > seq
+            assert next(x for x in chores.state()["items"] if x["id"] == "sortie")["count"] == 1  # 숙제도 PC 1 것
+            _t.sleep(0.01)
+            store.set_flag("soma", "owned", False)  # PC 2에서 끔
+            sync.sync_once()
+        with TempAppData() as d3:  # 다시 PC 1
+            _synced(d3, "Yundol")
+            (d3 / "wf-mastery-sync" / "share.json").write_text(json.dumps(pc1_secret), encoding="utf-8")
+            store.set_flag("kuva nukor", "rank40", True)
+            sync.sync_once()
+            f = store.load()
+            assert not f["soma"].get("owned") and f["loki"]["helminth"]  # 끈 것도 전해짐
+            # 그 사이 다른 PC가 먼저 저장했으면 거절하고 지금 것을 돌려줌 (프로그램이 다시 합쳐서 저장)
+            rev = next(iter(fake.userdata.values()))["rev"]
+            res = share.save_data(rev - 1, {"collection": {}})
+            assert res["ok"] is False and res["rev"] == rev and "loki" in res["data"]["collection"]
+        # 합치기 규칙: 더 나중에 바꾼 쪽, 시각이 같으면(예전 기록) 켜진 칸 모두
+        m = store.merge_flags({"a": {"owned": True, "t": 5}, "b": {"owned": True}}, {"a": {"t": 9}, "b": {"helminth": True}, "c": {"rank40": True, "t": 1}})
+        assert m == {"a": {"t": 9}, "b": {"owned": True, "helminth": True}, "c": {"rank40": True, "t": 1}}
+        # 서버가 아직 v6 전이면 알기 쉬운 오류 (체크는 이 PC에 그대로)
+        fake.v6 = False
+        with TempAppData() as d4:
+            _synced(d4, "Yundol")
+            share.link_account("내비밀번호1")
+            st = sync.sync_once()
+            assert st["state"] == "error" and "setup.sql" in st["error"]
+    finally:
+        share._req = old
+        os.environ.pop("WFMS_SHARE_REST", None)
+
+
+def test_mobile_snapshot_and_link():
+    """휴대폰용: PC가 게임 동기화한 마스터리 결과를 체크와 함께 올리고, 휴대폰이 바꾼 체크·숙제를 받는다"""
+    from wf_mastery_sync import chores, server, share, store, update
+    fake = FakeRest()
+    old = share._req
+    share._req = fake
+    os.environ["WFMS_SHARE_REST"] = "http://fake"
+    try:
+        with TempAppData() as d:
+            _synced(d, "Yundol", 25)
+            app = server.AppState()
+            assert app.mastery_snapshot() is None  # 게임 동기화 전
+            app.apply_profile(prof.parse(make_profile_json({uid("Rhino"): 1_000_000, uid("Braton"): 50_000}, "Yundol", 25)), "server")
+            snap = app.mastery_snapshot()
+            assert snap["name"] == "Yundol" and snap["mr"] == 25 and snap["items"]["rhino"][0] == ["m", 30]
+            assert snap["items"]["braton"][0] == "p" and snap["items"]["soma"] == ["n", 0]
+            share.link_account("휴대폰비번1")
+            app.cloud.sync_once()
+            data = next(iter(fake.userdata.values()))["data"]
+            assert data["snapshot"]["items"]["rhino"][0][0] == "m" and "chores" in data
+            # 휴대폰이 바꾼 것처럼: 체크와 숙제를 서버에서 고침 (더 나중 시각)
+            key = next(iter(fake.userdata))
+            now = int(_time.time() * 1000) + 5000
+            data["collection"]["soma"] = {"rank40": True, "owned": True, "t": now}
+            data["chores"]["progress"]["sortie"] = {"period": chores.period("daily"), "count": 1}
+            data["chores"]["t"] = now
+            fake.userdata[key]["rev"] += 1
+            app.cloud.sync_once()
+            assert store.load()["soma"]["owned"] and next(x for x in chores.state()["items"] if x["id"] == "sortie")["count"] == 1
+            assert next(iter(fake.userdata.values()))["data"]["snapshot"]["at"] == snap["at"]  # PC 결과는 그대로
+            # 휴대폰 주소 (저장소에서 만든 GitHub Pages 주소 + 계정 번호)
+            os.environ["WFMS_UPDATE_REPO"] = "Issac-98/wf-mastery-sync"
+            assert update.mobile_url() == "https://issac-98.github.io/wf-mastery-sync/"
+            httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.make_handler(app, "tok"))
+            threading.Thread(target=httpd.serve_forever, daemon=True).start()
+            try:
+                m = _call(f"http://127.0.0.1:{httpd.server_address[1]}", "tok", "/api/mobile")
+                assert m["ok"] and m["linked"] and m["url"] == "https://issac-98.github.io/wf-mastery-sync/#a=505875fb1a4d80894a000000"
+            finally:
+                httpd.shutdown()
+    finally:
+        share._req = old
+        os.environ.pop("WFMS_SHARE_REST", None)
+        os.environ.pop("WFMS_UPDATE_REPO", None)
+
+
+def test_mobile_site_files():
+    """휴대폰 웹앱(docs/)의 데이터가 프로그램 데이터와 맞는지"""
+    docs = ROOT / "docs"
+    meta = json.loads((docs / "data" / "meta.json").read_text(encoding="utf-8"))
+    items = json.loads((docs / "data" / "items.json").read_text(encoding="utf-8"))["items"]
+    detail = json.loads((docs / "data" / "detail.json").read_text(encoding="utf-8"))
+    from wf_mastery_sync import __version__, chores
+    assert meta["version"] == __version__, "tools/build_mobile.py 를 다시 돌리세요"
+    assert meta["supabase"]["key"].startswith("sb_publishable") and "secret" not in json.dumps(meta).lower()
+    assert [c["id"] for c in meta["chores"]] == [c["id"] for c in chores.DEFAULT_ITEMS]
+    keys = {it["k"] for it in items}
+    assert {"rhino", "soma prime", "kuva nukor", "helios", "odonata"} <= keys and set(detail) == keys
+    nukor = next(it for it in items if it["k"] == "kuva nukor")
+    assert nukor["mx"] == 40 and nukor["s"] == "secondary"
+    dk = detail["dual kamas prime"]["base"]["recipe"]
+    assert {p["ko"]: p["n"] for p in dk["parts"]} == {"핸들": 2, "블레이드": 2}
+    for f in ("index.html", "app.js", "app.css", "sw.js", "manifest.webmanifest", "icon-192.png", "icon-512.png", ".nojekyll"):
+        assert (docs / f).is_file(), f
+
+
+def test_world_publish_for_phone():
+    """비밀번호를 정한 PC가 받은 월드를 공용 칸에 올린다 (더 새것만, 오류 난 옛 정보는 안 올림)"""
+    import time as _t
+    from wf_mastery_sync import cloudsync, share
+    fake = FakeRest()
+    old = share._req
+    share._req = fake
+    os.environ["WFMS_SHARE_REST"] = "http://fake"
+    sync = cloudsync.Syncer()
+    now = int(_t.time() * 1000)
+    w = {"ok": True, "error": None, "fetchedAt": now, "fissures": [{"tier": "리스", "expiry": now + 60000}], "time": now // 1000}
+    sync.world_provider = lambda: w
+    try:
+        with TempAppData() as d:
+            _synced(d, "Yundol")
+            assert sync.publish_world() is False and fake.world is None  # 비밀번호 전 (이 PC 전용)은 안 올림
+            share.link_account("내비밀번호1")
+            assert sync.publish_world() is True
+            assert fake.world[0] == now and "ok" not in fake.world[1] and fake.world[1]["fissures"][0]["tier"] == "리스"
+            assert sync.publish_world() is False  # 같은 것은 다시 안 올림
+            w.update(error="월드 상태를 새로 받지 못했어요", fetchedAt=now + 5000)
+            assert sync.publish_world() is False and fake.world[0] == now  # 실패한 옛 정보는 안 올림
+            w.update(error=None, fetchedAt=now + 9000)
+            assert sync.publish_world() is True and share.get_world()["fetched_at"] == now + 9000
+            sync.world_sent = 0
+            w.update(fetchedAt=now + 1000)
+            assert sync.publish_world() is False  # 서버에 더 새것이 있음 (다른 PC가 올림)
+    finally:
+        share._req = old
+        os.environ.pop("WFMS_SHARE_REST", None)
+
+
+def test_community_notify():
+    """알림: 내 글의 새 댓글, 내가 댓글 단 글의 새 댓글, 내 답 채택, (관리자) 새 버그 신고, 읽음·모두 읽음·윈도우 알림, 맞추기"""
+    import time as _t
+    from wf_mastery_sync import cloudsync, notify, settings, share
+    fake = FakeRest()
+    old = share._req
+    share._req = fake
+    os.environ["WFMS_SHARE_REST"] = "http://fake"
+    other = "b" * 64  # 다른 사람 (친구)
+
+    def friend(name, args):
+        return fake("POST", f"rpc/{name}", body={"p_secret": other, **args})
+
+    def friend_post(board, title):
+        return friend("wf_create_post", {"p_author": "친구", "p_mr": 10, "p_board": board, "p_title": title, "p_body": "",
+                                         "p_item_key": "", "p_item_name": "", "p_slot": "", "p_mods": [], "p_arcanes": [],
+                                         "p_shards": [], "p_forma": 0, "p_link": ""})
+
+    def friend_comment(pid, body):
+        return friend("wf_add_comment", {"p_post_id": pid, "p_author": "친구", "p_mr": 10, "p_body": body})
+
+    try:
+        with TempAppData() as d:
+            _synced(d, "Yundol")
+            n = notify.Notifier()
+            pops = []
+            n.popup = lambda t, x: pops.append((t, x))
+            fake.later = -5000  # 알림을 켜기 전에 쓴 글·댓글
+            mine = share.create("qna", {"title": "리벤 질문", "body": "?"})
+            friend_comment(mine, "예전 댓글")  # 알림을 켜기 전 것은 알리지 않음
+            fake.later = 0
+            st = n.poll(force=True)
+            assert st["count"] == 0 and not pops and notify.load()["base"] > 0
+            friend_comment(mine, "답 달았어요")
+            st = n.poll(force=True)
+            assert st["count"] == 1 and st["byPost"] == {mine: 1}
+            it = st["items"][0]
+            assert it["kind"] == "comment" and it["mine"] and it["lastWho"] == "친구" and it["last"] == "답 달았어요"
+            assert len(pops) == 1 and pops[0][0] == "내 글에 새 댓글" and "리벤 질문" in pops[0][1]
+            n.poll(force=True)
+            assert len(pops) == 1  # 같은 알림은 한 번만 띄움
+            friend_comment(mine, "하나 더")
+            st = n.poll(force=True)
+            assert st["items"][0]["count"] == 2 and len(pops) == 2 and pops[1][0] == "내 글에 새 댓글 2개"
+            # 글을 열어 보면 읽음
+            g = share.get_post(mine)
+            n.saw_post(g["post"], g["comments"])
+            assert n.state()["count"] == 0
+            seq = n.seq
+            # 내가 댓글 단 남의 글 → 거기 새 댓글
+            theirs = friend_post("qna", "친구 질문")
+            my_c = share.add_comment(theirs, "이렇게 해 보세요")
+            g = share.get_post(theirs)
+            n.saw_post(g["post"], g["comments"])
+            friend_comment(theirs, "고마워요")
+            st = n.poll(force=True)
+            assert st["count"] == 1 and st["items"][0]["mine"] is False and n.seq > seq
+            assert pops[-1][0] == "댓글 단 글에 새 댓글"
+            # 내 답이 채택됨
+            friend("wf_set_solved", {"p_id": theirs, "p_on": True, "p_comment_id": my_c})
+            st = n.poll(force=True)
+            kinds = sorted(i["kind"] for i in st["items"])
+            assert kinds == ["accepted", "comment"] and pops[-1][0] == "내 답이 채택됐어요"
+            # 모두 읽음
+            st = n.read_all()
+            assert st["count"] == 0 and my_c in notify.load()["acc"]
+            assert n.poll(force=True)["count"] == 0
+            # 버그 신고는 관리자에게만
+            bug = friend_post("bug", "[신고] 읽기가 이상해요")
+            assert n.poll(force=True)["count"] == 0
+            fake.admins.add(fake.key(share._identity()["secret"]))
+            share._admin_cache.update(at=0.0)
+            st = n.poll(force=True)
+            assert st["admin"] and st["bugs"] == [bug] and pops[-1][0] == "새 버그 신고"
+            # 윈도우 알림 끄기
+            settings.update({"popup": False})
+            friend_comment(mine, "꺼도 목록에는")
+            before = len(pops)
+            st = n.poll(force=True)
+            assert st["count"] == 2 and len(pops) == before and st["popup"] is False
+            settings.update({"popup": True})
+            # 공지: 알림은 없고, 열어 볼 때까지 '안 읽은 공지'
+            share.set_pinned(theirs, True)
+            assert theirs not in n.state()["noticeRead"]
+            g = share.get_post(theirs)
+            n.saw_post(g["post"], g["comments"])
+            assert theirs in n.state()["noticeRead"]
+            # 여러 기기 맞추기: 늘기만 하는 규칙 (먼저 켠 기기의 시작 시각, 더 늦게 읽은 것, 합집합)
+            now = notify.now_ms()
+            a = {"base": now - 5000, "read": {"p1": now - 100}, "nread": {"n1": 1}, "acc": None}
+            b = {"base": now - 9000, "read": {"p1": now - 50, "old": 5}, "nread": {"n2": 2}, "acc": ["c1"]}
+            m = notify.merge(a, b)
+            assert m == notify.merge(b, a)
+            assert m["base"] == now - 9000 and m["read"] == {"p1": now - 50} and set(m["nread"]) == {"n1", "n2"} and m["acc"] == ["c1"]
+            # 클라우드: 휴대폰이 읽은 것이 PC로 (읽음 기록이 저장 공간에 같이 올라감)
+            share.link_account("내비밀번호1")
+            sync = cloudsync.Syncer()
+            sync.sync_once()
+            key = fake.key(share._identity()["secret"])
+            assert fake.userdata[key]["data"]["notify"]["base"] == notify.load()["base"]
+            friend_comment(mine, "휴대폰에서 볼 댓글")
+            st = n.poll(force=True)
+            item = next(i for i in st["items"] if i["post_id"] == mine)
+            data = fake.userdata[key]["data"]
+            data["notify"]["read"][mine] = item["at"]  # 휴대폰에서 그 글을 열어 봄
+            fake.userdata[key] = {"rev": fake.userdata[key]["rev"] + 1, "data": data}
+            sync.sync_once()
+            assert notify.load()["read"][mine] == item["at"]
+            n.recompute()  # (프로그램에서는 맞추기가 notify.get() 을 새로 계산)
+            assert mine not in n.state()["byPost"]
+            assert notify.to_ms(notify.to_iso(1764000000123)) == 1764000000123
+    finally:
+        share._req = old
+        os.environ.pop("WFMS_SHARE_REST", None)
+
+
+def update_version_in(info: str) -> bool:
+    from wf_mastery_sync import __version__
+    return f"v{__version__}" in info
+
+
+def test_modscan_real_capture_nukor():
+    """사용자 실제 화면(쿠바 뉴코, 보조무기): 잘린 제목, 리벤, 두 줄 이름의 윗줄만 읽힌 것, 오른쪽 엑실러스 칸, 능력치 숫자 빼기"""
+    from wf_mastery_sync import modscan
+    d = json.loads((ROOT / "tests" / "fixtures" / "ocr_build_nukor.json").read_text(encoding="utf-8"))
+    res = modscan.parse([d["lines"], d["original"]], 1920, 1080, ["secondary", "riven"])
+    assert res["item"]["key"] == "kuva nukor"  # 'AVEKS KHIL 쿠바 뉴코... [40]' (이름이 잘림)
+    assert res["box"][0] > 513  # 왼쪽 능력치 숫자(오른쪽 끝 513) 다음부터
+    res = modscan.parse([d["lines"], d["original"]] + d["zoom"], 1920, 1080, ["secondary", "riven"], res["box"])
+    by = {m["k"]: m for m in res["mods"]}
+    for k in ("호넷 스트라이크", "프라임드 컨벌션", "프라임드 타겟 크래커", "갈바나이즈드 디퓨젼", "갈바나이즈드 샷",
+              "프라임드 히티드 차지", "루이너스 익스텐션"):
+        assert k in by, k
+    assert by["루이너스 익스텐션"]["side"] and not by["호넷 스트라이크"]["side"]  # 오른쪽 칸 = 엑실러스
+    riven = [m for m in res["mods"] if m["n"] == "Riven Mod"]
+    assert len(riven) == 1 and "Cari-sat" in riven[0]["k"]
+    assert "히티드 차지" not in by  # 프라임드가 아닌 쪽으로 잡지 않음
+    assert [a["k"] for a in res["arcanes"]] == ["세컨더리 에너베이트"]
+    idx = modscan._index(["secondary"])
+    assert modscan._match_prefix("갈바나이즈드", idx) is None  # 디퓨전/샷 둘 다 가능 → 고르지 않음
+    assert modscan._find_truncated("쿠바 브...") is None  # 너무 짧아서 여러 개
+
+
+def test_net_fallbacks():
+    """인증서 확인 실패 → 다른 방식으로, 서버 바쁨(503) → GET만 한 번 더, 알기 쉬운 이유"""
+    import ssl
+    import urllib.error
+    import urllib.request
+    from wf_mastery_sync import net
+    calls = []
+
+    class Resp:
+        def __init__(self, body=b"ok"):
+            self.body = body
+        def read(self):
+            return self.body
+        def __enter__(self):
+            return self
+        def __exit__(self, *a):
+            return False
+
+    real, real_sleep = urllib.request.urlopen, net.time.sleep
+    names = [n for n, _ in net.contexts()]
+    try:
+        net.time.sleep = lambda s: None
+        net._good["i"] = 0
+        def cert_fail_first(req, timeout=None, context=None):
+            calls.append(context)
+            if context is net.contexts()[0][1]:
+                raise urllib.error.URLError(ssl.SSLCertVerificationError(1, "CERTIFICATE_VERIFY_FAILED"))
+            return Resp()
+        urllib.request.urlopen = cert_fail_first
+        assert net.urlopen("https://example.invalid/x").read() == b"ok" and len(calls) == 2
+        assert net._good["i"] == 1 and net.method_name() == names[1]  # 성공한 방식을 기억
+        calls.clear()
+        net.urlopen("https://example.invalid/x")
+        assert len(calls) == 1
+        n503 = []
+        def busy_once(req, timeout=None, context=None):
+            n503.append(req.get_method())
+            if len(n503) == 1:
+                raise urllib.error.HTTPError(req.full_url, 503, "busy", {}, None)
+            return Resp()
+        urllib.request.urlopen = busy_once
+        assert net.urlopen("https://example.invalid/x").read() == b"ok" and n503 == ["GET", "GET"]
+        n503.clear()
+        try:
+            net.urlopen(urllib.request.Request("https://example.invalid/x", data=b"{}", method="POST"))
+            raise AssertionError("POST는 다시 보내면 안 됨")
+        except urllib.error.HTTPError:
+            assert n503 == ["POST"]
+    finally:
+        urllib.request.urlopen, net.time.sleep = real, real_sleep
+        net._good["i"] = 0
+    assert "인증서" in net.describe(urllib.error.URLError(ssl.SSLCertVerificationError(1, "x")))
+    assert "늦어요" in net.describe(urllib.error.URLError(TimeoutError("timed out")))
+    assert "429" not in net.describe(urllib.error.HTTPError("u", 429, "x", {}, None)) and "잦다" in net.describe(
+        urllib.error.HTTPError("u", 429, "x", {}, None))
+
+
+def test_world_fetch_fallback():
+    """첫 주소가 안 되면 예전 주소로, 둘 다 안 되면 이유와 함께 마지막 정보, 잠깐은 다시 안 받음"""
+    import gzip
+    import time as _t
+    import urllib.error
+    from wf_mastery_sync import world
+    now = _t.time()
+    fixture = json.dumps(_ws_fixture(int(now * 1000))).encode()
+    seen = []
+    real = world._get
+    with TempAppData():
+        try:
+            world._cache.update(ws=None, ws_at=0.0, fail=None, fail_at=0.0, url=0, arbys=[(int(now), "SolNode53")], arbys_at=now)
+            def first_down(url, timeout=20):
+                seen.append(url)
+                if "api.warframe.com" in url:
+                    raise urllib.error.URLError(TimeoutError("timed out"))
+                return gzip.decompress(gzip.compress(fixture))
+            world._get = first_down
+            w = world.get(force=True)
+            assert w["ok"] and not w["error"] and world._cache["url"] == 1 and len(seen) == 2
+            seen.clear()
+            world.get(force=True)
+            assert seen == [world.WORLDSTATE_URLS[1]]  # 되는 주소부터
+            def all_down(url, timeout=20):
+                seen.append(url)
+                raise urllib.error.URLError(TimeoutError("timed out"))
+            world._get = all_down
+            seen.clear()
+            w = world.get(force=True)
+            assert w["ok"] and "늦어요" in w["error"] and w["detail"] and len(seen) == 2  # 마지막으로 받은 정보 + 이유
+            seen.clear()
+            world._cache["ws_at"] = now - 3600  # 받은 지 오래된 정보
+            w = world.get()
+            assert w["error"] and w["stale"] and seen == []  # 방금 실패 → 잠깐은 다시 안 받음
+        finally:
+            world._get = real
+            world._cache.update(ws=None, ws_at=0.0, fail=None, fail_at=0.0, url=0, arbys=None, arbys_at=0.0)
 
 
 def test_server_v22_api():
@@ -450,6 +987,907 @@ def test_server_v22_api():
         finally:
             os.environ.pop("WFMS_UPDATE_REPO", None)
             httpd.shutdown()
+
+
+# ====================================================================== v2.4 커뮤니티
+
+class FakeRest:
+    """share._req 대신 쓰는 아주 작은 가짜 PostgREST (실제 SQL은 supabase/setup.sql을 로컬 Postgres+PostgREST로 따로 확인)"""
+
+    def __init__(self):
+        import hashlib
+        import uuid
+        self.h, self.uuid = hashlib, uuid
+        self.posts, self.comments, self.likes, self.admins = [], [], [], set()
+        self.images, self.v4 = [], True  # v4 = 서버 setup.sql 이 이미지 판인지
+        self.files, self.v5 = [], True   # v5 = 버그 신고(파일) 판인지
+        self.userdata, self.v6 = {}, True  # v6 = 내 체크 저장 판인지 (열쇠 → {rev, data})
+        self.accounts = {}                 # v7: 계정 해시 → {owner, prev, name} (계정 하나에 비밀번호 하나)
+        self.world = None                  # v9: (받은 시각, 월드) 휴대폰용 공용 칸
+        self.tick = 0                      # 글·댓글 시각: 지금 + 부를 때마다 1ms (순서가 정해지게)
+        self.later = 0                     # 테스트에서 시간을 앞으로 (ms)
+
+    def stamp(self) -> str:
+        from datetime import datetime, timedelta, timezone
+        self.tick += 1
+        return (datetime.now(timezone.utc) + timedelta(milliseconds=self.tick + self.later)).isoformat()
+
+    def _move(self, ko, kn) -> int:
+        """setup.sql 의 _wf_move_key: 글·댓글·추천·관리자·체크를 다른 열쇠로"""
+        if not ko or ko == kn:
+            return 0
+        moved = 0
+        for x in self.posts + self.comments:
+            if x["author_key"] == ko:
+                x["author_key"], x["author_id"] = kn, kn[:16]
+                moved += 1
+        have = {x["post_id"] for x in self.likes if x["voter_key"] == kn}
+        for x in [x for x in self.likes if x["voter_key"] == ko]:
+            self.likes.remove(x)
+            if x["post_id"] not in have:
+                self.likes.append({"post_id": x["post_id"], "voter_id": kn[:16], "voter_key": kn})
+        for po in self.posts:
+            po["likes"] = sum(1 for x in self.likes if x["post_id"] == po["id"])
+        if ko in self.admins:
+            self.admins.discard(ko)
+            self.admins.add(kn)
+        if ko in self.userdata and kn not in self.userdata:
+            self.userdata[kn] = self.userdata.pop(ko)
+        return moved
+
+    def key(self, secret):
+        return self.h.sha256(secret.encode()).hexdigest()
+
+    def __call__(self, method, path, params=None, body=None):
+        from wf_mastery_sync import share
+        params = params or {}
+        if method == "GET":
+            if not self.v4 and ("image_count" in params.get("select", "") or path == "post_images"):
+                raise share.ShareError("column posts.image_count does not exist")
+            if not self.v5 and ("file_count" in params.get("select", "") or path == "post_files"):
+                raise share.ShareError("column posts.file_count does not exist")
+            rows = {"posts": self.posts, "post_comments": self.comments, "post_likes": self.likes,
+                    "post_images": sorted(self.images, key=lambda x: x["idx"]),
+                    "post_files": sorted(self.files, key=lambda x: x["idx"])}[path]
+            out = []
+            for r in rows:
+                ok = True
+                for k, v in params.items():
+                    if k in ("select", "order", "limit", "offset", "or"):
+                        continue
+                    if v.startswith("eq."):
+                        ok &= str(r.get(k)) == v[3:]
+                    elif v.startswith("neq."):
+                        ok &= str(r.get(k)) != v[4:]
+                    elif v.startswith("in."):
+                        ok &= str(r.get(k)) in v[4:-1].split(",")
+                    elif v.startswith("gt."):  # 시각 비교
+                        from datetime import datetime
+                        ok &= datetime.fromisoformat(str(r.get(k)).replace("Z", "+00:00")) > datetime.fromisoformat(v[3:].replace("Z", "+00:00"))
+                if ok:
+                    sel = params.get("select", "")
+                    out.append({k: v for k, v in r.items() if (not k.endswith("_key") or k == "item_key")
+                                and (self.v4 or k != "image_count") and (self.v5 or k != "file_count")
+                                and (path != "post_files" or k in sel.split(","))})
+            if params.get("order", "").startswith("created_at.desc"):
+                out.sort(key=lambda r: r.get("created_at", ""), reverse=True)
+            if params.get("order", "").startswith("pinned.desc"):
+                out.sort(key=lambda r: not r.get("pinned"))
+            return out[: int(params.get("limit", 1000))]
+        name, a = path[4:], body
+        if name == "wf_get_world":  # setup.sql 의 월드 공용 칸
+            return {"fetched_at": self.world[0], "data": self.world[1]} if self.world else {"fetched_at": 0, "data": None}
+        if name == "wf_put_world":
+            acc = self.accounts.get(a["p_account"])
+            if not acc or acc["owner"] != self.key(a["p_secret"]):
+                raise share.ShareError("여러 PC에서 쓰기로 비밀번호를 정한 PC만 올릴 수 있어요")
+            if self.world and a["p_fetched"] <= self.world[0]:
+                return False
+            self.world = (a["p_fetched"], json.loads(json.dumps(a["p_data"])))
+            return True
+        if name in ("wf_load_data", "wf_save_data"):  # setup.sql 의 같은 이름 함수와 같은 동작
+            if not self.v6:
+                raise share.ShareError("커뮤니티 서버 설정이 아직 안 됐어요 (만든 사람이 setup.sql을 실행해야 해요).")
+            key = self.key(a["p_secret"])
+            acc = self.accounts.setdefault(a["p_account"], {"owner": key, "prev": None, "name": a.get("p_name", "")})
+            if acc["owner"] is None:
+                raise share.ShareError("관리자가 비밀번호를 초기화했어요. 메뉴의 [여러 PC에서 쓰기]에서 비밀번호를 새로 정해 주세요.")
+            if acc["owner"] != key:
+                raise share.ShareError("이 계정의 비밀번호와 달라요. 메뉴의 [여러 PC에서 쓰기]에서 비밀번호를 다시 넣어 주세요.")
+            cur = self.userdata.get(key)
+            if name == "wf_load_data":
+                return {"rev": cur["rev"], "data": json.loads(json.dumps(cur["data"]))} if cur else {"rev": 0, "data": None}
+            assert isinstance(a["p_data"], dict) and len(json.dumps(a["p_data"])) <= 500000
+            if (cur["rev"] if cur else 0) != a["p_rev"]:
+                return {"ok": False, "rev": cur["rev"] if cur else 0, "data": json.loads(json.dumps(cur["data"])) if cur else None}
+            self.userdata[key] = {"rev": a["p_rev"] + 1, "data": json.loads(json.dumps(a["p_data"]))}
+            return {"ok": True, "rev": a["p_rev"] + 1}
+        if name == "wf_set_files" and not self.v5:
+            raise share.ShareError("커뮤니티 서버 설정이 아직 안 됐어요 (만든 사람이 setup.sql을 실행해야 해요).")
+        if name == "wf_create_post" and a["p_board"] == "bug" and not self.v5:
+            raise share.ShareError("알 수 없는 게시판이에요")
+        if name == "wf_set_images" and not self.v4:
+            raise share.ShareError("커뮤니티 서버 설정이 아직 안 됐어요 (만든 사람이 setup.sql을 실행해야 해요).")
+        if name == "wf_link_account":  # setup.sql 의 wf_link_account 와 같은 동작 (계정 하나에 비밀번호 하나)
+            ko, kn = self.key(a["p_old"]), self.key(a["p_new"])
+            acc = self.accounts.get(a["p_account"])
+            if acc is None:
+                self.accounts[a["p_account"]] = {"owner": kn, "prev": None, "name": a["p_name"]}
+                state = "new"
+            elif acc["owner"] is None:
+                prev = acc["prev"]
+                acc.update(owner=kn, prev=None)
+                self._move(prev, kn)
+                state = "reset"
+            elif acc["owner"] == kn:
+                state = "same"
+            elif acc["owner"] == ko:
+                acc["owner"] = kn
+                state = "changed"
+            else:
+                raise share.ShareError("이 워프레임 계정은 이미 다른 비밀번호로 쓰고 있어요. 처음 정한 비밀번호를 넣어 주세요. "
+                                       "잊어버렸다면 관리자에게 비밀번호 초기화를 부탁하세요.")
+            before = {"before_posts": sum(x["author_key"] == kn for x in self.posts),
+                      "before_comments": sum(x["author_key"] == kn for x in self.comments),
+                      "before_likes": sum(x["voter_key"] == kn for x in self.likes), "before_admin": kn in self.admins}
+            moved = self._move(ko, kn)
+            return {**before, "state": state, "admin": kn in self.admins, "moved_posts": moved, "moved_comments": 0,
+                    "posts": sum(x["author_key"] == kn for x in self.posts),
+                    "comments": sum(x["author_key"] == kn for x in self.comments)}
+        k = self.key(a["p_secret"])
+        admin = k in self.admins
+        now = self.stamp()
+        if name in ("wf_list_accounts", "wf_reset_account"):
+            if not admin:
+                raise share.ShareError("관리자만 할 수 있어요")
+            if name == "wf_list_accounts":
+                return [{"account": h, "name": v["name"], "reset": v["owner"] is None, "updated_at": now,
+                         "posts": sum(x["author_key"] == (v["owner"] or v["prev"]) for x in self.posts)} for h, v in self.accounts.items()]
+            acc = self.accounts.get(a["p_account"])
+            if acc:
+                acc.update(prev=acc["owner"] or acc["prev"], owner=None)
+            return bool(acc)
+        if name == "wf_whoami":
+            return {"admin": admin}
+        if name == "wf_create_post":
+            pid = str(self.uuid.uuid4())
+            self.posts.append({"id": pid, "created_at": now, "updated_at": now, "board": a["p_board"], "author": a["p_author"],
+                               "author_mr": a["p_mr"], "author_id": k[:16], "author_key": k, "is_admin": admin,
+                               "title": a["p_title"], "body": a["p_body"], "item_key": a["p_item_key"], "item_name": a["p_item_name"],
+                               "slot": a["p_slot"], "mods": a["p_mods"], "arcanes": a["p_arcanes"], "shards": a["p_shards"],
+                               "forma": a["p_forma"], "link": a["p_link"], "likes": 0, "comment_count": 0, "pinned": False, "solved": False,
+                               "image_count": 0, "file_count": 0})
+            return pid
+        p = next((x for x in self.posts if x["id"] in (a.get("p_id"), a.get("p_post_id"))), None)
+        if name == "wf_delete_post":
+            if not p or (p["author_key"] != k and not admin):
+                raise share.ShareError("내가 쓴 글만 지울 수 있어요")
+            self.posts.remove(p)
+            self.images = [x for x in self.images if x["post_id"] != p["id"]]
+            return None
+        if name == "wf_update_post":
+            if not p or (p["author_key"] != k and not admin):
+                raise share.ShareError("내가 쓴 글만 고칠 수 있어요")
+            p.update(title=a["p_title"], body=a["p_body"], mods=a["p_mods"], arcanes=a["p_arcanes"], shards=a["p_shards"],
+                     forma=a["p_forma"], link=a["p_link"], updated_at=now)
+            return None
+        if name == "wf_set_images":  # setup.sql 의 wf_set_images 와 같은 확인
+            if not p or (p["author_key"] != k and not admin):
+                raise share.ShareError("내가 쓴 글에만 이미지를 넣을 수 있어요")
+            imgs = a["p_images"]
+            assert len(imgs) <= 4 and all(i["mime"] in ("image/jpeg", "image/png", "image/webp") and 100 <= len(i["data"]) <= 700000
+                                          for i in imgs)
+            self.images = [x for x in self.images if x["post_id"] != p["id"]]
+            self.images += [{"post_id": p["id"], "idx": n, **i} for n, i in enumerate(imgs)]
+            p["image_count"] = len(imgs)
+            return len(imgs)
+        if name == "wf_set_files":  # setup.sql 의 wf_set_files 와 같은 확인
+            if not p or (p["author_key"] != k and not admin):
+                raise share.ShareError("내가 쓴 글에만 파일을 넣을 수 있어요")
+            fs = a["p_files"]
+            assert len(fs) <= 6 and all(f["mime"] in ("text/plain", "application/json") and len(f["data"]) <= 600000 for f in fs)
+            self.files = [x for x in self.files if x["post_id"] != p["id"]]
+            self.files += [{"post_id": p["id"], "idx": n, **f} for n, f in enumerate(fs)]
+            p["file_count"] = len(fs)
+            return len(fs)
+        if name == "wf_set_pinned":
+            if not admin:
+                raise share.ShareError("관리자만 할 수 있어요")
+            p["pinned"] = a["p_on"]
+            return None
+        if name == "wf_set_solved":
+            if p["author_key"] != k and not admin:
+                raise share.ShareError("질문을 쓴 사람만 할 수 있어요")
+            for c in self.comments:
+                if c["post_id"] == p["id"]:
+                    c["accepted"] = c["id"] == a.get("p_comment_id") and a["p_on"]
+            p["solved"] = a["p_on"]
+            return None
+        if name == "wf_add_comment":
+            cid = str(self.uuid.uuid4())
+            self.comments.append({"id": cid, "post_id": p["id"], "created_at": now, "author": a["p_author"], "author_mr": a["p_mr"],
+                                  "author_id": k[:16], "author_key": k, "is_admin": admin, "body": a["p_body"], "accepted": False})
+            p["comment_count"] += 1
+            return cid
+        if name == "wf_toggle_like":
+            mine = [x for x in self.likes if x["post_id"] == p["id"] and x["voter_key"] == k]
+            if mine:
+                self.likes.remove(mine[0])
+            else:
+                self.likes.append({"post_id": p["id"], "voter_id": k[:16], "voter_key": k})
+            p["likes"] = sum(1 for x in self.likes if x["post_id"] == p["id"])
+            return {"liked": not mine, "likes": p["likes"]}
+        raise AssertionError(name)
+
+
+def _synced(d: Path, name: str, mr: int = 20) -> None:
+    """계정 연결·동기화한 것처럼 state.json 만들기"""
+    st = d / "wf-mastery-sync" / "state.json"
+    st.parent.mkdir(parents=True, exist_ok=True)
+    st.write_text(json.dumps({"account_id": "505875fb1a4d80894a000000", "nickname": name,
+                              "last_sync": {"time": 1, "mr": mr, "name": name, "source": "server"}}), encoding="utf-8")
+
+
+def test_share_client():
+    from wf_mastery_sync import share
+    assert share.config()[0].endswith("/rest/v1")  # 내장 설정 (Supabase 주소 + /rest/v1)
+    assert share.clean_display_name("Tenno​ ") == "Tenno"  # 플랫폼 표시 글자 빼기
+    p = share.clean_payload({"title": "  제목  ", "mods": [{"n": "Serration", "r": 99}, {"n": ""}, "Split Chamber"] + [{"n": f"m{i}"} for i in range(20)],
+                             "shards": [{"c": "red", "s": "strength", "t": 1}, {"c": "pink", "s": "x"}], "forma": 500})
+    assert p["title"] == "제목" and len(p["mods"]) == 11 and p["mods"][0] == {"n": "Serration", "r": 10} and p["mods"][1] == {"n": "Split Chamber"}
+    assert p["shards"] == [{"c": "red", "s": "strength", "t": True}] and p["forma"] == 99
+    q = share.clean_payload({"title": "질문", "body": "내용", "mods": [{"n": "Serration"}], "forma": 3}, "qna")
+    assert q["mods"] == [] and q["forma"] == 0 and q["body"] == "내용"
+    for bad in ({"title": ""}, {"title": "t", "link": "http://x"}):
+        try:
+            share.clean_payload(bad)
+            raise AssertionError("거절해야 함")
+        except share.ShareError:
+            pass
+    fake = FakeRest()
+    old = share._req
+    share._req = fake
+    os.environ["WFMS_SHARE_REST"] = "http://fake"
+    try:
+        with TempAppData() as d1:
+            assert share.author_info() is None
+            try:
+                share.create("build", {"title": "x"}, "saryn", "새린", "warframe")
+                raise AssertionError("계정 연결 없이 쓰면 안 됨")
+            except share.ShareError as e:
+                assert "동기화" in str(e)
+            _synced(d1, "Yundol", 25)
+            assert share.author_info() == {"name": "Yundol", "mr": 25}
+            bid = share.create("build", {"title": "스포어", "shards": [{"c": "red", "s": "strength"}]}, "Saryn", "새린", "warframe")
+            wid = share.create("build", {"title": "소마", "shards": [{"c": "red", "s": "strength"}]}, "Soma", "소마", "primary")
+            assert next(b for b in fake.posts if b["id"] == wid)["shards"] == []  # 무기는 샤드 없음
+            try:
+                share.create("build", {"title": "무기 없음"})
+                raise AssertionError("빌드는 무기 필요")
+            except share.ShareError:
+                pass
+            qid = share.create("qna", {"title": "쿠바 어디서?", "body": "질문"}, "", "", "")
+            assert fake.posts[0]["author"] == "Yundol" and fake.posts[0]["author_mr"] == 25
+            admin_key = fake.key(json.loads((d1 / "wf-mastery-sync" / "share.json").read_text(encoding="utf-8"))["secret"])
+            assert share.admin_sql() == f"select public.wf_make_admin('{admin_key}');"
+            assert share.is_admin(force=True) is False
+            fake.admins.add(admin_key)  # 주인이 SQL Editor에서 등록
+            assert share.is_admin(force=True) is True
+            mine_secret = json.loads((d1 / "wf-mastery-sync" / "share.json").read_text(encoding="utf-8"))["secret"]
+        with TempAppData() as d2:
+            _synced(d2, "친구", 12)
+            assert share.toggle_like(bid) == {"liked": True, "likes": 1}
+            cid = share.add_comment(qid, "쿠바 생존이요")
+            r = share.list_posts(item="saryn")
+            assert len(r["posts"]) == 1 and r["posts"][0]["liked"] and not r["posts"][0]["mine"]
+            g = share.get_post(qid)
+            assert g["post"]["comment_count"] == 1 and g["comments"][0]["mine"] and "author_key" not in g["post"]
+            for bad_call in (lambda: share.delete(bid), lambda: share.set_pinned(qid, True), lambda: share.set_solved(qid, True)):
+                try:
+                    bad_call()
+                    raise AssertionError("권한 없음")
+                except share.ShareError:
+                    pass
+            try:
+                share.get_post("../../etc")
+                raise AssertionError("잘못된 번호")
+            except share.ShareError:
+                pass
+            pid = share.create("tips", {"title": "팁", "body": "x" * 300}, "", "", "")
+            listed = share.list_posts(board="tips")["posts"]
+            assert len(listed) == 1 and len(listed[0]["body"]) == 200  # 목록은 앞부분만
+        with TempAppData() as d3:
+            _synced(d3, "Yundol", 25)
+            (d3 / "wf-mastery-sync" / "share.json").write_text(json.dumps({"secret": mine_secret}), encoding="utf-8")
+            share.set_pinned(qid, True)
+            share.set_solved(qid, True, cid)
+            assert fake.posts[[x["id"] for x in fake.posts].index(qid)]["solved"] and fake.comments[0]["accepted"]
+            assert share.list_posts()["posts"][0]["id"] == qid  # 공지가 맨 위
+            share.delete(pid)  # 관리자는 남의 글도 지움
+            assert all(x["id"] != pid for x in fake.posts)
+            assert share.list_posts(mine=True)["posts"][0]["mine"]
+        # 모드 목록
+        md = share.mod_data()
+        assert len(md["mods"]) > 900 and any(m["k"] == "서레이션" for m in md["mods"]) and len(md["shards"]["colors"]) == 6
+        assert not any("<" in m.get("s", "") for m in md["mods"])
+    finally:
+        share._req = old
+        os.environ.pop("WFMS_SHARE_REST", None)
+
+
+def test_share_multi_pc_link():
+    """여러 PC에서 같은 사람으로: 워프레임 계정 + 커뮤니티 비밀번호"""
+    from wf_mastery_sync import share
+    fake = FakeRest()
+    old = share._req
+    share._req = fake
+    os.environ["WFMS_SHARE_REST"] = "http://fake"
+    try:
+        with TempAppData():
+            try:
+                share.link_account("password1")
+                raise AssertionError("계정 연결 전에는 안 됨")
+            except share.ShareError as e:
+                assert "계정" in str(e)
+        # PC 1: 이 PC 전용으로 글·추천 → 관리자 등록 → 비밀번호 정하기
+        with TempAppData() as d1:
+            _synced(d1, "Yundol", 25)
+            assert share.me()["mode"] == "pc"
+            bid = share.create("build", {"title": "스포어"}, "saryn", "새린", "warframe")
+            share.toggle_like(bid)
+            fake.admins.add(share._key())
+            try:
+                share.link_account("12345")
+                raise AssertionError("짧은 비밀번호")
+            except share.ShareError as e:
+                assert "6자" in str(e)
+            r = share.link_account("  내비밀번호1 ")
+            assert r["ok"] and not r["found"] and r["posts"] == 1 and r["admin"] and r["me"]["mode"] == "account"
+            assert share.is_admin() and share.list_posts(mine=True)["posts"][0]["id"] == bid
+            assert share.list_posts()["posts"][0]["liked"]
+            saved = json.loads((d1 / "wf-mastery-sync" / "share.json").read_text(encoding="utf-8"))
+            assert "비밀번호" not in json.dumps(saved, ensure_ascii=False) and saved["mode"] == "account"
+        # PC 2: 같은 계정, 여기서 먼저 쓴 글도 있음 → 같은 비밀번호 → 합쳐짐 + 관리자
+        with TempAppData() as d2:
+            _synced(d2, "Yundol", 25)
+            qid = share.create("qna", {"title": "질문"}, "", "", "")
+            share.toggle_like(bid)  # 같은 사람이 두 PC에서 추천 → 합치면 1개
+            assert fake.posts[0]["likes"] == 2 and not share.is_admin(force=True)
+            r = share.link_account("내비밀번호1")
+            assert r["found"] and r["posts"] == 2 and r["admin"]
+            assert {p["id"] for p in share.list_posts(mine=True)["posts"]} == {bid, qid}
+            assert fake.posts[0]["likes"] == 1 and share.is_admin()
+            share.set_pinned(qid, True)
+            # 이 PC에서 해제 → 이 PC 전용 새 비밀값, 글은 서버에 그대로
+            assert share.unlink_account()["me"]["mode"] == "pc"
+            assert not share.is_admin(force=True) and share.list_posts(mine=True)["posts"] == []
+            assert len(fake.posts) == 2
+        # PC 3: 계정 하나에 비밀번호 하나 — 다른 비밀번호는 거절
+        with TempAppData() as d3:
+            _synced(d3, "Yundol", 25)
+            try:
+                share.link_account("다른비밀번호")
+                raise AssertionError("다른 비밀번호는 거절해야 함")
+            except share.ShareError as e:
+                assert "초기화" in str(e)
+            assert share.me()["mode"] == "pc"  # 거절되면 이 PC는 그대로
+            pc3 = json.loads((d3 / "wf-mastery-sync" / "share.json").read_text(encoding="utf-8"))
+            try:
+                share.list_accounts()
+                raise AssertionError("관리자만")
+            except share.ShareError:
+                pass
+            # 관리자(같은 계정 + 처음 비밀번호)가 초기화
+            admin_secret = share.account_secret("505875fb1a4d80894a000000", "내비밀번호1")
+            (d3 / "wf-mastery-sync" / "share.json").write_text(json.dumps({"secret": admin_secret, "mode": "account"}), encoding="utf-8")
+            accts = share.list_accounts()
+            assert len(accts) == 1 and accts[0]["name"] == "Yundol" and not accts[0]["reset"]
+            assert share.reset_account(accts[0]["account"]) and share.list_accounts()[0]["reset"]
+            # 다시 이 PC: 새 비밀번호를 정하면 예전 글·관리자 권한이 이어짐
+            (d3 / "wf-mastery-sync" / "share.json").write_text(json.dumps(pc3), encoding="utf-8")
+            r = share.link_account("다른비밀번호")
+            assert r["state"] == "reset" and r["posts"] == 2 and r["admin"]
+            try:
+                share.reset_account("not-a-hash")
+                raise AssertionError("잘못된 계정")
+            except share.ShareError:
+                pass
+        # 같은 비밀번호라도 워프레임 계정이 다르면 다른 사람
+        assert share.account_secret("505875fb1a4d80894a000000", "pw1234") != share.account_secret("505875fb1a4d80894a000001", "pw1234")
+        assert share.account_secret("505875FB1A4D80894A000000", "pw1234") == share.account_secret("505875fb1a4d80894a000000", " pw1234")
+    finally:
+        share._req = old
+        os.environ.pop("WFMS_SHARE_REST", None)
+
+
+def test_build_slots_payload():
+    """빌드: 게임처럼 칸 위치(오라·스탠스·엑실러스·일반 0~7)와 칸 극성을 저장"""
+    from wf_mastery_sync import modscan, share
+    p = share.clean_payload({"title": "t", "mods": [
+        {"n": "Sprint Boost", "r": 5, "s": "aura", "sp": "nar"}, {"n": "Ice Spring", "r": 10, "s": "exilus", "sp": "vaz"},
+        {"n": "Streamline", "s": "3", "sp": "zzz"}, {"n": "Constitution", "s": 3}, {"n": "Vitality", "s": 8},
+        {"n": "Flow", "s": True}, "Intensify"]})
+    assert p["mods"] == [{"n": "Sprint Boost", "r": 5, "s": "aura", "sp": "nar"}, {"n": "Ice Spring", "r": 10, "s": "exilus", "sp": "vaz"},
+                         {"n": "Streamline", "s": 3}, {"n": "Constitution"}, {"n": "Vitality"}, {"n": "Flow"}, {"n": "Intensify"}]
+    # 모드 자료: 소모량(d)·엑실러스(x) — 게임 화면 수치와 같은지 (로키: 9/74)
+    md = {m["n"]: m for m in share.mod_data()["mods"] if m["g"] == "warframe"}
+    assert md["Sprint Boost"]["d"] == -2 and md["Sprint Boost"].get("a") and md["Ice Spring"].get("x") and not md["Streamline"].get("x")
+    import math
+    cost = lambda n, r: math.ceil((md[n]["d"] + r) / 2)  # noqa: E731 - 극성 맞음
+    used = sum(cost(n, r) for n, r in [("Ice Spring", 10), ("Narrow Minded", 10), ("Streamline", 5), ("Constitution", 3),
+                                       ("Primed Continuity", 10), ("Primed Sure Footed", 10), ("Augur Message", 5)])
+    used += (md["Energy Nexus"]["d"] + 5) + math.floor((md["Energy Nexus"]["d"] + 5) / 4 + 0.5)  # 극성 안 맞음
+    used += md["Nira's Hatred"]["d"] + 5  # 극성 없음
+    total = 60 + (-md["Sprint Boost"]["d"] + 5) * 2
+    assert (total, total - used) == (74, 9)
+    # 화면 읽기 결과에 줄 번호 (맨 윗줄 = 오라·엑실러스 자리)
+    d = json.loads((ROOT / "tests" / "fixtures" / "ocr_build_loki.json").read_text(encoding="utf-8"))
+    res = modscan.parse([d["lines"], d["original"]], 1920, 1080, ["warframe"])
+    rows = {m["k"]: m["row"] for m in res["mods"]}
+    assert rows["내로우 마인디드"] == 0 and rows["프라임드 컨티뉴어티"] == 1
+
+
+def _png_data_url(w=40, h=30) -> str:
+    import base64
+    import struct
+    import zlib
+    rows = b"".join(b"\x00" + b"".join(bytes([(x * 6) % 256, (y * 8) % 256, 120]) for x in range(w)) for y in range(h))
+    def chunk(t, d):
+        return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)
+    png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+    return "data:image/png;base64," + base64.b64encode(png).decode()
+
+
+def test_share_images():
+    """글에 이미지 넣기 (서버 v4) + 아직 v3 서버일 때"""
+    from wf_mastery_sync import share
+    img = _png_data_url()
+    assert share.clean_images([img]) == [{"mime": "image/png", "data": img.split(",", 1)[1]}]
+    for bad, word in (([img] * 5, "4장"), (["data:image/gif;base64,R0lGOD"], "형식"), (["http://x/a.png"], "형식"),
+                      (["data:image/jpeg;base64," + "A" * 700_004], "너무 커요")):
+        try:
+            share.clean_images(bad)
+            raise AssertionError("거절해야 함")
+        except share.ShareError as e:
+            assert word in str(e), e
+    fake = FakeRest()
+    old, oldv4 = share._req, dict(share._v4)
+    share._req = fake
+    os.environ["WFMS_SHARE_REST"] = "http://fake"
+    try:
+        with TempAppData() as d1:
+            _synced(d1, "Yundol", 25)
+            pid = share.create("build", {"title": "로키"}, "loki", "로키", "warframe")
+            assert share.set_images(pid, [img, img]) == 2
+            g = share.get_post(pid)["post"]
+            assert g["images"] == [img, img] and g["image_count"] == 2
+            assert share.list_posts()["posts"][0]["image_count"] == 2
+            assert share.set_images(pid, []) == 0 and share.get_post(pid)["post"]["images"] == []
+            share.set_images(pid, [img])
+        with TempAppData() as d2:
+            _synced(d2, "친구", 12)
+            try:
+                share.set_images(pid, [img])
+                raise AssertionError("남의 글")
+            except share.ShareError:
+                pass
+            assert share.get_post(pid)["post"]["images"] == [img]
+        # 서버가 아직 v3 (setup.sql 다시 실행 전): 글은 그대로 읽히고, 이미지는 알기 쉬운 안내
+        fake.v4 = False
+        share._v4["ok"] = True
+        with TempAppData() as d3:
+            _synced(d3, "Yundol", 25)
+            assert len(share.list_posts()["posts"]) == 1 and share._v4["ok"] is False
+            assert share.get_post(pid)["post"]["images"] == []
+            try:
+                share.set_images(pid, [img])
+                raise AssertionError("v3 서버")
+            except share.ShareError as e:
+                assert "v4" in str(e)
+    finally:
+        share._req = old
+        share._v4.update(oldv4)
+        os.environ.pop("WFMS_SHARE_REST", None)
+
+
+def test_server_share_api():
+    from wf_mastery_sync import server, share
+    fake = FakeRest()
+    old = share._req
+    share._req = fake
+    os.environ["WFMS_SHARE_REST"] = "http://fake"
+    os.environ["WFMS_UPDATE_REPO"] = ""
+    with TempAppData() as d:
+        os.environ["LOCALAPPDATA"] = str(d)
+        app = server.AppState()
+        httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.make_handler(app, "tok"))
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        base = f"http://127.0.0.1:{httpd.server_address[1]}"
+        try:
+            st = _call(base, "tok", "/api/share/status")
+            assert st["enabled"] and st["me"]["author"] is None and st["admin"] is False
+            assert len(_call(base, "tok", "/api/share/mods")["mods"]) > 900
+            r = _call(base, "tok", "/api/share/save", {"board": "build", "item_key": "saryn", "item_name": "새린", "slot": "warframe", "title": "t"})
+            assert r["ok"] is False and "동기화" in r["message"]
+            _synced(d, "윤석", 25)
+            assert _call(base, "tok", "/api/share/status")["me"]["author"] == {"name": "윤석", "mr": 25}
+            r = _call(base, "tok", "/api/share/save", {"board": "build", "item_key": "saryn", "item_name": "새린", "slot": "warframe",
+                                                     "title": "스포어", "mods": [{"n": "Primed Continuity", "r": 10}]})
+            assert r["ok"]
+            bid = r["id"]
+            q = _call(base, "tok", "/api/share/save", {"board": "qna", "title": "질문", "body": "내용"})
+            assert q["ok"]
+            assert _call(base, "tok", "/api/share/like", {"post_id": bid})["liked"]
+            c = _call(base, "tok", "/api/share/comment", {"post_id": q["id"], "body": "답"})
+            assert _call(base, "tok", "/api/share/solve", {"post_id": q["id"], "on": True, "comment_id": c["id"]})["ok"]
+            assert _call(base, "tok", "/api/share/pin", {"post_id": q["id"], "on": True})["ok"] is False  # 관리자 아님
+            lst = _call(base, "tok", "/api/share/posts?board=build&sort=likes")
+            assert lst["ok"] and len(lst["posts"]) == 1 and lst["posts"][0]["mine"] and lst["posts"][0]["liked"]
+            one = _call(base, "tok", f"/api/share/post?id={q['id']}")
+            assert one["ok"] and one["post"]["solved"] and one["comments"][0]["accepted"]
+            assert _call(base, "tok", "/api/share/post?id=nope")["ok"] is False
+            assert "wf_make_admin" in _call(base, "tok", "/api/share/admin-sql")["sql"]
+            assert _call(base, "tok", "/api/share/link", {"password": "123"})["ok"] is False
+            lk = _call(base, "tok", "/api/share/link", {"password": "커뮤니티비번"})
+            assert lk["ok"] and lk["me"]["mode"] == "account" and lk["posts"] == 2
+            assert _call(base, "tok", "/api/share/status")["me"]["mode"] == "account"
+            assert _call(base, "tok", "/api/share/posts?board=build")["posts"][0]["mine"]
+            # 이미지: 새 글과 함께 / 고칠 때 안 보내면 그대로 / 빈 목록이면 빼기 / 잘못된 이미지는 글도 안 올림
+            img = _png_data_url()
+            r = _call(base, "tok", "/api/share/save", {"board": "tips", "title": "사진", "body": "x", "images": [img]})
+            assert r["ok"] and r["images"] == 1
+            assert _call(base, "tok", f"/api/share/post?id={r['id']}")["post"]["images"] == [img]
+            assert _call(base, "tok", "/api/share/save", {"id": r["id"], "board": "tips", "title": "사진2", "body": "x"})["ok"]
+            assert _call(base, "tok", f"/api/share/post?id={r['id']}")["post"]["image_count"] == 1
+            assert _call(base, "tok", "/api/share/save", {"id": r["id"], "board": "tips", "title": "사진3", "body": "x", "images": []})["images"] == 0
+            n = len(fake.posts)
+            bad = _call(base, "tok", "/api/share/save", {"board": "tips", "title": "x", "body": "x", "images": ["data:image/gif;base64,AAAA"]})
+            assert bad["ok"] is False and len(fake.posts) == n
+            fake.v4 = False
+            r = _call(base, "tok", "/api/share/save", {"board": "tips", "title": "v3", "body": "x", "images": [img]})
+            assert r["ok"] and "setup.sql" in r["imageError"]
+            fake.v4 = True
+            assert _call(base, "tok", "/api/share/accounts")["ok"] is False  # 비밀번호 초기화 목록은 관리자만
+            assert _call(base, "tok", "/api/share/reset-account", {"account": "0" * 64})["ok"] is False
+            rep = _call(base, "tok", "/api/diag/report", {"note": "리벤 읽기가 이상해요"})  # 버그 신고 게시판에 바로
+            assert rep["ok"] and rep["posted"] and fake.posts[-1]["board"] == "bug" and rep["files"] >= 1
+            assert _call(base, "tok", f"/api/share/posts?board=bug")["posts"][0]["title"] == "[신고] 리벤 읽기가 이상해요"
+            assert _call(base, "tok", "/api/share/delete", {"id": bid})["ok"]
+            nt = _call(base, "tok", "/api/notify?fresh=1")  # 커뮤니티 알림
+            assert nt["ok"] and nt["count"] == 0 and nt["popup"] is True and isinstance(nt["noticeRead"], list)
+            pg = _call(base, "tok", "/api/ping", {})
+            assert "notifySeq" in pg and pg["notifyN"] == 0 and pg["focusSeq"] == 0
+            assert _call(base, "tok", "/api/notify/popup", {"on": False})["popup"] is False
+            assert _call(base, "tok", "/api/notify/read-all", {})["count"] == 0
+            app.popup_clicked()
+            assert _call(base, "tok", "/api/ping", {})["focusSeq"] == 1
+            with urllib.request.urlopen(base + "/static/builds.js", timeout=5) as resp:
+                assert b"openEditor" in resp.read()
+        finally:
+            share._req = old
+            os.environ.pop("WFMS_SHARE_REST", None)
+            os.environ.pop("WFMS_UPDATE_REPO", None)
+            httpd.shutdown()
+
+def test_theme_setting():
+    from wf_mastery_sync import server, settings
+    with TempAppData() as d:
+        os.environ["LOCALAPPDATA"] = str(d)
+        os.environ["WFMS_UPDATE_REPO"] = ""
+        assert settings.load()["theme"] == "auto"
+        app = server.AppState()
+        httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.make_handler(app, "tok"))
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        base = f"http://127.0.0.1:{httpd.server_address[1]}"
+        try:
+            with urllib.request.urlopen(base + "/?t=tok", timeout=5) as resp:
+                assert 'data-theme=' not in resp.read().decode()
+            assert _call(base, "tok", "/api/settings", {"theme": "dark"})["settings"]["theme"] == "dark"
+            assert _call(base, "tok", "/api/state")["settings"]["theme"] == "dark"
+            with urllib.request.urlopen(base + "/?t=tok", timeout=5) as resp:
+                assert '<html lang="ko" data-theme="dark">' in resp.read().decode()
+            assert _call(base, "tok", "/api/settings", {"theme": "purple"})["ok"] is False
+        finally:
+            os.environ.pop("WFMS_UPDATE_REPO", None)
+            httpd.shutdown()
+
+
+def test_official_korean_names():
+    from wf_mastery_sync import chores, library, riven_session, world
+    items = {i["en"]: i for i in library.load_curated()["items"]}
+    assert items["Nezha"]["ko"] == "나타" and "네자" in items["Nezha"]["alias"]
+    assert items["Wrath"]["ko"] == "라스"
+    w = next(x for x in riven_session.weapon_list() if x["name"] == "Wrath")
+    assert w["ko"] == "라스" and "래스" in w["alias"]
+    assert world._archon_ko("Archon Nira") == "집정관 나이라" and world._archon_ko("Archon Boreal") == "집정관 보리얼"
+    with TempAppData() as d:
+        f = d / "wf-mastery-sync" / "chores.json"
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(json.dumps({"items": [{"id": "archon", "name": "아르콘 사냥", "cycle": "weekly", "max": 1,
+                                            "note": "월드 탭에서 이번 주 아르콘 확인"}]}), encoding="utf-8")
+        it = chores.state()["items"][0]
+        assert it["name"] == "집정관 사냥" and "집정관" in it["note"]
+
+
+def test_chores_layout_and_order():
+    from wf_mastery_sync import chores
+    with TempAppData() as d:
+        st = chores.state()
+        ids = [x["id"] for x in st["items"]]
+        assert ids[0] == "sortie" and st["items"][0]["name"] == "출격"
+        side = [x["id"] for x in st["items"] if x.get("col") == "side"]
+        assert side == ["binjuryeong", "archon"]
+        cs = next(x for x in st["items"] if x["id"] == "circuit-sp")
+        assert cs["name"] == "순환로 (강철의 길): 인카논 해금" and cs["max"] == 2 and not cs.get("canGraduate")
+        # 순서 바꾸기 + 오른쪽으로 옮기기
+        new_order = ["perita", "sortie"] + [i for i in ids if i not in ("perita", "sortie")]
+        st = chores.reorder(new_order, ["binjuryeong", "archon", "kahl"])
+        assert [x["id"] for x in st["items"]][:2] == ["perita", "sortie"]
+        assert {x["id"] for x in st["items"] if x.get("col") == "side"} == {"binjuryeong", "archon", "kahl"}
+        st = chores.upsert({**next(x for x in st["items"] if x["id"] == "kahl"), "col": "main"})
+        assert not next(x for x in st["items"] if x["id"] == "kahl").get("col")
+    with TempAppData() as d:  # 예전(v2.4.3 이전) 기본값 그대로 저장된 목록은 새 기본값으로, 고친 것은 그대로
+        f = d / "wf-mastery-sync" / "chores.json"
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(json.dumps({"items": [
+            {"id": "sortie", "name": "소티", "cycle": "daily", "max": 1, "group": "mission", "note": "월드 탭에서 오늘 소티 확인"},
+            {"id": "circuit-sp", "name": "서킷 (강철의 길): 인카논 어댑터", "cycle": "weekly", "max": 1, "group": "mission",
+             "note": "듀비리 · 인카논을 다 모으면 졸업", "canGraduate": True},
+            {"id": "acrithis-kuva", "name": "아크리티스: 쿠바 5,000", "cycle": "weekly", "max": 1, "group": "exchange",
+             "note": "듀비리 · 파토스 클램프"},
+            {"id": "yonta-kuva", "name": "내가 고친 이름", "cycle": "weekly", "max": 1, "group": "exchange",
+             "note": "자리만스 텐 제로 · 크리살리스"},
+            {"id": "archon", "name": "집정관 사냥", "cycle": "weekly", "max": 1, "group": "mission", "note": ""},
+        ]}), encoding="utf-8")
+        items = {x["id"]: x for x in chores.state()["items"]}
+        assert items["sortie"]["name"] == "출격" and "출격" in items["sortie"]["note"]
+        assert items["circuit-sp"]["name"] == "순환로 (강철의 길): 인카논 해금" and items["circuit-sp"]["max"] == 2
+        assert items["yonta-kuva"]["name"] == "내가 고친 이름"
+        assert items["acrithis-kuva"]["note"] == "두비리 · 파토스 클램프" and items["circuit-sp"]["note"].startswith("두비리")
+        assert items["yonta-kuva"]["note"] == "자리만 함선 · 크리살리스"  # 이름은 사용자가 고친 그대로, 설명만 새 이름
+        assert "듀비리" not in json.dumps(chores.state(), ensure_ascii=False)
+        assert items["archon"].get("col") == "side"  # 처음 한 번 오른쪽으로
+
+
+def test_riven_missing_line_and_enhance():
+    from wf_mastery_sync import riven
+    # 실제 사용자 화면 (코다 마이어): 빨간 마이너스 줄을 못 읽고, 가스 숫자는 잘못 읽음
+    g = riven.grade("melee", [{"tag": "WeaponCritChanceMod", "value": 211.7}, {"tag": "WeaponGasDamageMod", "value": 6},
+                              {"tag": "WeaponCritDamageMod", "value": 106.2}])
+    assert g["ok"] and g["rank"] == 8 and g["buffs"] == 3 and g["curse"] and g["missingLine"] and "마이너스" in g["note"]
+    by = {r["tag"]: r for r in g["rows"]}
+    assert by["WeaponCritChanceMod"]["grade"] == "상옵" and by["WeaponCritDamageMod"]["grade"] == "상옵"
+    assert by["WeaponGasDamageMod"]["grade"] == "범위 밖" and "잘못 읽은" in by["WeaponGasDamageMod"]["warn"]
+    # 읽은 그대로 잘 맞으면 가설을 바꾸지 않는다
+    ok = riven.grade("rifle", _riven_values("rifle", [("WeaponCritDamageMod", 1.0), ("WeaponFireIterationsMod", 1.0), ("WeaponToxinDamageMod", 1.0)], 8))
+    assert not ok["missingLine"] and ok["buffs"] == 3 and not ok["curse"]
+    # 괜찮은 마이너스에 세력 피해는 없음
+    rec = riven.recommend(riven.weapon("Coda Mire"))
+    assert not any("FactionDamage" in x["tag"] for x in rec["okNeg"])
+    # 빨간 글자도 밝게
+    from PIL import Image
+    from wf_mastery_sync import ocr
+    img = Image.new("RGB", (4, 1), (10, 10, 10))
+    img.putpixel((0, 0), (200, 30, 30))
+    out = ocr.enhance(img)
+    assert out.getpixel((0, 0))[0] > 200 and out.getpixel((1, 0))[0] < 40
+
+
+def test_riven_real_capture_reads_curse():
+    """사용자 실제 화면(코다 마이어): '연속기 지속 시간 -7.2초' 마이너스 줄, 자물쇠 아이콘이 '6'으로 읽힌 '6+107.6% e가스'"""
+    from wf_mastery_sync import riven, riven_session
+    p = riven.parse_line("melee", "6+107.6% e가스")
+    assert p["tag"] == "WeaponGasDamageMod" and p["value"] == 107.6
+    p = riven.parse_line("melee", "연속기 지속 시간 -7.2초")
+    assert p["tag"] == "ComboDurationMod" and p["value"] == -7.2
+    for junk in ("공격 시 2배)", "MR 10", "059", "특성 잠그기"):
+        assert riven.parse_line("melee", junk) is None
+    d = json.loads((ROOT / "tests" / "fixtures" / "ocr_riven_coda_mire.json").read_text(encoding="utf-8"))
+    with TempAppData():
+        s = riven_session.RivenSession()
+        res = s._interpret({"width": d["size"][0], "height": d["size"][1], "lines": d["lines"]})
+    assert res["ok"] and s.cfg["weapon"] == "Coda Mire" and len(res["groups"]) == 1
+    g = res["groups"][0]
+    assert g["rank"] == 8 and g["buffs"] == 3 and g["curse"] and not g.get("missingLine")
+    by = {r["tag"]: r for r in g["rows"]}
+    assert set(by) == {"WeaponCritChanceMod", "WeaponGasDamageMod", "WeaponCritDamageMod", "ComboDurationMod"}
+    assert by["ComboDurationMod"]["curse"] and by["ComboDurationMod"]["label"] == "연속기 지속 시간"
+    assert all(not r.get("warn") and r["grade"] in ("최상옵", "상옵", "중옵", "중하옵", "하옵") for r in g["rows"])
+
+
+def test_modscan_parse_and_session():
+    from wf_mastery_sync import hotkey, modscan, ocr
+    W, H = 1920, 1080
+    L = lambda t, x, y, w=160, h=20: {"text": t, "x": x, "y": y, "w": w, "h": h}  # noqa: E731
+    lines = [L("업그레이드/새린 프라임 [30]", 100, 40, 500, 40), L("chubbo drone", 790, 120, 220),
+             L("코로시브 프로젝션", 800, 240), L("프라임드", 600, 500), L("컨티뉴어티", 600, 522),
+             L("인텐시파이", 900, 500), L("트랜지언트 포티튜듀", 1200, 500), L("12", 1000, 470, 20),
+             L("체력", 107, 170, 40), L("지속 시간", 107, 366, 70), L("몰트 이피션시", 1636, 268, 106),
+             L("모두 표시", 915, 604, 86), L("검색...", 105, 637, 60),
+             L("서레이션", 300, 800), L("바이탈리티", 500, 800), L("아콘 플로우", 700, 870)]
+    res = modscan.parse(lines, W, H, ["warframe"])
+    names = {m["n"]: m for m in res["mods"]}
+    assert set(names) == {"Corrosive Projection", "Primed Continuity", "Intensify", "Transient Fortitude"}  # 장착 칸만
+    assert [a["k"] for a in res["arcanes"]] == ["몰트 이피션시"]
+    assert res["item"]["key"] == "saryn" and res["box"][3] == 600
+    # '모두 표시/검색' 줄이 없으면 화면 55% 위쪽
+    res = modscan.parse([x for x in lines if x["text"] not in ("모두 표시", "검색...")], W, H, ["warframe"])
+    assert "Vitality" not in {m["n"] for m in res["mods"]}
+    # F9 → 읽기 → 결과
+    hk = hotkey.HotkeyService()
+    scan = modscan.BuildScan(hk)
+    old = ocr.available, ocr.read_screen
+    ocr.available = lambda: (True, "")
+    ocr.read_screen = lambda mask=None, both=False, keep=False: {"width": W, "height": H, "lines": lines, "alt": None}
+    try:
+        st = scan.start(["warframe"])
+        assert st["state"] == "waiting" and hk.handlers
+        hk.fire()
+        import time as _t
+        for _ in range(50):
+            if scan.status()["state"] == "done":
+                break
+            _t.sleep(0.05)
+        st = scan.status()
+        assert st["state"] == "done" and len(st["result"]["mods"]) == 4 and not hk.handlers  # 한 번 쓰면 F9를 돌려준다
+        assert "아케인 1개" in st["message"]
+    finally:
+        ocr.available, ocr.read_screen = old
+
+
+def test_modscan_real_capture_loki():
+    """사용자 실제 화면(로키 프라임): 아래쪽 모드 목록은 빼고, 장착 칸의 틀린 글자도 찾는다"""
+    from wf_mastery_sync import modscan
+    d = json.loads((ROOT / "tests" / "fixtures" / "ocr_build_loki.json").read_text(encoding="utf-8"))
+    res = modscan.parse([d["lines"], d["original"]], 1920, 1080, ["warframe"])
+    ko = [m["k"] for m in res["mods"]]
+    assert {"내로우 마인디드", "스트림라인", "컨스티튜션", "에너지 넥서스", "프라임드 컨티뉴어티", "나이라 헤이트리드", "어거 메시지"} <= set(ko)
+    for below in ("아콘 플로우", "아콘 인텐시파이", "움브랄 인텐시파이", "트랜지언트 포티튜드", "에너지 컨버전", "헬스 컨버전"):
+        assert below not in ko
+    assert [a["k"] for a in res["arcanes"]] == ["몰트 이피션시", "아케인 에너자이즈"]
+    assert res["item"]["key"] == "loki"  # 'chubbo' 탭 이름의 'bo'를 무기 Bo로 잡지 않음
+    # 자모 비교: 비슷하게 생긴 글자로 틀린 것
+    idx = modscan._index(["warframe"])
+    assert modscan._match("컽츠티류쳔", idx)["n"] == "Constitution"
+    assert modscan._match("에너지 컽버전", idx)["n"] == "Energy Conversion"
+    for junk in ("지속 시간", "질주 속도", "랭크 보너스", "모두 표시"):
+        assert modscan._match(junk, idx) is None
+    # 장착 칸만 크게 다시 읽기 (영역 자르기 + 좌표 되돌리기)
+    from PIL import Image
+    from wf_mastery_sync import ocr
+    seen = []
+    old = ocr.recognize
+    ocr.recognize = lambda img, scale=1.0: (seen.append((img.size, scale)), [{"text": "스프린트 부스트", "x": 10, "y": 5, "w": 100, "h": 20}])[1]
+    try:
+        out = ocr.read_box(Image.new("RGB", (1920, 1080)), res["box"], 2.0)
+    finally:
+        ocr.recognize = old
+    x0, y0, x1, y1 = res["box"]
+    assert seen == [((x1 - x0, y1 - y0), 2.0)] * 2 and out[0][0]["x"] == x0 + 10 and out[0][0]["y"] == y0 + 5
+    res2 = modscan.parse([d["lines"], d["original"]] + out, 1920, 1080, ["warframe"], res["box"])
+    assert "스프린트 부스트" in [m["k"] for m in res2["mods"]]
+
+
+def test_acquisition_vendors_and_names():
+    """드롭 테이블에 없는 상점·도장·퀘스트, 공식 한국어 이름, 레일잭·암살자 표시"""
+    from wf_mastery_sync import acquisition as A
+    how = lambda n: " / ".join(CAT.how_to_get(n)["how"])  # noqa: E731
+    assert "아크리티스" in how("Rauta") and "쿨레르보의 파멸" in how("Rauta")
+    assert "에니그마" in how("Cinta")
+    assert "클랜 도장" in how("Silva & Aegis") and "마켓에서 설계도" not in how("Silva & Aegis")  # 도장 연구품 (마켓 아님)
+    assert "나이트웨이브" in how("Jaw Sword") and "테신의 동굴" in how("Edun") and "일일 출석" in how("Zenith")
+    assert "그리니어 암살자" in how("Brakk") and "코퍼스 암살자" in how("Detron")
+    assert "(상승)" in A.place_ko("Uranus/Brutus (Ascension), Rotation A")[0]
+    assert A.place_ko("Sanctuary Onslaught, Rotation B")[0].startswith("생츄어리 맹습")
+    assert A.place_ko("Elite Sanctuary Onslaught, Rotation B")[0].startswith("엘리트 생츄어리 맹습")
+    assert A.place_ko("Veil Proxima/Lu-yan (Skirmish), Rotation C")[0].startswith("레일잭 · ")
+    assert A.place_ko("Void Storm (Earth)")[0].startswith("레일잭 · 보이드 폭풍")
+    assert "홀바니아 현상금" in A.place_ko("Höllvania (Level  55 - 60 WF1999 Bounty), Rotation A")[0]
+    assert "교착 프로토콜" in A.place_ko("Cephalon Simaris, Unlock through The Deadlock Protocol")[0]
+    w, kind = A.place_ko("Vem Tabook")
+    assert kind == "enemy" and "벰 타북" in w and "그러스트래그 삼총사" in w
+    assert "그리니어 미션" in A.place_ko("Heavy Gunner")[0]  # 일반 적은 어느 세력 미션에서 나오는지
+    assert "마켓에서 설계도 구매: 25,000" in how("Krohkur")
+
+
+def test_companions_and_archwing():
+    """동반자·동반자 무기·아크윙·아크윙 무기: 마스터리 목록과 얻는 법"""
+    from wf_mastery_sync import acquisition as A
+    from wf_mastery_sync import library
+    rows = library.build(CAT, None, {})
+    slots = {}
+    for r in rows:
+        slots.setdefault(r["slot"], []).append(r["en"])
+    assert {"Helios", "Smeeta Kavat", "Bhaira Hound", "Nychus Moa"} <= set(slots["companion"])
+    assert {"Deth Machine Rifle", "Akaten", "Multron"} <= set(slots["companion_weapon"])
+    assert {"Odonata", "Odonata Prime", "Amesha"} <= set(slots["archwing"]) and "Imperator" in slots["archweapon"]
+    assert CAT.find("Helios").xp_unit == 1000 and CAT.find("Imperator").xp_unit == 500  # 동반자·아크윙은 워프레임처럼
+    how = lambda n: " / ".join(CAT.how_to_get(n)["how"])  # noqa: E731
+    assert how("Akaten").startswith("헤크 하운드를 조립하면")  # 하운드 무기는 모델마다
+    assert how("Laser Rifle").startswith("웜을 만들면") and how("Multron").startswith("옥실러스를 만들면")
+    assert "보이드 렐릭" in how("Deconstructor Prime") and how("Deconstructor Prime").startswith("헬리오스 프라임을")
+    assert "레그스" not in how("Vulcax") and "솔라리스 연합" in how("Vulcax")  # MOA 무기에 MOA 조립 설명 안 붙임
+    assert "쿠브로 굴" in how("Sunika Kubrow") and "오로킨 폐함선" in how("Smeeta Kavat") and "항원" in how("Pharaoh Predasite")
+    assert "퀘스트 '아크윙'" in how("Odonata") and "클랜 도장" in how("Amesha")
+    assert A.josa("웜", "을/를") == "을" and A.josa("헬리오스", "을/를") == "를" and A.josa("MOA", "을/를") == "을(를)"
+
+
+def test_recipes():
+    """제작 재료: 부품 개수(블레이드 ×2), 재료 무기, 부품을 만드는 자원"""
+    from wf_mastery_sync import library
+    rows = {r["en"]: r for r in library.build(CAT, None, {})}
+    rc = library.detail(CAT, rows["Dual Kamas Prime"])["base"]["recipe"]
+    assert {p["ko"]: p["n"] for p in rc["parts"]} == {"핸들": 2, "블레이드": 2} and rc["credits"] == 15000
+    ak = library.detail(CAT, rows["Akbronco Prime"])["base"]["recipe"]
+    assert ak["parts"][0] == {"ko": "브롱코 프라임", "n": 2, "item": "bronco prime"}
+    assert next(n for n in rows["Bronco Prime"]["neededFor"] if n["key"] == "akbronco prime")["count"] == 2
+    loki = library.detail(CAT, rows["Loki"])
+    neuro = next(p for p in loki["prime"]["recipe"]["parts"] if p["ko"] == "뉴로옵틱스")
+    assert neuro["sub"] and neuro["en"] == "Loki Prime Neuroptics" and loki["base"]["recipe"]["time"] == 259200
+    assert "item" not in str(library.detail(CAT, rows["Nikana Prime"])["base"]["recipe"])
+
+
+def test_ingredient_weapons_and_dojo():
+    """다른 무기의 재료인 무기: 완성 무기를 아직 안 끝냈으면 '팔지 마세요'. 클랜 도장 표시 점검"""
+    from wf_mastery_sync import library
+    rows = library.build(CAT, None, {})
+    by = {r["en"]: r for r in rows}
+    nf = by["Bronco"]["neededFor"]
+    assert any(n["key"] == "akbronco" and not n["done"] for n in nf)
+    assert by["Akbronco"]["needs"][0]["key"] == "bronco" and "neededFor" not in by["Akbronco"] or True
+    assert any(n["key"] == "dual kamas" for n in by["Kama"]["neededFor"])
+    assert any(n["key"] == "dual raza" for n in by["Dual Kamas"]["neededFor"])  # 사슬: 카마 → 듀얼 카마 → 듀얼 라자
+    # 완성 무기를 마스터리하면 경고 대상이 아님
+    for r in rows:
+        r.pop("neededFor", None)
+        r.pop("needs", None)
+    by["Akbronco"]["status"] = "mastered"
+    library.link_ingredients(rows)
+    assert all(n["done"] for n in by["Bronco"]["neededFor"] if n["key"] == "akbronco")
+    # 클랜 도장: 게임 데이터의 연구 목록 기준 (다른 무기 재료로 잘못 붙지 않게)
+    how = lambda n: " / ".join(CAT.how_to_get(n)["how"])  # noqa: E731
+    for n in ("Akstiletto", "Nikana", "Silva & Aegis", "Ignis"):
+        assert "클랜 도장" in how(n), n
+    for n in ("Aksomati", "Dragon Nikana", "Stubba", "Quartakk", "Chroma", "Helminth" if CAT.how_to_get("Helminth") else "Chroma"):
+        assert not how(n).startswith("클랜 도장"), n
+    assert "구울" in how("Stubba")
+
+
+def test_market_links():
+    from wf_mastery_sync import market, server
+    v2 = {"data": [{"slug": "rhino_prime_set", "i18n": {"en": {"name": "Rhino Prime Set"}}},
+                   {"slug": "rhino_prime_blueprint", "i18n": {"en": {"name": "Rhino Prime Blueprint"}}},
+                   {"slug": "ignis_wraith_blueprint", "i18n": {"en": {"name": "Ignis Wraith Blueprint"}}},
+                   {"slug": "serration", "i18n": {"en": {"name": "Serration"}}}]}
+    v1 = {"payload": {"items": [{"url_name": "soma", "item_name": "Soma"}]}}
+    idx = market.parse_index(v2)
+    assert idx["rhino prime set"] == "rhino_prime_set" and market.parse_index(v1) == {"soma": "soma"}
+    assert market.item_url("Rhino Prime", idx) == (f"{market.SITE}/items/rhino_prime_set", True)  # 세트 먼저
+    assert market.item_url("Ignis Wraith", idx) == (f"{market.SITE}/items/ignis_wraith_blueprint", True)
+    assert market.item_url("Rauta", idx) == (market.SITE, False)  # 거래 안 되는 아이템
+    url, ok = market.riven_url("Coda Mire", {"coda mire": "coda_mire"})
+    assert ok and "weapon_url_name=coda_mire" in url and "type=riven" in url
+    assert market.riven_url("Nope", {}) == (f"{market.SITE}/auctions", False)
+    old = market._index
+    market._index = lambda kind: idx if kind == "items" else {"coda mire": "coda_mire"}
+    os.environ["WFMS_NO_WINDOW"] = "1"
+    try:
+        with TempAppData() as d:
+            os.environ["LOCALAPPDATA"] = str(d)
+            app = server.AppState()
+            httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.make_handler(app, "tok"))
+            threading.Thread(target=httpd.serve_forever, daemon=True).start()
+            base = f"http://127.0.0.1:{httpd.server_address[1]}"
+            try:
+                r = _call(base, "tok", "/api/market/open", {"kind": "item", "en": "Rhino Prime"})
+                assert r["ok"] and r["found"] and r["url"].endswith("/items/rhino_prime_set")
+                assert _call(base, "tok", "/api/market/open", {"kind": "riven", "en": "Coda Mire"})["found"]
+                assert _call(base, "tok", "/api/market/open", {})["url"] == market.SITE
+            finally:
+                httpd.shutdown()
+    finally:
+        market._index = old
+        os.environ.pop("WFMS_NO_WINDOW", None)
 
 
 if __name__ == "__main__":

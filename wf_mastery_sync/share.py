@@ -1,0 +1,605 @@
+"""커뮤니티: 빌드(모딩·아케인·샤드) · 질문·답변 · 공략·팁 + 댓글 + 추천 + 관리자 — Supabase(PostgREST).
+
+- 주소와 공개 키: data/share.json ({"url": "https://xxxx.supabase.co", "key": "sb_publishable_..."})
+  공개 키는 원래 앱에 넣어 배포하는 값이다. 읽기는 누구나, 쓰기는 supabase/setup.sql 의 wf_ 함수로만 된다.
+- 글쓴이 이름은 계정 연결·동기화한 워프레임 닉네임과 MR (직접 못 바꿈). 동기화 전에는 읽기만 된다.
+- 로그인은 없다. 비밀값을 %APPDATA%\\wf-mastery-sync\\share.json 에 두고, 서버에는 그 해시만 저장해서
+  '내 글'을 고치고 지울 때 확인한다. 관리자는 그 해시를 wf_admins 에 등록한 사람.
+  - 처음엔 PC마다 무작위 비밀값 (이 PC 전용, mode="pc")
+  - [여러 PC에서 쓰기]: 워프레임 계정 ID + 커뮤니티 비밀번호로 비밀값을 만든다 (PBKDF2, mode="account").
+    서버의 wf_link 가 그 PC에서 쓴 글·댓글·추천·관리자 권한을 새 비밀값으로 옮긴다.
+    다른 PC에서 같은 계정을 연결하고 같은 비밀번호를 넣으면 같은 비밀값 → 같은 사람.
+    계정 ID만 쓰지 않는 까닭: ID를 아는 사람이 남의 글을 지우거나 관리자 행세를 할 수 있어서.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import secrets
+import threading
+import time
+import unicodedata
+import urllib.error
+import urllib.parse
+import urllib.request
+
+from . import __version__, net, paths
+
+BOARDS = ("build", "qna", "tips", "bug")
+SLOTS = ("warframe", "primary", "secondary", "melee")
+SHARD_COLORS = ("red", "yellow", "blue", "green", "purple", "orange")
+MOD_SLOTS = ("aura", "stance", "exilus")          # + 일반 칸 0~7
+POLARITIES = ("mad", "vaz", "nar", "zen", "una", "pen", "umb", "any")
+POST_COLS = ("id,created_at,updated_at,board,author,author_mr,author_id,is_admin,title,body,item_key,item_name,slot,"
+             "mods,arcanes,shards,forma,link,likes,comment_count,pinned,solved")
+POST_COLS_V4 = POST_COLS + ",image_count"  # 서버 설정 v4 (이미지)
+POST_COLS_V5 = POST_COLS_V4 + ",file_count"  # 서버 설정 v5 (버그 신고 파일)
+MAX_FILES, MAX_FILE_CHARS, MAX_FILES_TOTAL = 6, 600_000, 1_500_000
+_FILE_NAME = re.compile(r'^[^/\\:*?"<>|]{1,100}$')
+MAX_IMAGES, MAX_IMAGE_CHARS = 4, 700_000
+_DATA_URL = re.compile(r"^data:(image/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$")
+_v4 = {"ok": True, "v5": True}  # 서버가 아직 v4·v5 가 아니면 이미지·파일 없이 동작
+COMMENT_COLS = "id,post_id,created_at,author,author_mr,author_id,is_admin,body,accepted"
+_lock = threading.Lock()
+_admin_cache: dict = {"at": 0.0, "admin": False, "secret": ""}
+
+
+class ShareError(Exception):
+    pass
+
+
+# ---------------------------------------------------------------- 설정·내 정보
+
+def config() -> tuple[str, str]:
+    """(REST 주소, 공개 키). 테스트는 WFMS_SHARE_REST / WFMS_SHARE_KEY 로 바꾼다."""
+    rest = os.environ.get("WFMS_SHARE_REST")
+    key = os.environ.get("WFMS_SHARE_KEY")
+    if rest is not None:
+        return rest.rstrip("/"), key or ""
+    try:
+        d = json.loads((paths.DATA_DIR / "share.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return "", ""
+    url = str(d.get("url", "")).strip().rstrip("/")
+    return (url + "/rest/v1" if url else ""), str(d.get("key", "")).strip()
+
+
+def enabled() -> bool:
+    rest, key = config()
+    return bool(rest) and (bool(key) or os.environ.get("WFMS_SHARE_REST") is not None)
+
+
+def _id_file():
+    return paths.user_dir() / "share.json"
+
+
+def _write_identity(d: dict) -> None:
+    f = _id_file()
+    tmp = f.with_suffix(".tmp")
+    tmp.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(f)
+
+
+def _identity() -> dict:
+    with _lock:
+        try:
+            d = json.loads(_id_file().read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            d = {}
+        if not isinstance(d.get("secret"), str) or len(d["secret"]) < 32:
+            d = {"secret": secrets.token_hex(32), "mode": "pc"}
+            _write_identity(d)
+        d.setdefault("mode", "pc")
+        return d
+
+
+def _key() -> str:
+    return hashlib.sha256(_identity()["secret"].encode("utf-8")).hexdigest()
+
+
+def my_id() -> str:
+    return _key()[:16]
+
+
+PW_MIN, PW_MAX = 6, 64
+KDF_ROUNDS = 200_000
+
+
+def _clean_pw(password: str) -> str:
+    return unicodedata.normalize("NFC", str(password or "")).strip()
+
+
+def account_secret(account_id: str, password: str) -> str:
+    """워프레임 계정 ID + 커뮤니티 비밀번호 → 비밀값 (어느 PC에서 만들어도 같다)"""
+    salt = "wf-mastery-sync/community/v1/" + str(account_id or "").strip().lower()
+    return hashlib.pbkdf2_hmac("sha256", _clean_pw(password).encode("utf-8"), salt.encode("utf-8"), KDF_ROUNDS).hex()
+
+
+def _account_id() -> str:
+    from . import profile as prof
+    return str(prof.load_state().get("account_id") or "").strip().lower()
+
+
+def account_hash(account_id: str) -> str:
+    """서버에 보내는 계정 표시 (계정 번호 자체는 보내지 않음). 계정 하나에 비밀번호 하나를 지키는 데 쓴다."""
+    return hashlib.sha256(("wf-mastery-sync/account/v1/" + str(account_id or "").strip().lower()).encode("utf-8")).hexdigest()
+
+
+def _my_account() -> str:
+    """비밀번호를 정할 때의 계정 (그 뒤 다른 계정을 연결해도 비밀값은 그 계정 것)"""
+    acc = _identity().get("account")
+    if acc:
+        return acc
+    cur = _account_id()
+    return account_hash(cur) if cur else ""
+
+
+def _rpc_v7(name: str, args: dict):
+    try:
+        return _rpc(name, args)
+    except ShareError as e:
+        if "설정" in str(e) or name in str(e):
+            raise ShareError("만든 사람이 새 setup.sql(v7)을 실행해야 해요.") from e
+        raise
+
+
+def link_account(password: str) -> dict:
+    """[여러 PC에서 쓰기] 이 PC의 글·댓글·추천·관리자 권한을 '계정 + 비밀번호'로 옮기고, 앞으로 그걸로 쓴다."""
+    pw = _clean_pw(password)
+    if len(pw) < PW_MIN:
+        raise ShareError(f"비밀번호는 {PW_MIN}자 이상으로 정해 주세요.")
+    if len(pw) > PW_MAX:
+        raise ShareError(f"비밀번호는 {PW_MAX}자까지예요.")
+    acc = _account_id()
+    if not acc:
+        raise ShareError("컬렉션 탭에서 워프레임 계정을 먼저 연결해 주세요. (계정 + 비밀번호로 같은 사람인지 알아봐요)")
+    old = _identity()
+    new = account_secret(acc, pw)
+    a = author_info() or {}
+    res = _rpc_v7("wf_link_account", {"p_old": old["secret"], "p_new": new, "p_account": account_hash(acc),
+                                      "p_name": a.get("name") or ""}) or {}
+    with _lock:
+        _write_identity({**old, "secret": new, "mode": "account", "account": account_hash(acc)})
+    _admin_cache.update(at=0.0, secret="")
+    before = int(res.get("before_posts") or 0) + int(res.get("before_comments") or 0) + int(res.get("before_likes") or 0)
+    return {"ok": True, "state": res.get("state", ""),
+            "found": bool(before or res.get("before_admin")) or old["secret"] == new or res.get("state") == "same",
+            "posts": int(res.get("posts") or 0), "comments": int(res.get("comments") or 0),
+            "moved": int(res.get("moved_posts") or 0) + int(res.get("moved_comments") or 0),
+            "admin": bool(res.get("admin")), "me": me()}
+
+
+def unlink_account() -> dict:
+    """이 PC에서 계정 연결 해제 (공용 PC 등). 서버의 글은 그대로, 이 PC는 새 '이 PC 전용' 비밀값으로."""
+    with _lock:
+        _write_identity({"secret": secrets.token_hex(32), "mode": "pc"})
+    _admin_cache.update(at=0.0, secret="")
+    return {"ok": True, "me": me()}
+
+
+def list_accounts() -> list[dict]:
+    """(관리자) 비밀번호를 정한 계정들 — 비밀번호 초기화용"""
+    return _rpc_v7("wf_list_accounts", {"p_secret": _identity()["secret"]}) or []
+
+
+def reset_account(account: str) -> bool:
+    """(관리자) 그 계정의 비밀번호를 초기화. 다음에 그 사람이 새 비밀번호를 정하면 예전 글·체크가 그대로 이어진다."""
+    if not re.fullmatch(r"[0-9a-f]{64}", str(account or "")):
+        raise ShareError("계정 정보가 올바르지 않아요.")
+    return bool(_rpc_v7("wf_reset_account", {"p_secret": _identity()["secret"], "p_account": account}))
+
+
+def clean_display_name(name: str) -> str:
+    """워프레임 닉네임 끝의 플랫폼 표시(사용자 정의 영역 글자)나 제어 문자를 뺀다."""
+    out = "".join(ch for ch in str(name or "") if unicodedata.category(ch) not in ("Co", "Cc", "Cf", "Cs"))
+    return " ".join(out.split())[:40]
+
+
+def author_info() -> dict | None:
+    """계정 연결·동기화한 워프레임 닉네임과 MR. 없으면 None (읽기만 가능)."""
+    from . import profile as prof
+    st = prof.load_state()
+    last = st.get("last_sync") or {}
+    name = clean_display_name(last.get("name") or st.get("nickname") or "")
+    if not name or not st.get("account_id"):
+        return None
+    try:
+        mr = max(0, min(99, int(last.get("mr") or 0)))
+    except (TypeError, ValueError):
+        mr = 0
+    return {"name": name, "mr": mr}
+
+
+def _author() -> dict:
+    a = author_info()
+    if not a:
+        raise ShareError("컬렉션 탭에서 계정을 연결하고 [동기화]를 한 번 하면 글을 쓸 수 있어요. (글쓴이는 워프레임 닉네임으로 표시돼요)")
+    return a
+
+
+def is_admin(force: bool = False) -> bool:
+    secret = _identity()["secret"]
+    if not force and _admin_cache["secret"] == secret and time.time() - _admin_cache["at"] < 300:
+        return _admin_cache["admin"]
+    try:
+        res = _rpc("wf_whoami", {"p_secret": secret}) or {}
+        admin = bool(res.get("admin"))
+    except ShareError:
+        admin = False
+    _admin_cache.update(at=time.time(), admin=admin, secret=secret)
+    return admin
+
+
+def me() -> dict:
+    return {"id": my_id(), "author": author_info(), "mode": _identity()["mode"]}
+
+
+def admin_sql() -> str:
+    """관리자로 등록하는 한 줄 (Supabase SQL Editor 에서 주인이 실행)."""
+    return f"select public.wf_make_admin('{_key()}');"
+
+
+# ---------------------------------------------------------------- 요청
+
+def _req(method: str, path: str, params: dict | None = None, body=None):
+    rest, key = config()
+    if not rest:
+        raise ShareError("커뮤니티가 설정돼 있지 않아요.")
+    url = f"{rest}/{path}"
+    if params:
+        url += "?" + urllib.parse.urlencode(params, safe=",.()*:")
+    headers = {"Accept": "application/json", "User-Agent": f"wf-mastery-sync/{__version__}"}
+    if key:
+        headers["apikey"] = key
+    data = None
+    if body is not None:
+        data = json.dumps(body, ensure_ascii=False).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, data=data, method=method, headers=headers)
+    try:
+        with net.urlopen(req, timeout=15) as r:  # 설정된 https 주소 (인증서 방식 바꿔 가며, GET은 한 번 더)
+            raw = r.read()
+    except urllib.error.HTTPError as e:
+        try:
+            err = json.loads(e.read().decode("utf-8"))
+            msg = err.get("message") or err.get("hint") or str(err)
+        except (ValueError, OSError):
+            msg = f"HTTP {e.code}"
+        if e.code == 401:
+            msg = "커뮤니티 서버 키가 맞지 않아요. 만든 사람에게 알려 주세요."
+        elif e.code == 403 or "permission denied" in msg.lower():
+            msg = "커뮤니티 서버 권한 설정이 아직 안 됐어요 (만든 사람이 setup.sql을 실행해야 해요)."
+        elif e.code == 404:
+            msg = "커뮤니티 서버 설정이 아직 안 됐어요 (만든 사람이 setup.sql을 실행해야 해요)."
+        raise ShareError(msg) from e
+    except (urllib.error.URLError, TimeoutError, OSError) as e:
+        raise ShareError(f"커뮤니티 서버에 연결하지 못했어요. {net.describe(e)}") from e
+    if not raw:
+        return None
+    return json.loads(raw.decode("utf-8"))
+
+
+def _rpc(name: str, args: dict):
+    return _req("POST", f"rpc/{name}", body=args)
+
+
+_UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+
+
+def _uuid(s: str) -> str:
+    s = str(s or "").strip().lower()
+    if not _UUID.match(s):
+        raise ShareError("잘못된 글 번호예요.")
+    return s
+
+
+# ---------------------------------------------------------------- 입력 정리
+
+def _clean_name(s, n=60) -> str:
+    return " ".join(str(s or "").split())[:n]
+
+
+def clean_payload(p: dict, board: str = "build") -> dict:
+    mods, arcanes, shards = [], [], []
+    if board == "build":
+        used: set = set()
+        for m in (p.get("mods") or [])[:12]:
+            name = _clean_name(m.get("n") if isinstance(m, dict) else m)
+            if name:
+                e = {"n": name}
+                if isinstance(m, dict):
+                    if m.get("r") not in (None, ""):
+                        e["r"] = max(0, min(10, int(m["r"])))
+                    slot = m.get("s")
+                    if isinstance(slot, str) and slot.isdigit():
+                        slot = int(slot)
+                    if (slot in MOD_SLOTS or (isinstance(slot, int) and not isinstance(slot, bool) and 0 <= slot <= 7)) \
+                            and slot not in used:
+                        e["s"] = slot  # 게임의 몇 번째 칸인지 (오라·스탠스·엑실러스·일반 0~7)
+                        used.add(slot)
+                        if m.get("sp") in POLARITIES:
+                            e["sp"] = m["sp"]  # 그 칸의 극성 (포르마)
+                mods.append(e)
+        for a in (p.get("arcanes") or [])[:2]:
+            name = _clean_name(a.get("n") if isinstance(a, dict) else a)
+            if name:
+                arcanes.append({"n": name})
+        for s in (p.get("shards") or [])[:5]:
+            if isinstance(s, dict) and s.get("c") in SHARD_COLORS:
+                shards.append({"c": s["c"], "s": _clean_name(s.get("s"), 30), "t": bool(s.get("t"))})
+    link = str(p.get("link") or "").strip()[:300]
+    if link and not link.startswith("https://"):
+        raise ShareError("링크는 https:// 로 시작하는 주소만 넣을 수 있어요.")
+    body = str(p.get("body") if p.get("body") is not None else p.get("description") or "")[:5000]
+    out = {"title": _clean_name(p.get("title"), 80), "body": body, "mods": mods, "arcanes": arcanes, "shards": shards,
+           "forma": max(0, min(99, int(p.get("forma") or 0))) if board == "build" else 0, "link": link}
+    if not out["title"]:
+        raise ShareError("제목을 넣어 주세요.")
+    return out
+
+
+# ---------------------------------------------------------------- 이미지
+
+def clean_images(images) -> list[dict]:
+    """화면에서 줄여 보낸 이미지 (data:image/jpeg;base64,...) → [{mime, data}]"""
+    out = []
+    for img in (images or [])[:MAX_IMAGES + 1]:
+        m = _DATA_URL.match(str(img or "").strip())
+        if not m:
+            raise ShareError("이미지 형식이 올바르지 않아요. JPG·PNG·WEBP만 넣을 수 있어요.")
+        if len(m.group(2)) > MAX_IMAGE_CHARS:
+            raise ShareError("이미지가 너무 커요. 조금 작은 이미지로 넣어 주세요.")
+        out.append({"mime": m.group(1), "data": m.group(2)})
+    if len(out) > MAX_IMAGES:
+        raise ShareError(f"이미지는 {MAX_IMAGES}장까지예요.")
+    return out
+
+
+def set_images(post_id: str, images) -> int:
+    imgs = clean_images(images)
+    try:
+        return int(_rpc("wf_set_images", {"p_id": _uuid(post_id), "p_secret": _identity()["secret"], "p_images": imgs}) or 0)
+    except ShareError as e:
+        if "설정" in str(e) or "wf_set_images" in str(e):
+            raise ShareError("이미지를 올리려면 만든 사람이 새 setup.sql(v4)을 실행해야 해요. 글은 올라갔어요.") from e
+        raise
+
+
+def _posts_get(params: dict) -> list[dict]:
+    """posts 읽기. 서버가 아직 v5(파일)·v4(이미지)가 아니면 예전 열로 다시 읽는다."""
+    for flag, cols, col in (("v5", POST_COLS_V5, "file_count"), ("ok", POST_COLS_V4, "image_count")):
+        if not _v4[flag]:
+            continue
+        try:
+            return _req("GET", "posts", {**params, "select": cols}) or []
+        except ShareError as e:
+            if col not in str(e) and "image_count" not in str(e) and "설정" not in str(e):
+                raise
+            _v4[flag] = False
+    return _req("GET", "posts", {**params, "select": POST_COLS}) or []
+
+
+def clean_files(files) -> list[dict]:
+    """[{name, data(글자)}] → [{name, mime, data}]"""
+    out, total = [], 0
+    for f in (files or [])[:MAX_FILES + 1]:
+        name = str((f or {}).get("name", "")).strip()
+        data = str((f or {}).get("data", ""))
+        if not _FILE_NAME.match(name):
+            raise ShareError("파일 이름이 올바르지 않아요.")
+        if len(data) > MAX_FILE_CHARS:
+            raise ShareError(f"파일이 너무 커요: {name}")
+        total += len(data)
+        out.append({"name": name, "mime": "application/json" if name.lower().endswith(".json") else "text/plain", "data": data})
+    if len(out) > MAX_FILES:
+        raise ShareError(f"파일은 {MAX_FILES}개까지예요.")
+    if total > MAX_FILES_TOTAL:
+        raise ShareError("파일이 모두 합쳐 너무 커요.")
+    return out
+
+
+def set_files(post_id: str, files) -> int:
+    fs = clean_files(files)
+    try:
+        return int(_rpc("wf_set_files", {"p_id": _uuid(post_id), "p_secret": _identity()["secret"], "p_files": fs}) or 0)
+    except ShareError as e:
+        if "설정" in str(e) or "wf_set_files" in str(e):
+            raise ShareError("파일을 올리려면 만든 사람이 새 setup.sql(v5)을 실행해야 해요.") from e
+        raise
+
+
+# ---------------------------------------------------------------- 내 체크 저장 (여러 PC에서 쓰기 = 계정 + 비밀번호일 때만)
+
+def data_enabled() -> bool:
+    return enabled() and _identity()["mode"] == "account" and bool(_my_account())
+
+
+def load_data() -> dict:
+    """{rev, data} — 아직 없으면 rev 0, data None"""
+    a = author_info() or {}
+    return _rpc_v7("wf_load_data", {"p_secret": _identity()["secret"], "p_account": _my_account(),
+                                    "p_name": a.get("name") or ""}) or {"rev": 0, "data": None}
+
+
+def save_data(rev: int, data: dict) -> dict:
+    """{ok, rev} — 그 사이 다른 PC가 먼저 저장했으면 {ok: False, rev, data}"""
+    return _rpc_v7("wf_save_data", {"p_secret": _identity()["secret"], "p_account": _my_account(),
+                                    "p_rev": int(rev), "p_data": data}) or {}
+
+
+# ---------------------------------------------------------------- 월드 상태 (휴대폰용 공용 칸)
+
+def put_world(fetched_ms: int, data: dict) -> bool:
+    """켜져 있는 PC가 받은 월드 상태를 올린다 (서버 것보다 새것일 때만 바뀜)"""
+    try:
+        return bool(_rpc("wf_put_world", {"p_secret": _identity()["secret"], "p_account": _my_account(),
+                                          "p_fetched": int(fetched_ms), "p_data": data}))
+    except ShareError as e:
+        if "설정" in str(e) or "wf_put_world" in str(e):
+            raise ShareError("만든 사람이 새 setup.sql(v9)을 실행해야 해요.") from e
+        raise
+
+
+def get_world() -> dict:
+    """{fetched_at, data}"""
+    return _rpc("wf_get_world", {}) or {"fetched_at": 0, "data": None}
+
+
+def get_files(post_id: str) -> list[dict]:
+    """글에 붙은 파일 (내용까지)"""
+    return _req("GET", "post_files", {"select": "idx,name,mime,data", "post_id": "eq." + _uuid(post_id),
+                                      "order": "idx.asc"}) or []
+
+
+# ---------------------------------------------------------------- 읽기
+
+_Q_BAD = re.compile(r"[,()*:.\"'\\%]")
+
+
+def _mark(rows: list[dict]) -> None:
+    mid = my_id()
+    for r in rows:
+        r["mine"] = r.get("author_id") == mid
+
+
+def list_posts(board: str | None = None, item: str | None = None, slot: str | None = None, q: str | None = None,
+               sort: str = "new", mine: bool = False, limit: int = 30, offset: int = 0) -> dict:
+    order = "likes.desc,created_at.desc" if sort == "likes" else "created_at.desc"
+    params = {"select": POST_COLS, "limit": str(max(1, min(60, limit)) + 1), "offset": str(max(0, offset)),
+              "order": order if item or mine else "pinned.desc," + order}
+    if board in BOARDS:
+        params["board"] = "eq." + board
+    if item:
+        params["item_key"] = "eq." + item.strip().lower()
+    if slot in SLOTS:
+        params["slot"] = "eq." + slot
+    if mine:
+        params["author_id"] = "eq." + my_id()
+    words = _Q_BAD.sub(" ", q or "").split()
+    if words:
+        w = words[0][:30]
+        params["or"] = f"(title.ilike.*{w}*,item_name.ilike.*{w}*,item_key.ilike.*{w}*,author.ilike.*{w}*,body.ilike.*{w}*)"
+    rows = _posts_get(params)
+    more = len(rows) > limit
+    rows = rows[:limit]
+    liked = liked_ids([r["id"] for r in rows])
+    _mark(rows)
+    for r in rows:
+        r["liked"] = r["id"] in liked
+        if r["board"] != "build":
+            r["body"] = r["body"][:200]  # 목록에서는 앞부분만
+    return {"posts": rows, "more": more}
+
+
+def liked_ids(ids: list[str]) -> set[str]:
+    ids = [i for i in ids if _UUID.match(i)]
+    if not ids:
+        return set()
+    rows = _req("GET", "post_likes", {"select": "post_id", "voter_id": "eq." + my_id(),
+                                       "post_id": f"in.({','.join(ids)})"}) or []
+    return {r["post_id"] for r in rows}
+
+
+def get_post(post_id: str) -> dict:
+    post_id = _uuid(post_id)
+    rows = _posts_get({"id": "eq." + post_id})
+    if not rows:
+        raise ShareError("지워진 글이에요.")
+    p = rows[0]
+    p["images"], p["files"] = [], []
+    if p.get("file_count"):
+        try:
+            p["files"] = _req("GET", "post_files", {"select": "idx,name,mime", "post_id": "eq." + post_id, "order": "idx.asc"}) or []
+        except ShareError:
+            pass
+    if p.get("image_count"):
+        try:
+            imgs = _req("GET", "post_images", {"select": "idx,mime,data", "post_id": "eq." + post_id, "order": "idx.asc"}) or []
+        except ShareError:  # 이미지를 못 읽어도 글은 보이게
+            imgs = []
+        p["images"] = [f"data:{i['mime']};base64,{i['data']}" for i in imgs if i.get("mime") and i.get("data")]
+    _mark([p])
+    p["liked"] = post_id in liked_ids([post_id])
+    comments = _req("GET", "post_comments", {"select": COMMENT_COLS, "post_id": "eq." + post_id,
+                                              "order": "created_at.asc", "limit": "500"}) or []
+    _mark(comments)
+    return {"post": p, "comments": comments}
+
+
+# ---------------------------------------------------------------- 쓰기
+
+def create(board: str, payload: dict, item_key: str = "", item_name: str = "", slot: str = "") -> str:
+    if board not in BOARDS:
+        raise ShareError("알 수 없는 게시판이에요.")
+    if slot and slot not in SLOTS:
+        raise ShareError("알 수 없는 종류예요.")
+    if board == "build" and not (item_key and slot):
+        raise ShareError("빌드는 워프레임이나 무기를 골라야 해요.")
+    p = clean_payload(payload, board)
+    if slot != "warframe":
+        p["shards"] = []
+    a = _author()
+    return _rpc("wf_create_post", {
+        "p_secret": _identity()["secret"], "p_author": a["name"], "p_mr": a["mr"], "p_board": board,
+        "p_title": p["title"], "p_body": p["body"], "p_item_key": (item_key or "").strip().lower(),
+        "p_item_name": _clean_name(item_name, 80), "p_slot": slot or "", "p_mods": p["mods"], "p_arcanes": p["arcanes"],
+        "p_shards": p["shards"], "p_forma": p["forma"], "p_link": p["link"]})
+
+
+def update(post_id: str, payload: dict, board: str = "build", slot: str | None = None) -> None:
+    p = clean_payload(payload, board)
+    if slot != "warframe":
+        p["shards"] = []
+    a = _author()
+    _rpc("wf_update_post", {"p_id": _uuid(post_id), "p_secret": _identity()["secret"], "p_author": a["name"],
+                            "p_mr": a["mr"], "p_title": p["title"], "p_body": p["body"], "p_mods": p["mods"],
+                            "p_arcanes": p["arcanes"], "p_shards": p["shards"], "p_forma": p["forma"],
+                            "p_link": p["link"]})
+
+
+def delete(post_id: str) -> None:
+    _rpc("wf_delete_post", {"p_id": _uuid(post_id), "p_secret": _identity()["secret"]})
+
+
+def add_comment(post_id: str, body: str) -> str:
+    body = str(body or "").strip()
+    if not body:
+        raise ShareError("댓글 내용을 넣어 주세요.")
+    a = _author()
+    return _rpc("wf_add_comment", {"p_post_id": _uuid(post_id), "p_secret": _identity()["secret"],
+                                   "p_author": a["name"], "p_mr": a["mr"], "p_body": body[:2000]})
+
+
+def delete_comment(comment_id: str) -> None:
+    _rpc("wf_delete_comment", {"p_id": _uuid(comment_id), "p_secret": _identity()["secret"]})
+
+
+def toggle_like(post_id: str) -> dict:
+    _author()  # 추천도 계정 연결한 사람만
+    return _rpc("wf_toggle_like", {"p_post_id": _uuid(post_id), "p_secret": _identity()["secret"]})
+
+
+def set_pinned(post_id: str, on: bool) -> None:
+    _rpc("wf_set_pinned", {"p_id": _uuid(post_id), "p_secret": _identity()["secret"], "p_on": bool(on)})
+
+
+def set_solved(post_id: str, on: bool, comment_id: str | None = None) -> None:
+    _rpc("wf_set_solved", {"p_id": _uuid(post_id), "p_secret": _identity()["secret"], "p_on": bool(on),
+                           "p_comment_id": _uuid(comment_id) if comment_id else None})
+
+
+# ---------------------------------------------------------------- 모드 목록 (편집 화면용)
+
+_mods: dict | None = None
+
+
+def mod_data() -> dict:
+    global _mods
+    if _mods is None:
+        _mods = json.loads((paths.DATA_DIR / "mods.json").read_text(encoding="utf-8"))
+        # 리벤 모드: 무기마다 옵션·수용량이 달라서 하나로 (수용량은 대략: 기본 10 + 랭크 8)
+        _mods["mods"].append({"n": "Riven Mod", "k": "리벤 모드", "g": "riven", "r": "riven", "p": "", "m": 8, "d": 10,
+                              "s": "무기마다 옵션이 다른 리벤 모드 (수용량은 대략 18로 계산해요)"})
+    return _mods

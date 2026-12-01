@@ -24,7 +24,7 @@ class Verdict:
     rank: int = 0
     max_rank: int = 30
     note: str = ""
-    forma: int | None = None  # 랭크 40 무기: 포마 횟수 추정
+    forma: int | None = None  # 랭크 40 무기: 포르마 횟수 추정
 
 
 def xp_to_rank(xp: int, max_rank: int, unit: int = WEAPON_XP_CONSTANT) -> int:
@@ -39,7 +39,7 @@ def xp_for_rank(rank: int, unit: int = WEAPON_XP_CONSTANT) -> int:
 
 # 랭크 40 무기(쿠바·테넷·코다·파라세시스)
 # 프로필의 경험치는 최대 랭크에 도달한 뒤에도 계속 쌓인다 (실제 계정에서 많이 쓴 무기는 수천만~1억 이상).
-# 그래서 30랭크(45만)까지는 정확히 알 수 있지만, 31~40랭크(포마로 올리는 구간)는 경험치로 알 수 없다.
+# 그래서 30랭크(45만)까지는 정확히 알 수 있지만, 31~40랭크(포르마로 올리는 구간)는 경험치로 알 수 없다.
 def judge(entry, xp: int, rank40_mode: str = RANK40_MODE_CHECK) -> Verdict:
     if entry is None:
         return Verdict(UNMATCHED, note="카탈로그에서 영문명을 찾지 못함")

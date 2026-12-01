@@ -1,0 +1,965 @@
+{
+"curatedAt": "2026-11-29",
+"items": [
+{
+"slot": "archweapon",
+"ko": "그라틀러",
+"en": "Grattler",
+"category": "일반",
+"family": "기본",
+"wtype": "아크건",
+"mr": 4,
+"koSource": "게임 공식"
+},
+{
+"slot": "archweapon",
+"ko": "넉스",
+"en": "Knux",
+"category": "일반",
+"family": "기본",
+"wtype": "아크 근접",
+"mr": 7,
+"koSource": "게임 공식"
+},
+{
+"slot": "archweapon",
+"ko": "듀얼 데큐리온",
+"en": "Dual Decurion",
+"category": "일반",
+"family": "기본",
+"wtype": "아크건",
+"mr": 1,
+"koSource": "게임 공식"
+},
+{
+"slot": "archweapon",
+"ko": "라크스퍼",
+"en": "Larkspur",
+"category": "일반",
+"family": "기본",
+"wtype": "아크건",
+"mr": 8,
+"koSource": "게임 공식"
+},
+{
+"slot": "archweapon",
+"ko": "라크스퍼 프라임",
+"en": "Larkspur Prime",
+"category": "프라임",
+"family": "기본",
+"wtype": "아크건",
+"mr": 8,
+"koSource": "게임 공식"
+},
+{
+"slot": "archweapon",
+"ko": "래스본",
+"en": "Rathbone",
+"category": "일반",
+"family": "기본",
+"wtype": "아크 근접",
+"mr": 6,
+"koSource": "게임 공식"
+},
+{
+"slot": "archweapon",
+"ko": "만도넬",
+"en": "Mandonel",
+"category": "일반",
+"family": "기본",
+"wtype": "아크건",
+"mr": 10,
+"koSource": "게임 공식"
+},
+{
+"slot": "archweapon",
+"ko": "머솔론",
+"en": "Mausolon",
+"category": "일반",
+"family": "기본",
+"wtype": "아크건",
+"mr": 14,
+"koSource": "게임 공식"
+},
+{
+"slot": "archweapon",
+"ko": "모르가",
+"en": "Morgha",
+"category": "일반",
+"family": "기본",
+"wtype": "아크건",
+"mr": 15,
+"koSource": "게임 공식"
+},
+{
+"slot": "archweapon",
+"ko": "베리턱스",
+"en": "Veritux",
+"category": "일반",
+"family": "기본",
+"wtype": "아크 근접",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "archweapon",
+"ko": "벨로시투스",
+"en": "Velocitus",
+"category": "일반",
+"family": "기본",
+"wtype": "아크건",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "archweapon",
+"ko": "센타우르",
+"en": "Centaur",
+"category": "일반",
+"family": "기본",
+"wtype": "아크 근접",
+"mr": 8,
+"koSource": "게임 공식"
+},
+{
+"slot": "archweapon",
+"ko": "싱가스",
+"en": "Cyngas",
+"category": "일반",
+"family": "기본",
+"wtype": "아크건",
+"mr": 4,
+"koSource": "게임 공식"
+},
+{
+"slot": "archweapon",
+"ko": "아르뷰셉",
+"en": "Arbucep",
+"category": "일반",
+"family": "기본",
+"wtype": "아크건",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "archweapon",
+"ko": "악쿠자",
+"en": "Agkuza",
+"category": "일반",
+"family": "기본",
+"wtype": "아크 근접",
+"mr": 3,
+"koSource": "게임 공식"
+},
+{
+"slot": "archweapon",
+"ko": "오노릭스",
+"en": "Onorix",
+"category": "일반",
+"family": "기본",
+"wtype": "아크 근접",
+"mr": 1,
+"koSource": "게임 공식"
+},
+{
+"slot": "archweapon",
+"ko": "임페라토르",
+"en": "Imperator",
+"category": "일반",
+"family": "기본",
+"wtype": "아크건",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "archweapon",
+"ko": "임페라토르 반달",
+"en": "Imperator Vandal",
+"category": "일반",
+"family": "기본",
+"wtype": "아크건",
+"mr": 5,
+"koSource": "게임 공식"
+},
+{
+"slot": "archweapon",
+"ko": "카스자스",
+"en": "Kaszas",
+"category": "일반",
+"family": "기본",
+"wtype": "아크 근접",
+"mr": 4,
+"koSource": "게임 공식"
+},
+{
+"slot": "archweapon",
+"ko": "코르바스",
+"en": "Corvas",
+"category": "일반",
+"family": "기본",
+"wtype": "아크건",
+"mr": 1,
+"koSource": "게임 공식"
+},
+{
+"slot": "archweapon",
+"ko": "코르바스 프라임",
+"en": "Corvas Prime",
+"category": "프라임",
+"family": "기본",
+"wtype": "아크건",
+"mr": 14,
+"koSource": "게임 공식"
+},
+{
+"slot": "archweapon",
+"ko": "코르테지",
+"en": "Cortege",
+"category": "일반",
+"family": "기본",
+"wtype": "아크건",
+"mr": 14,
+"koSource": "게임 공식"
+},
+{
+"slot": "archweapon",
+"ko": "쿠바 그라틀러",
+"en": "Kuva Grattler",
+"category": "쿠바",
+"family": "기본",
+"wtype": "아크건",
+"mr": 15,
+"koSource": "게임 공식"
+},
+{
+"slot": "archweapon",
+"ko": "쿠바 아얀가",
+"en": "Kuva Ayanga",
+"category": "쿠바",
+"family": "기본",
+"wtype": "아크건",
+"mr": 13,
+"koSource": "게임 공식"
+},
+{
+"slot": "archweapon",
+"ko": "파이드라",
+"en": "Phaedra",
+"category": "일반",
+"family": "기본",
+"wtype": "아크건",
+"mr": 3,
+"koSource": "게임 공식"
+},
+{
+"slot": "archweapon",
+"ko": "프리즈마 듀얼 데큐리온",
+"en": "Prisma Dual Decurions",
+"category": "일반",
+"family": "기본",
+"wtype": "아크건",
+"mr": 1,
+"koSource": "게임 공식"
+},
+{
+"slot": "archweapon",
+"ko": "프리즈마 베리턱스",
+"en": "Prisma Veritux",
+"category": "일반",
+"family": "기본",
+"wtype": "아크 근접",
+"mr": 8,
+"koSource": "게임 공식"
+},
+{
+"slot": "archweapon",
+"ko": "플럭투스",
+"en": "Fluctus",
+"category": "일반",
+"family": "기본",
+"wtype": "아크건",
+"mr": 2,
+"koSource": "게임 공식"
+},
+{
+"slot": "archwing",
+"ko": "아메샤",
+"en": "Amesha",
+"category": "일반",
+"family": "기본",
+"wtype": "아크윙",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "archwing",
+"ko": "엘리트론",
+"en": "Elytron",
+"category": "일반",
+"family": "기본",
+"wtype": "아크윙",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "archwing",
+"ko": "오도나타",
+"en": "Odonata",
+"category": "일반",
+"family": "기본",
+"wtype": "아크윙",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "archwing",
+"ko": "오도나타 프라임",
+"en": "Odonata Prime",
+"category": "프라임",
+"family": "기본",
+"wtype": "아크윙",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "archwing",
+"ko": "잇잘",
+"en": "Itzal",
+"category": "일반",
+"family": "기본",
+"wtype": "아크윙",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion",
+"ko": "나이커스 MOA",
+"en": "Nychus Moa",
+"category": "일반",
+"family": "기본",
+"wtype": "MOA",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion",
+"ko": "노틸러스",
+"en": "Nautilus",
+"category": "일반",
+"family": "기본",
+"wtype": "센티널",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion",
+"ko": "노틸러스 프라임",
+"en": "Nautilus Prime",
+"category": "프라임",
+"family": "기본",
+"wtype": "센티널",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion",
+"ko": "데스큐브",
+"en": "Dethcube",
+"category": "일반",
+"family": "기본",
+"wtype": "센티널",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion",
+"ko": "데스큐브 프라임",
+"en": "Dethcube Prime",
+"category": "프라임",
+"family": "기본",
+"wtype": "센티널",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion",
+"ko": "도르마 하운드",
+"en": "Dorma Hound",
+"category": "일반",
+"family": "기본",
+"wtype": "하운드",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion",
+"ko": "디리가",
+"en": "Diriga",
+"category": "일반",
+"family": "기본",
+"wtype": "센티널",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion",
+"ko": "락사 쿠브로",
+"en": "Raksa Kubrow",
+"category": "일반",
+"family": "기본",
+"wtype": "쿠브로",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion",
+"ko": "람비오 MOA",
+"en": "Lambeo Moa",
+"category": "일반",
+"family": "기본",
+"wtype": "MOA",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion",
+"ko": "메자이 프레데사이트",
+"en": "Medjay Predasite",
+"category": "일반",
+"family": "기본",
+"wtype": "프레데사이트",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion",
+"ko": "바스카 카밧",
+"en": "Vasca Kavat",
+"category": "일반",
+"family": "기본",
+"wtype": "카밧",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion",
+"ko": "바이라 하운드",
+"en": "Bhaira Hound",
+"category": "일반",
+"family": "기본",
+"wtype": "하운드",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion",
+"ko": "비지어 프레데사이트",
+"en": "Vizier Predasite",
+"category": "일반",
+"family": "기본",
+"wtype": "프레데사이트",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion",
+"ko": "사하사 쿠브로",
+"en": "Sahasa Kubrow",
+"category": "일반",
+"family": "기본",
+"wtype": "쿠브로",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion",
+"ko": "셰이드",
+"en": "Shade",
+"category": "일반",
+"family": "기본",
+"wtype": "센티널",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion",
+"ko": "셰이드 프라임",
+"en": "Shade Prime",
+"category": "프라임",
+"family": "기본",
+"wtype": "센티널",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion",
+"ko": "수니카 쿠브로",
+"en": "Sunika Kubrow",
+"category": "일반",
+"family": "기본",
+"wtype": "쿠브로",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion",
+"ko": "스미타 카밧",
+"en": "Smeeta Kavat",
+"category": "일반",
+"family": "기본",
+"wtype": "카밧",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion",
+"ko": "슬라이 불파파일라",
+"en": "Sly Vulpaphyla",
+"category": "일반",
+"family": "기본",
+"wtype": "불파필라",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion",
+"ko": "아다르자 카밧",
+"en": "Adarza Kavat",
+"category": "일반",
+"family": "기본",
+"wtype": "카밧",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion",
+"ko": "옥실러스",
+"en": "Oxylus",
+"category": "일반",
+"family": "기본",
+"wtype": "센티널",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion",
+"ko": "올로로 MOA",
+"en": "Oloro Moa",
+"category": "일반",
+"family": "기본",
+"wtype": "MOA",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion",
+"ko": "웜",
+"en": "Wyrm",
+"category": "일반",
+"family": "기본",
+"wtype": "센티널",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion",
+"ko": "웜 프라임",
+"en": "Wyrm Prime",
+"category": "프라임",
+"family": "기본",
+"wtype": "센티널",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion",
+"ko": "진",
+"en": "Djinn",
+"category": "일반",
+"family": "기본",
+"wtype": "센티널",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion",
+"ko": "체사 쿠브로",
+"en": "Chesa Kubrow",
+"category": "일반",
+"family": "기본",
+"wtype": "쿠브로",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion",
+"ko": "캐리어",
+"en": "Carrier",
+"category": "일반",
+"family": "기본",
+"wtype": "센티널",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion",
+"ko": "캐리어 프라임",
+"en": "Carrier Prime",
+"category": "프라임",
+"family": "기본",
+"wtype": "센티널",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion",
+"ko": "크레센트 불파파일라",
+"en": "Crescent Vulpaphyla",
+"category": "일반",
+"family": "기본",
+"wtype": "불파필라",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion",
+"ko": "탁손",
+"en": "Taxon",
+"category": "일반",
+"family": "기본",
+"wtype": "센티널",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion",
+"ko": "파라 MOA",
+"en": "Para Moa",
+"category": "일반",
+"family": "기본",
+"wtype": "MOA",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion",
+"ko": "파라오 프레데사이트",
+"en": "Pharaoh Predasite",
+"category": "일반",
+"family": "기본",
+"wtype": "프레데사이트",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion",
+"ko": "팬저 불파파일라",
+"en": "Panzer Vulpaphyla",
+"category": "일반",
+"family": "기본",
+"wtype": "불파필라",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion",
+"ko": "프리즈마 셰이드",
+"en": "Prisma Shade",
+"category": "일반",
+"family": "기본",
+"wtype": "센티널",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion",
+"ko": "헤크 하운드",
+"en": "Hec Hound",
+"category": "일반",
+"family": "기본",
+"wtype": "하운드",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion",
+"ko": "헬리오스",
+"en": "Helios",
+"category": "일반",
+"family": "기본",
+"wtype": "센티널",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion",
+"ko": "헬리오스 프라임",
+"en": "Helios Prime",
+"category": "프라임",
+"family": "기본",
+"wtype": "센티널",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion",
+"ko": "헬민스 차저",
+"en": "Helminth Charger",
+"category": "일반",
+"family": "기본",
+"wtype": "헬민스 차저",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion",
+"ko": "휴라스 쿠브로",
+"en": "Huras Kubrow",
+"category": "일반",
+"family": "기본",
+"wtype": "쿠브로",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion_weapon",
+"ko": "데스 머신 라이플",
+"en": "Deth Machine Rifle",
+"category": "일반",
+"family": "기본",
+"wtype": "센티널 무기",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion_weapon",
+"ko": "데스 머신 라이플 프라임",
+"en": "Deth Machine Rifle Prime",
+"category": "프라임",
+"family": "기본",
+"wtype": "센티널 무기",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion_weapon",
+"ko": "디컨스트럭터",
+"en": "Deconstructor",
+"category": "일반",
+"family": "기본",
+"wtype": "센티널 무기",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion_weapon",
+"ko": "디컨스트럭터 프라임",
+"en": "Deconstructor Prime",
+"category": "프라임",
+"family": "기본",
+"wtype": "센티널 무기",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion_weapon",
+"ko": "라세르텐",
+"en": "Lacerten",
+"category": "일반",
+"family": "기본",
+"wtype": "하운드 무기",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion_weapon",
+"ko": "레이저 라이플",
+"en": "Laser Rifle",
+"category": "일반",
+"family": "기본",
+"wtype": "센티널 무기",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion_weapon",
+"ko": "멀트론",
+"en": "Multron",
+"category": "일반",
+"family": "기본",
+"wtype": "MOA 무기",
+"mr": 3,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion_weapon",
+"ko": "바토텐",
+"en": "Batoten",
+"category": "일반",
+"family": "기본",
+"wtype": "하운드 무기",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion_weapon",
+"ko": "버스트 레이저",
+"en": "Burst Laser",
+"category": "일반",
+"family": "기본",
+"wtype": "센티널 무기",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion_weapon",
+"ko": "버스트 레이저 프라임",
+"en": "Burst Laser Prime",
+"category": "프라임",
+"family": "기본",
+"wtype": "센티널 무기",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion_weapon",
+"ko": "베르글라",
+"en": "Verglas",
+"category": "일반",
+"family": "기본",
+"wtype": "센티널 무기",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion_weapon",
+"ko": "베르글라 프라임",
+"en": "Verglas Prime",
+"category": "프라임",
+"family": "기본",
+"wtype": "센티널 무기",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion_weapon",
+"ko": "불칵스",
+"en": "Vulcax",
+"category": "일반",
+"family": "기본",
+"wtype": "MOA 무기",
+"mr": 14,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion_weapon",
+"ko": "불클락",
+"en": "Vulklok",
+"category": "일반",
+"family": "기본",
+"wtype": "센티널 무기",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion_weapon",
+"ko": "스위퍼",
+"en": "Sweeper",
+"category": "일반",
+"family": "기본",
+"wtype": "센티널 무기",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion_weapon",
+"ko": "스위퍼 프라임",
+"en": "Sweeper Prime",
+"category": "프라임",
+"family": "기본",
+"wtype": "센티널 무기",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion_weapon",
+"ko": "스팅어",
+"en": "Stinger",
+"category": "일반",
+"family": "기본",
+"wtype": "센티널 무기",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion_weapon",
+"ko": "아르탁스",
+"en": "Artax",
+"category": "일반",
+"family": "기본",
+"wtype": "센티널 무기",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion_weapon",
+"ko": "아카텐",
+"en": "Akaten",
+"category": "일반",
+"family": "기본",
+"wtype": "하운드 무기",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion_weapon",
+"ko": "크라이오트라",
+"en": "Cryotra",
+"category": "일반",
+"family": "기본",
+"wtype": "MOA 무기",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion_weapon",
+"ko": "타지코어",
+"en": "Tazicor",
+"category": "일반",
+"family": "기본",
+"wtype": "MOA 무기",
+"mr": 3,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion_weapon",
+"ko": "프라임 레이저 라이플",
+"en": "Prime Laser Rifle",
+"category": "프라임",
+"family": "기본",
+"wtype": "센티널 무기",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion_weapon",
+"ko": "프리즈마 버스트 레이저",
+"en": "Prisma Burst Laser",
+"category": "일반",
+"family": "기본",
+"wtype": "센티널 무기",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "companion_weapon",
+"ko": "헬스트럼",
+"en": "Helstrum",
+"category": "일반",
+"family": "기본",
+"wtype": "MOA 무기",
+"mr": 0,
+"koSource": "게임 공식"
+}
+]
+}

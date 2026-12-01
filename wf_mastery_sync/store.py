@@ -1,17 +1,33 @@
 """내 체크 기록 (보유·프라임 보유·헬민스 흡수·랭크40 확인).
 
 %APPDATA%\\wf-mastery-sync\\collection.json 에 저장한다. 마스터리 완료는 프로필에서 계산하므로 저장하지 않는다.
+항목마다 바꾼 시각 "t"(ms)를 남긴다 — 여러 PC의 체크를 맞출 때 더 나중에 바꾼 쪽을 쓰려고.
+체크를 다 끄면 항목을 지우지 않고 {"t": ...}만 남긴다 (끈 것도 다른 PC로 전해지게).
 """
 from __future__ import annotations
 
 import json
 import threading
+import time
 from pathlib import Path
 
 from . import paths
 
 FIELDS = ("owned", "primeOwned", "helminth", "rank40")
 _lock = threading.Lock()
+on_change: list = []  # 바뀌면 부를 함수들 (클라우드 동기화)
+
+
+def _now() -> int:
+    return int(time.time() * 1000)
+
+
+def _changed() -> None:
+    for fn in list(on_change):
+        try:
+            fn()
+        except Exception:  # noqa: BLE001 - 알림 실패가 저장을 막으면 안 됨
+            pass
 
 
 def _file() -> Path:
@@ -43,10 +59,11 @@ def set_flag(key: str, field: str, value: bool) -> dict:
             entry[field] = True
         else:
             entry.pop(field, None)
-        if not entry:
-            flags.pop(key, None)
+        entry["t"] = _now()
         _save(flags)
-        return flags.get(key, {})
+        out = {k: v for k, v in flags.get(key, {}).items() if k != "t"}
+    _changed()
+    return out
 
 
 def merge(updates: dict[str, dict]) -> int:
@@ -59,9 +76,39 @@ def merge(updates: dict[str, dict]) -> int:
             for field, value in fields.items():
                 if field in FIELDS and value and not entry.get(field):
                     entry[field] = True
+                    entry["t"] = _now()
                     count += 1
         _save(flags)
+    if count:
+        _changed()
     return count
+
+
+def merge_flags(a: dict[str, dict], b: dict[str, dict]) -> dict[str, dict]:
+    """두 PC의 체크 합치기: 항목마다 더 나중에 바꾼 쪽. 시각이 같으면(예전 기록) 켜진 칸을 모두 켬."""
+    out = {}
+    for key in set(a) | set(b):
+        x, y = a.get(key), b.get(key)
+        if x is None or y is None:
+            out[key] = dict(x or y)
+            continue
+        tx, ty = int(x.get("t") or 0), int(y.get("t") or 0)
+        if tx != ty:
+            out[key] = dict(x if tx > ty else y)
+        else:
+            out[key] = {**{f: True for f in FIELDS if x.get(f) or y.get(f)}, **({"t": tx} if tx else {})}
+    return out
+
+
+def merge_remote(remote: dict[str, dict] | None) -> tuple[dict[str, dict], bool]:
+    """(동기화) 다른 PC에서 온 체크와 합쳐 저장. (합친 것, 이 PC 것이 바뀌었는지). 알림은 보내지 않음."""
+    with _lock:
+        local = load()
+        merged = merge_flags(local, {k: v for k, v in (remote or {}).items() if isinstance(v, dict)})
+        changed = merged != local
+        if changed:
+            _save(merged)
+        return merged, changed
 
 
 # ---------------------------------------------------------------- 엑셀에서 가져오기

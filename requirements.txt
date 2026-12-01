@@ -1,4 +1,7 @@
 openpyxl>=3.1
+# 인터넷 인증서 확인: 윈도우 방식(truststore) + 내장 인증서 묶음(certifi)
+truststore>=0.10
+certifi>=2026.10
 # 리벤 화면 인식 (윈도우 전용)
 pillow>=10 ; sys_platform == "win32"
 winrt-runtime>=4,<5 ; sys_platform == "win32"

@@ -1,0 +1,1253 @@
+"use strict";
+// 커뮤니티 탭 (빌드 · 질문·답변 · 공략·팁) + 상세 패널의 '커뮤니티 글'
+(() => {
+  const { api, toast, esc, josa, $, $$, showModal, hideModals } = window.WF;
+  const SLOT_KO = { warframe: "워프레임", primary: "주무기", secondary: "보조무기", melee: "근접무기" };
+  const BOARD_KO = { build: "빌드", qna: "질문·답변", tips: "공략·팁", bug: "버그 신고" };
+  const POL = { mad: "V", vaz: "D", nar: "—", zen: "Z", una: "Ω", pen: "Y", umb: "U", any: "✱", uni: "✱", aur: "✱" };
+  const POL_KO = { "": "극성 없음", mad: "마두라이", vaz: "바자린", nar: "나라몬", zen: "제누릭", una: "우나이루", pen: "펜자가", umb: "움브라", any: "만능 (옴니)" };
+  const SLOT_POLS = ["", "mad", "vaz", "nar", "zen", "una", "pen", "umb", "any"];
+  const NORMAL = ["0", "1", "2", "3", "4", "5", "6", "7"];
+  const SLOT_NAME = { aura: "오라", stance: "스탠스", exilus: "엑실러스", arc0: "아케인", arc1: "아케인" };
+  let ST = null;          // {enabled, me:{id, author:{name,mr}|null, mode:"pc"|"account"}, admin}
+  let MODS = null;        // {mods, arcanes, shards}
+  const feed = { board: "", slot: "", q: "", sort: "new", mine: false, offset: 0, rows: [] };
+  let current = null;     // 열린 글 {post, comments}
+  let edit = null;        // 편집 중 {id?, board, item, mods, arcanes, shards}
+
+  const ago = (iso) => {
+    const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
+    if (s < 60) return "방금";
+    if (s < 3600) return `${Math.floor(s / 60)}분 전`;
+    if (s < 86400) return `${Math.floor(s / 3600)}시간 전`;
+    if (s < 86400 * 30) return `${Math.floor(s / 86400)}일 전`;
+    return new Date(iso).toLocaleDateString("ko-KR");
+  };
+  const norm = (s) => String(s || "").toLowerCase().replace(/[\s\-·'’]/g, "");
+  const heart = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-9-9a5 5 0 0 1 9-3 5 5 0 0 1 9 3c-2 4.6-9 9-9 9z"/></svg>`;
+  const bubble = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg>`;
+  const who = (x) => `<span class="author">${esc(x.author)}${x.author_mr ? `<span class="mr">MR ${x.author_mr}</span>` : ""}${x.is_admin ? `<span class="admin-badge">관리자</span>` : ""}</span>`;
+
+  // ------------------------------------------------------------------ 데이터
+  async function status(fresh = false) {
+    if (!ST || fresh) ST = await api(`/api/share/status${fresh ? "?fresh=1" : ""}`);
+    renderWho();
+    return ST;
+  }
+  async function modData() {
+    if (!MODS) MODS = await api("/api/share/mods");
+    return MODS;
+  }
+  const modByName = (n) => MODS?.mods.find((m) => m.n === n);
+  const arcByName = (n) => MODS?.arcanes.find((m) => m.n === n);
+  const shardColor = (id) => MODS?.shards.colors.find((c) => c.id === id);
+  const shardStat = (c, s) => (MODS?.shards.stats[c] || []).find((x) => x.id === s);
+
+  // ------------------------------------------------------------------ 모드 칸 (게임 화면처럼: 오라/스탠스 · 엑실러스 · 일반 8칸 · 아케인)
+  const topKind = (itemSlot) => (itemSlot === "warframe" ? "aura" : itemSlot === "melee" ? "stance" : null);
+  const arcCount = (itemSlot) => (itemSlot === "warframe" ? 2 : 1);
+  const slotKeys = (itemSlot) => [...(topKind(itemSlot) ? [topKind(itemSlot)] : []), "exilus", ...NORMAL];
+  const slotLabel = (k) => SLOT_NAME[k] || `${Number(k) + 1}번 칸`;
+
+  // 이 칸에 이 모드를 넣을 수 있나
+  function fits(k, d) {
+    if (!d) return false;
+    const isTop = !!d.a || d.g === "stance";
+    if (k === "aura") return !!d.a;
+    if (k === "stance") return d.g === "stance";
+    if (k === "exilus") return !!d.x && !isTop;
+    return !isTop;
+  }
+
+  // 글의 mods 목록 → 칸. 예전 글(칸 정보 없음)은 오라·스탠스는 맨 위, 나머지는 차례대로.
+  function toSlots(mods, itemSlot) {
+    const keys = slotKeys(itemSlot);
+    const top = topKind(itemSlot);
+    const slots = {}, pol = {}, extra = [], rest = [];
+    for (const m of mods || []) {
+      const k = m.s === undefined || m.s === null ? null : String(m.s);
+      if (k !== null && keys.includes(k) && !slots[k]) {
+        slots[k] = { n: m.n, r: m.r };
+        if (m.sp) pol[k] = m.sp;
+      } else rest.push(m);
+    }
+    for (const m of rest) {
+      const d = modByName(m.n);
+      let k = null;
+      if (top && d && fits(top, d) && !slots[top]) k = top;
+      else if (!(d?.a || d?.g === "stance")) k = NORMAL.find((x) => !slots[x]) || (!slots.exilus && d?.x ? "exilus" : null);
+      if (k) { slots[k] = { n: m.n, r: m.r }; if (m.sp) pol[k] = m.sp; } else extra.push(m);
+    }
+    return { slots, pol, extra };
+  }
+
+  function fromSlots(slots, pol, itemSlot) {
+    return slotKeys(itemSlot).filter((k) => slots[k]).map((k) => {
+      const e = { n: slots[k].n, s: /^\d$/.test(k) ? Number(k) : k };
+      if (slots[k].r !== undefined && slots[k].r !== null) e.r = slots[k].r;
+      if (pol[k]) e.sp = pol[k];
+      return e;
+    });
+  }
+
+  // 모드 하나의 소모량 (+ 칸 극성). 오라·스탠스는 수용량을 늘려 줌 (gain)
+  //  극성이 맞으면 소모 절반(올림)·늘려 주는 양 2배, 안 맞으면 소모 +25%·늘려 주는 양 −25% (반올림)
+  function drain(entry, slotPol) {
+    const d = modByName(entry.n);
+    if (!d || typeof d.d !== "number") return null;
+    const r = entry.r ?? d.m ?? 0;
+    const gain = d.d < 0;
+    const v = gain ? -d.d + r : d.d + r;
+    const mp = d.p;
+    const state = !slotPol ? "" : slotPol === "any" || slotPol === mp || mp === "uni" || mp === "aur" ? "match" : "mis";
+    const q = Math.floor(v / 4 + 0.5);
+    if (gain) return { gain: state === "match" ? v * 2 : state === "mis" ? v - q : v, state };
+    return { cost: state === "match" ? Math.ceil(v / 2) : state === "mis" ? v + q : v, state };
+  }
+
+  // 수용량 = 최대 랭크 (쿠바·테넷 등 40랭크 무기는 40) × 리액터·카탈리스트면 2
+  function capacity(slots, pol, itemSlot, reactor = true, maxRank = 30) {
+    let total = (reactor ? 2 : 1) * (maxRank || 30), used = 0, known = true;
+    for (const k of slotKeys(itemSlot)) {
+      if (!slots[k]) continue;
+      const x = drain(slots[k], pol[k]);
+      if (!x) { known = false; continue; }
+      if (x.gain !== undefined) total += x.gain; else used += x.cost;
+    }
+    return { total, used, left: total - used, known };
+  }
+
+  function polBadge(p, k, editable) {
+    const g = POL[p] || "";
+    const title = `${slotLabel(k)} 극성: ${POL_KO[p || ""]}${editable ? " (눌러서 바꾸기)" : ""}`;
+    return editable
+      ? `<button type="button" class="s-pol ${p ? "on" : ""}" data-act="pol" title="${title}" aria-label="${title}">${g || ""}</button>`
+      : `<span class="s-pol ${p ? "on" : ""}" title="${title}">${g}</span>`;
+  }
+
+  function slotHtml(k, entry, p, editable, active) {
+    const d = entry ? modByName(entry.n) : null;
+    const isTop = k === "aura" || k === "stance";
+    if (!entry) {
+      return `<div class="slot empty ${isTop ? "top" : ""} ${k === "exilus" ? "exi" : ""} ${active ? "active" : ""}" data-k="${k}" ${editable ? `tabindex="0" role="button" aria-label="${slotLabel(k)}에 모드 넣기"` : ""}>
+        ${polBadge(p, k, editable)}<div class="s-name">${editable ? `+ ${slotLabel(k)}` : slotLabel(k)}</div>
+        <div class="s-sub">${isTop || k === "exilus" ? slotLabel(k) : editable ? "비어 있음" : ""}</div></div>`;
+    }
+    const x = drain(entry, p);
+    const r = entry.r ?? d?.m;
+    const num = x ? (x.gain !== undefined ? `+${x.gain}` : `${x.cost}`) : "";
+    return `<div class="slot filled ${isTop ? "top" : ""} ${k === "exilus" ? "exi" : ""} ${d?.r ? `r-${d.r}` : ""} ${active ? "active" : ""}" data-k="${k}"
+        ${editable ? `draggable="true" tabindex="0" role="button" aria-label="${esc(d ? d.k : entry.n)} (${slotLabel(k)}) 바꾸기"` : ""} title="${esc((d?.s || entry.n) + (d?.c ? ` · ${d.c} 전용` : ""))}">
+      ${polBadge(p, k, editable)}
+      <span class="s-cost ${x?.state || ""}" title="${x?.gain !== undefined ? "수용량을 늘려 줘요" : "소모량"}">${num}<i>${esc(POL[d?.p] || "")}</i></span>
+      <div class="s-name">${esc(d ? d.k : entry.n)}</div>
+      <div class="s-sub">${editable
+        ? `<span class="s-rank"><button type="button" data-act="rk-" aria-label="랭크 내리기">−</button><span>랭크 ${r ?? "?"}${d?.m !== undefined ? `/${d.m}` : ""}</span><button type="button" data-act="rk+" aria-label="랭크 올리기">+</button></span>`
+        : `랭크 ${r ?? "?"}${d?.m !== undefined ? `/${d.m}` : ""}`}${isTop || k === "exilus" ? ` <span class="s-kind">${slotLabel(k)}</span>` : ""}</div>
+      ${editable ? `<button type="button" class="s-x" data-act="slot-x" aria-label="빼기">×</button>` : ""}
+    </div>`;
+  }
+
+  function arcHtml(i, a, editable, active) {
+    const d = a ? arcByName(a.n) : null;
+    const k = `arc${i}`;
+    if (!a) {
+      return `<div class="slot arc empty ${active ? "active" : ""}" data-k="${k}" ${editable ? `tabindex="0" role="button" aria-label="아케인 넣기"` : ""}>
+        <div class="s-name">${editable ? "+ 아케인" : "아케인"}</div><div class="s-sub">아케인</div></div>`;
+    }
+    return `<div class="slot arc filled ${active ? "active" : ""}" data-k="${k}" ${editable ? `tabindex="0" role="button"` : ""} title="${esc(d?.s || a.n)}">
+      <div class="s-name">${esc(d ? d.k : a.n)}</div><div class="s-sub"><span class="s-kind">아케인</span></div>
+      ${editable ? `<button type="button" class="s-x" data-act="slot-x" aria-label="빼기">×</button>` : ""}</div>`;
+  }
+
+  // 게임 화면처럼: 윗줄 = 오라/스탠스 · 엑실러스 | 아케인, 아래 두 줄 = 일반 8칸
+  function boardHtml(slots, pol, arcs, itemSlot, editable, activeKey) {
+    const top = topKind(itemSlot);
+    const n = arcCount(itemSlot);
+    const cells = [
+      top ? slotHtml(top, slots[top], pol[top], editable, activeKey === top) : `<div class="slot spacer" aria-hidden="true"></div>`,
+      slotHtml("exilus", slots.exilus, pol.exilus, editable, activeKey === "exilus"),
+      ...[0, 1].map((i) => (i < n ? arcHtml(i, arcs[i], editable, activeKey === `arc${i}`) : `<div class="slot spacer" aria-hidden="true"></div>`)),
+      ...NORMAL.map((k) => slotHtml(k, slots[k], pol[k], editable, activeKey === k)),
+    ];
+    return cells.join("");
+  }
+
+  function capHtml(cap, editable, reactor) {
+    if (!cap.known && !editable) return "";
+    const pct = Math.max(0, Math.min(100, (cap.used / Math.max(cap.total, 1)) * 100));
+    const over = cap.left < 0;
+    return `<div class="cap-row"><span>수용량</span><b class="${over ? "over" : ""}">${cap.left}</b><span>/ ${cap.total} ${over ? `<b class="over">${-cap.left} 넘침</b>` : "남음"}</span>
+      ${cap.known ? "" : `<span class="fine-inline">(소모량을 모르는 모드가 있어요)</span>`}
+      <span class="spacer"></span>
+      ${editable ? `<label class="check"><input type="checkbox" id="beReactor" ${reactor ? "checked" : ""}> 오로킨 리액터·카탈리스트 (×2)</label>` : `<span class="fine-inline">리액터·카탈리스트 기준</span>`}</div>
+      <div class="cap-bar ${over ? "over" : ""}"><i style="width:${pct}%"></i></div>`;
+  }
+
+  function renderWho() {
+    const el = $("#shareWho");
+    if (!ST?.enabled) { el.innerHTML = ""; return; }
+    const a = ST.me.author;
+    const linked = ST.me.mode === "account";
+    el.innerHTML = a
+      ? `글쓴이 ${who({ author: a.name, author_mr: a.mr, is_admin: ST.admin })}
+         <button type="button" class="acct-chip ${linked ? "on" : ""}" id="shareAcct"
+           title="${linked ? "워프레임 계정 + 커뮤니티 비밀번호로 묶여 있어요. 다른 PC에서도 같은 비밀번호로 쓸 수 있어요." : "지금은 이 PC에서만 '내 글'로 알아봐요. 눌러서 여러 PC에서 쓰기"}">${linked ? "여러 PC ✓" : "이 PC 전용"}</button>`
+      : `<span class="muted">계정 연결·동기화 후 글쓰기 가능</span>`;
+    const b = $("#shareAcct");
+    if (b) b.onclick = openAcct;
+  }
+
+  // 글쓰기·댓글·추천은 계정 연결(워프레임 닉네임)한 사람만
+  async function needAuthor() {
+    await status();
+    if (ST.me.author) return true;
+    toast("컬렉션 탭에서 <b>계정 연결</b> 후 <b>[동기화]</b>를 한 번 하면 글을 쓸 수 있어요. 글쓴이는 워프레임 닉네임으로 표시돼요.", "warn", 6000);
+    return false;
+  }
+
+  // ------------------------------------------------------------------ 목록
+  async function loadFeed(reset = true) {
+    await status();
+    const err = $("#shareError");
+    if (!ST.enabled) {
+      err.hidden = false;
+      err.textContent = "커뮤니티가 설정돼 있지 않아요.";
+      return;
+    }
+    if (reset) { feed.offset = 0; feed.rows = []; }
+    const qs = new URLSearchParams({ board: feed.board, slot: feed.board === "build" ? feed.slot : "", q: feed.q, sort: feed.sort,
+      mine: feed.mine ? "1" : "0", offset: feed.offset, limit: 30 });
+    const r = await api(`/api/share/posts?${qs}`);
+    if (!r.ok) {
+      err.hidden = false;
+      err.textContent = r.message;
+      if (reset) $("#bList").innerHTML = "";
+      return;
+    }
+    err.hidden = true;
+    await modData();
+    feed.rows = feed.rows.concat(r.posts);
+    feed.offset += r.posts.length;
+    $("#bMore").hidden = !r.more;
+    $("#bList").innerHTML = feed.rows.length
+      ? feed.rows.map(cardHtml).join("")
+      : `<div class="muted-box">${feed.mine ? "아직 쓴 글이 없어요." : feed.q || feed.slot ? "조건에 맞는 글이 없어요." : "아직 글이 없어요. 첫 글을 써 보세요!"}</div>`;
+  }
+
+  const modLabel = (m) => modByName(m.n)?.k || m.n;
+
+  function shardDots(shards) {
+    if (!shards?.length) return "";
+    return `<span class="s-dots">${shards.map((s) => `<i style="--c:${shardColor(s.c)?.hex || "#888"}" class="${s.t ? "tau" : ""}" title="${esc(shardStat(s.c, s.s)?.name || "")}"></i>`).join("")}</span>`;
+  }
+
+  function tags(p, newNotice = false) {  // 안 읽은 공지는 '새 공지' 하나만
+    return `${p.pinned && !newNotice ? `<span class="tag pin">공지</span>` : ""}<span class="tag b-${p.board}">${BOARD_KO[p.board] || ""}</span>`
+      + (p.board === "qna" ? (p.solved ? `<span class="tag solved">해결됨</span>` : `<span class="tag open">답변 대기</span>`) : "");
+  }
+
+  function cardHtml(p) {
+    let mid = "";
+    if (p.board === "build") {
+      const mods = (p.mods || []).slice(0, 6).map((m) => `<span class="mchip">${esc(modLabel(m))}</span>`).join("");
+      const more = (p.mods || []).length > 6 ? `<span class="mchip extra">+${p.mods.length - 6}</span>` : "";
+      mid = `<div class="b-mods">${mods}${more}</div>`;
+    } else {
+      mid = `<div class="b-excerpt">${esc(p.body)}</div>`;
+    }
+    const nNew = NT.byPost[p.id] || 0, newBug = NT.bugs.has(p.id), newNotice = NT.loaded && p.pinned && !NT.noticeRead.has(p.id);
+    const unread = (newNotice ? `<span class="tag unread notice">새 공지</span>` : "")
+      + (nNew ? `<span class="tag unread">새 ${p.board === "qna" ? "답변" : "댓글"} ${nNew}</span>` : "") + (newBug ? `<span class="tag unread">새 신고</span>` : "");
+    return `<article class="bcard ${p.pinned ? "pinned" : ""} ${newNotice ? "unread-notice" : nNew || newBug ? "unread" : ""}" tabindex="0" data-id="${esc(p.id)}">
+      <div class="b-top">${unread}${tags(p, newNotice)}${p.item_name ? `<b class="b-item">${esc(p.item_name)}</b>` : ""}${p.board === "build" ? shardDots(p.shards) : ""}${p.image_count ? `<span class="tag img">이미지 ${p.image_count}</span>` : ""}${p.file_count ? `<span class="tag img">기록 ${p.file_count}</span>` : ""}</div>
+      <div class="b-title">${esc(p.title)}</div>
+      ${mid}
+      <div class="b-foot"><span class="b-by">${who(p)}${p.mine ? ` <span class="tag hot">나</span>` : ""} · ${ago(p.created_at)}</span>
+        <span class="b-stat ${p.liked ? "liked" : ""}">${heart}${p.likes}</span><span class="b-stat">${bubble}${p.comment_count}</span></div>
+    </article>`;
+  }
+
+  // ------------------------------------------------------------------ 글 보기
+  async function openPost(id) {
+    const r = await api(`/api/share/post?id=${encodeURIComponent(id)}`);
+    if (!r.ok) return toast(esc(r.message), "warn");
+    await modData();
+    await status();
+    current = r;
+    renderPost();
+    showModal("#buildModal");
+    loadNotify();  // 열어 본 글은 읽음 (서버가 기록) → 숫자·강조 새로
+  }
+
+  // ------------------------------------------------------------------ 알림 (새 댓글·채택·버그 신고, 안 읽은 공지)
+  let NT = { loaded: false, items: [], count: 0, byPost: {}, bugs: new Set(), noticeRead: new Set(), popup: true };
+  const NT_ICON = {
+    comment: bubble,
+    accepted: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>`,
+    bug: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8a4 4 0 0 1 4 4v3a4 4 0 0 1-8 0v-3a4 4 0 0 1 4-4zM9 6l1.5 2M15 6l-1.5 2M4 12h4M16 12h4M5 18l3-1.5M19 18l-3-1.5"/></svg>`,
+  };
+  async function loadNotify(fresh = false) {
+    let r;
+    try { r = await api(`/api/notify${fresh ? "?fresh=1" : ""}`); } catch { return; }
+    if (!r?.ok) return;
+    NT = { ...r, loaded: true, bugs: new Set(r.bugs || []), noticeRead: new Set(r.noticeRead || []) };
+    renderNotify();
+    if (!$("#view-builds").hidden && feed.rows.length) $("#bList").innerHTML = feed.rows.map(cardHtml).join("");
+  }
+  function notifyItemHtml(it) {
+    const when = `<time>${ago(new Date(it.at).toISOString())}</time>`;
+    let label, sub;
+    if (it.kind === "accepted") {
+      label = `<span class="tag solved">채택</span>`;
+      sub = "내 답이 채택됐어요";
+    } else if (it.kind === "bug") {
+      label = `<span class="tag b-bug">버그 신고</span>`;
+      sub = `${esc(it.lastWho)} 님이 올렸어요`;
+    } else {
+      label = `<span class="tag ${it.mine ? "hot" : ""}">${it.mine ? "내 글" : "댓글 단 글"}</span>`;
+      const others = it.who.length > 1 ? ` 외 ${it.who.length - 1}명` : "";
+      sub = `새 ${it.board === "qna" ? "답변" : "댓글"}${it.count > 1 ? ` ${it.count}개` : ""} · <b>${esc(it.lastWho)}</b>${others}: ${esc(it.last)}`;
+    }
+    return `<button type="button" class="np-item ${it.kind}" data-post="${esc(it.post_id)}">
+      <span class="np-ico">${NT_ICON[it.kind] || ""}</span>
+      <span class="np-title">${label} ${esc(it.title)}</span>
+      <span class="np-sub">${sub}${when}</span></button>`;
+  }
+  function renderNotify() {
+    const n = NT.count || 0;
+    for (const el of [$("#notifyBadge"), $("#notifyN")]) {
+      el.hidden = !n;
+      el.textContent = n > 99 ? "99+" : String(n);
+    }
+    $("#notifyBtn").classList.toggle("has", n > 0);
+    $("#notifyBtn").title = n ? `읽지 않은 알림 ${n}개` : "새 알림 없음";
+    $("#notifyPopup").checked = NT.popup !== false;
+    $("#notifyAdminNote").hidden = !NT.admin;
+    $("#notifyAll").hidden = !n;
+    $("#notifyWhen").textContent = NT.error ? "확인하지 못했어요" : NT.checked ? `${ago(new Date(NT.checked).toISOString())} 확인` : "";
+    $("#notifyList").innerHTML = NT.items.length ? NT.items.map(notifyItemHtml).join("")
+      : `<div class="np-empty">${NT.error ? esc(NT.error) : NT.enabled === false ? "커뮤니티가 설정돼 있지 않아요." : "새 알림이 없어요."}</div>`;
+  }
+  function openNotify(on = true) {
+    const panel = $("#notifyPanel");
+    panel.hidden = !on;
+    $("#notifyBtn").setAttribute("aria-expanded", String(on));
+    if (on) { renderNotify(); loadNotify(true); }
+  }
+
+  function renderPost() {
+    const p = current.post;
+    const admin = !!ST?.admin;
+    const qnaOwner = p.board === "qna" && (p.mine || admin);
+    let board = "";
+    if (p.board === "build" && ((p.mods || []).length || (p.arcanes || []).length)) {
+      const b = toSlots(p.mods, p.slot);
+      const arcs = (p.arcanes || []).slice(0, 2);
+      const cap = capacity(b.slots, b.pol, p.slot, true, (window.WF.items() || []).find((r) => r.key === p.item_key)?.maxRank);
+      const keys = slotKeys(p.slot).filter((k) => b.slots[k]);
+      const effects = [...keys.map((k) => ({ k: modByName(b.slots[k].n)?.k || b.slots[k].n, s: modByName(b.slots[k].n)?.s })),
+        ...b.extra.map((m) => ({ k: modByName(m.n)?.k || m.n, s: modByName(m.n)?.s })),
+        ...arcs.map((a) => ({ k: arcByName(a.n)?.k || a.n, s: arcByName(a.n)?.s }))].filter((e) => e.s);
+      board = `<div class="d-sec"><h3>모드 ${keys.length + b.extra.length}개${arcs.length ? ` · 아케인 ${arcs.length}개` : ""}</h3>
+        ${keys.length ? `<div class="capbar">${capHtml(cap, false)}</div>` : ""}
+        <div class="slotboard view">${boardHtml(b.slots, b.pol, arcs, p.slot, false, null)}</div>
+        ${b.extra.length ? `<div class="fine">칸에 다 못 들어간 모드: ${b.extra.map((m) => esc(modByName(m.n)?.k || m.n)).join(", ")}</div>` : ""}
+        ${effects.length ? `<details class="effects"><summary>모드·아케인 효과 보기</summary><ul>${effects.map((e) => `<li><b>${esc(e.k)}</b> ${esc(e.s)}</li>`).join("")}</ul></details>` : ""}</div>`;
+    }
+    const shards = (p.shards || []).map((s) => {
+      const c = shardColor(s.c);
+      const st = shardStat(s.c, s.s);
+      return `<div class="shard-row"><i class="sdot ${s.t ? "tau" : ""}" style="--c:${c?.hex || "#888"}"></i>
+        <span>${esc(st ? st.name : s.s || "")}</span><b>${st ? esc(st.v[s.t ? 1 : 0]) : ""}</b>${s.t ? `<span class="tag">타우포지드</span>` : ""}</div>`;
+    }).join("");
+    const comments = current.comments.map((c) => `<div class="cmt ${c.accepted ? "accepted" : ""}" data-cid="${esc(c.id)}">
+        <div class="cmt-head">${who(c)}<span>${ago(c.created_at)}</span>${c.accepted ? `<span class="tag solved">채택된 답</span>` : ""}
+          <span class="spacer"></span>
+          ${qnaOwner && !c.accepted ? `<button type="button" class="linklike" data-act="accept">이 답 채택</button>` : ""}
+          ${c.mine || admin ? `<button type="button" class="linklike" data-act="cdel">${c.mine ? "지우기" : "관리자 삭제"}</button>` : ""}</div>
+        <div class="cmt-body">${esc(c.body)}</div></div>`).join("");
+    const edited = p.updated_at && p.updated_at.slice(0, 16) !== p.created_at.slice(0, 16);
+    $("#buildCard").innerHTML = `
+      <button class="icon-btn close" type="button" data-act="close" aria-label="닫기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      <div class="bd-top">${tags(p)}${p.slot ? `<span class="tag">${SLOT_KO[p.slot] || ""}</span>` : ""}${p.item_name ? `<span class="bd-item">${esc(p.item_name)}</span>` : ""}</div>
+      <h2 class="bd-title">${esc(p.title)}</h2>
+      <div class="bd-meta">${who(p)} · ${ago(p.created_at)}${edited ? " · 고침" : ""}${p.forma ? ` · 포르마 ${p.forma}개` : ""}</div>
+      <div class="bd-actions">
+        <button type="button" class="btn small ${p.liked ? "liked" : ""}" data-act="like" aria-pressed="${p.liked}">${heart}<span>추천 ${p.likes}</span></button>
+        ${p.link ? `<button type="button" class="btn small ghost" data-act="link">참고 링크 열기</button>` : ""}
+        ${qnaOwner ? `<button type="button" class="btn small" data-act="solve">${p.solved ? "해결 안 됨으로" : "해결됨으로 표시"}</button>` : ""}
+        <span class="spacer"></span>
+        ${admin ? `<button type="button" class="btn small" data-act="pin">${p.pinned ? "공지 해제" : "공지로 고정"}</button>` : ""}
+        ${p.mine ? `<button type="button" class="btn small" data-act="edit">고치기</button>` : ""}
+        ${p.mine || admin ? `<button type="button" class="btn small ghost danger" data-act="del">${p.mine ? "지우기" : "관리자 삭제"}</button>` : ""}
+      </div>
+      ${(p.files || []).length ? `<div class="d-sec"><h3>첨부 기록 ${p.files.length}개</h3><div class="d-box bd-files">
+        ${p.files.map((f) => `<span class="tag">${esc(f.name)}</span>`).join(" ")}
+        <button type="button" class="btn small" data-act="files-zip">기록·사진 모두 받기 (zip)</button></div></div>` : ""}
+      ${(p.images || []).length ? `<div class="bd-imgs">${p.images.map((src, i) => `<img src="${src}" alt="이미지 ${i + 1}" data-zoom="${i}" loading="lazy">`).join("")}</div>` : ""}
+      ${p.body && p.board !== "build" ? `<div class="d-sec"><div class="d-box bd-desc">${esc(p.body)}</div></div>` : ""}
+      ${board}
+      ${shards ? `<div class="d-sec"><h3>집정관 샤드</h3><div class="shard-list">${shards}</div></div>` : ""}
+      ${p.body && p.board === "build" ? `<div class="d-sec"><h3>설명</h3><div class="d-box bd-desc">${esc(p.body)}</div></div>` : ""}
+      <div class="d-sec"><h3>${p.board === "qna" ? "답변" : "댓글"} ${current.comments.length}</h3>
+        <div class="cmts">${comments || `<div class="fine">아직 ${p.board === "qna" ? "답변" : "댓글"}이 없어요.</div>`}</div>
+        <form class="cmt-form" id="cmtForm"><textarea name="body" rows="2" maxlength="2000" placeholder="${p.board === "qna" ? "답변 남기기" : "댓글 남기기"}"></textarea><button class="btn primary" type="submit">달기</button></form>
+      </div>`;
+  }
+
+  async function act(path, body, okMsg) {
+    const r = await api(path, body);
+    if (!r.ok) { toast(esc(r.message), "warn"); return null; }
+    if (okMsg) toast(okMsg, "ok");
+    return r;
+  }
+
+  async function onPostClick(e) {
+    const z = e.target.closest("[data-zoom]");
+    if (z) {  // 이미지 크게 보기
+      const lb = $("#lightbox");
+      lb.querySelector("img").src = z.src;
+      lb.hidden = false;
+      return;
+    }
+    const b = e.target.closest("[data-act]");
+    if (!b) return;
+    const pid = current?.post?.id;
+    switch (b.dataset.act) {
+      case "close": hideModals(); break;
+      case "files-zip": {
+        const r = await api("/api/share/files-zip", { id: current.post.id });
+        toast(r.ok ? `<b>${esc(r.name)}</b>로 받았어요 (${esc(r.folder)}).` : esc(r.message), r.ok ? "ok" : "warn", 9000);
+        break;
+      }
+      case "link": window.open(current.post.link, "_blank", "noopener"); break;
+      case "like": {
+        if (!(await needAuthor())) return;
+        const r = await act("/api/share/like", { post_id: pid });
+        if (!r) return;
+        Object.assign(current.post, { liked: r.liked, likes: r.likes });
+        renderPost();
+        patchCard(current.post);
+        break;
+      }
+      case "edit": hideModals(); openEditor(null, current.post); break;
+      case "pin":
+        if (await act("/api/share/pin", { post_id: pid, on: !current.post.pinned }, current.post.pinned ? "공지에서 내렸어요." : "공지로 고정했어요.")) {
+          await openPost(pid); refreshAll();
+        }
+        break;
+      case "solve":
+        if (await act("/api/share/solve", { post_id: pid, on: !current.post.solved })) { await openPost(pid); refreshAll(); }
+        break;
+      case "accept": {
+        const cid = b.closest(".cmt").dataset.cid;
+        if (await act("/api/share/solve", { post_id: pid, on: true, comment_id: cid }, "답을 채택했어요.")) { await openPost(pid); refreshAll(); }
+        break;
+      }
+      case "del":
+        if (!b.dataset.armed) { b.dataset.armed = "1"; b.textContent = "한 번 더 누르면 지워져요"; return; }
+        if (await act("/api/share/delete", { id: pid }, "글을 지웠어요.")) { hideModals(); refreshAll(); }
+        break;
+      case "cdel": {
+        if (!b.dataset.armed) { b.dataset.armed = "1"; b.textContent = "한 번 더 누르면 지워져요"; return; }
+        const cid = b.closest(".cmt").dataset.cid;
+        if (await act("/api/share/comment/delete", { id: cid })) { await openPost(pid); patchCard(current.post); }
+        break;
+      }
+      default: break;
+    }
+  }
+
+  function patchCard(p) {
+    const row = feed.rows.find((x) => x.id === p.id);
+    if (row) Object.assign(row, { liked: p.liked, likes: p.likes, comment_count: p.comment_count, solved: p.solved, pinned: p.pinned });
+    const el = $(`.bcard[data-id="${p.id}"]`);
+    if (el && row) el.outerHTML = cardHtml(row);
+  }
+
+  async function onCommentSubmit(e) {
+    if (e.target.id !== "cmtForm") return;
+    e.preventDefault();
+    const body = e.target.body.value.trim();
+    if (!body || !(await needAuthor())) return;
+    if (await act("/api/share/comment", { post_id: current.post.id, body })) {
+      await openPost(current.post.id);
+      patchCard(current.post);
+    }
+  }
+
+  // ------------------------------------------------------------------ 글쓰기·고치기
+  function itemInfo(row) {
+    return { key: row.key, name: row.ko || row.en, slot: row.slot, en: row.en, wtype: row.wtype || "", maxRank: row.maxRank || 30 };
+  }
+
+  // ------------------------------------------------------------------ 이미지 (화면에서 줄여서 올린다)
+  const MAX_IMG = 4;
+  async function shrinkImage(file) {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+      for (const [w, q] of [[1600, 0.82], [1600, 0.7], [1280, 0.7], [1024, 0.65]]) {
+        const scale = Math.min(1, w / img.naturalWidth);
+        const c = document.createElement("canvas");
+        c.width = Math.round(img.naturalWidth * scale);
+        c.height = Math.round(img.naturalHeight * scale);
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+        const d = c.toDataURL("image/jpeg", q);
+        if (d.length - d.indexOf(",") - 1 <= 680000) return d;
+      }
+      return null;
+    } catch { return null; } finally { URL.revokeObjectURL(url); }
+  }
+  async function addImageFiles(files) {
+    const list = [...files].filter((f) => /^image\/(png|jpeg|webp|bmp|gif)$/.test(f.type));
+    if (!list.length) return false;
+    let added = 0;
+    for (const f of list) {
+      if (edit.images.length >= MAX_IMG) { toast(`이미지는 ${MAX_IMG}장까지예요.`, "warn"); break; }
+      const d = await shrinkImage(f);
+      if (!d) { toast("이미지를 읽지 못했어요.", "warn"); continue; }
+      edit.images.push(d);
+      edit.imagesChanged = true;
+      added++;
+    }
+    renderImgs();
+    if (added) toast(`이미지 ${added}장을 넣었어요.`, "ok");
+    return true;
+  }
+  function renderImgs() {
+    $("#beImgCount").textContent = `${edit.images.length}/${MAX_IMG}`;
+    $("#beImgs").innerHTML = edit.images.map((src, i) => `<div class="be-img" data-i="${i}"><img src="${src}" alt="이미지 ${i + 1}">
+      <button type="button" class="s-x" data-act="img-x" aria-label="이미지 빼기">×</button></div>`).join("");
+    $("#beImgAdd").disabled = edit.images.length >= MAX_IMG;
+  }
+
+  function clearBuild() {
+    Object.assign(edit, { slots: {}, pol: {}, arcs: [], extra: [], shards: [], active: null });
+  }
+
+  async function openEditor(itemRow, post, board) {
+    await status();
+    if (!ST.enabled) return toast("커뮤니티가 설정돼 있지 않아요.", "warn");
+    if (!(await needAuthor())) return;
+    await modData();
+    const f = $("#buildForm");
+    f.reset();
+    if (post) {
+      const row = (window.WF.items() || []).find((r) => r.key === post.item_key);
+      const b = toSlots(post.mods, post.slot);
+      edit = { id: post.id, board: post.board,
+        item: post.item_key ? (row ? itemInfo(row) : { key: post.item_key, name: post.item_name, slot: post.slot, en: post.item_key, wtype: "" }) : null,
+        slots: b.slots, pol: b.pol, extra: b.extra, arcs: (post.arcanes || []).slice(0, 2).map((a) => ({ n: a.n })),
+        shards: (post.shards || []).map((s) => ({ ...s })), reactor: true, active: null,
+        images: [...(post.images || [])], imagesChanged: false };
+      f.title.value = post.title;
+      f.forma.value = post.forma || 0;
+      f.link.value = post.link || "";
+      f.body.value = post.body || "";
+    } else {
+      edit = { board: board || (feed.board || "build"), item: itemRow ? itemInfo(itemRow) : null, reactor: true,
+        images: [], imagesChanged: false };
+      clearBuild();
+    }
+    $("#beScan").hidden = true;
+    $("#beSlotPick").hidden = true;
+    $("#bePolPop").hidden = true;
+    stopScanPoll();
+    $("#beTitle").textContent = post ? "글 고치기" : "글쓰기";
+    $("#beSave").textContent = post ? "저장" : "올리기";
+    $("#beAs").innerHTML = `글쓴이: ${who({ author: ST.me.author.name, author_mr: ST.me.author.mr, is_admin: ST.admin })}`;
+    renderEditor();
+    renderImgs();
+    showModal("#buildEditModal");
+    setTimeout(() => (edit.item || edit.board !== "build" ? f.title : $("#beItemQ")).focus(), 30);
+  }
+
+  function modGroups() {
+    const it = edit.item;
+    if (!it) return [];
+    if (it.slot === "warframe") return ["warframe"];
+    if (it.slot === "secondary") return ["secondary", "riven"];
+    if (it.slot === "melee") return ["melee", "stance", "riven"];
+    if (/산탄/.test(it.wtype)) return ["shotgun", "riven"];
+    if (it.wtype) return ["primary", "riven"];
+    return ["primary", "shotgun", "riven"];
+  }
+
+  function renderEditor() {
+    const it = edit.item;
+    const isBuild = edit.board === "build";
+    $$("#beBoard button").forEach((b) => {
+      b.classList.toggle("on", b.dataset.v === edit.board);
+      b.disabled = !!edit.id && b.dataset.v !== edit.board;  // 올린 뒤에는 게시판을 못 바꿈
+    });
+    $$("#buildForm .be-build").forEach((el) => (el.hidden = !isBuild));
+    $("#beItemLabel").textContent = isBuild ? "워프레임·무기" : "관련 워프레임·무기 (선택)";
+    $("#beBodyLabel").textContent = isBuild ? "설명" : "내용";
+    $("#buildForm").body.placeholder = isBuild ? "어떻게 쓰는지, 어디서 쓰기 좋은지, 대체 모드 등"
+      : edit.board === "qna" ? "궁금한 걸 자세히 적어 주세요. 답이 달리면 '채택'할 수 있어요."
+      : edit.board === "bug" ? "무엇을 하다가 어떻게 이상했는지 적어 주세요. 게임 화면 캡처도 넣어 주면 좋아요. (화면 읽기 문제는 ⋯ 메뉴의 '버그 신고'가 기록까지 같이 올려요)"
+      : "파밍 루트, 공략 순서, 알아 두면 좋은 것";
+    $("#buildForm").title.placeholder = isBuild ? "예: 스포어 강철의 길 빌드" : edit.board === "qna" ? "예: 쿠바 빨리 모으는 법?"
+      : edit.board === "bug" ? "예: 리벤 읽기에서 마이너스 옵션이 안 잡혀요" : "예: 집정관 사냥 빠르게 도는 법";
+    $("#beItem").innerHTML = it
+      ? `<span class="tag">${SLOT_KO[it.slot]}</span> <b>${esc(it.name)}</b> <span class="fine-inline">${esc(it.en)}</span>${edit.id ? "" : ` <button type="button" class="linklike" data-act="item-clear">${isBuild ? "바꾸기" : "빼기"}</button>`}`
+      : "";
+    $("#beItemQ").parentElement.hidden = !!it || (!!edit.id);
+    renderSlots();
+    const frame = isBuild && it?.slot === "warframe";
+    $("#beShardField").hidden = !frame;
+    if (frame) {
+      const colors = MODS.shards.colors;
+      $("#beShards").innerHTML = [0, 1, 2, 3, 4].map((i) => {
+        const s = edit.shards[i] || {};
+        const stats = MODS.shards.stats[s.c] || [];
+        return `<div class="be-shard" data-i="${i}">
+          <i class="sdot" style="--c:${shardColor(s.c)?.hex || "transparent"}"></i>
+          <select data-sc="${i}" aria-label="샤드 ${i + 1} 색"><option value="">비어 있음</option>${colors.map((c) => `<option value="${c.id}" ${c.id === s.c ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select>
+          <select data-ss="${i}" aria-label="샤드 ${i + 1} 효과" ${s.c ? "" : "disabled"}>${stats.map((x) => `<option value="${x.id}" ${x.id === s.s ? "selected" : ""}>${esc(x.name)} ${esc(x.v[s.t ? 1 : 0])}</option>`).join("")}</select>
+          <label class="check"><input type="checkbox" data-st="${i}" ${s.t ? "checked" : ""} ${s.c ? "" : "disabled"}> 타우포지드</label>
+        </div>`;
+      }).join("");
+    }
+  }
+
+  function renderSlots() {
+    const it = edit.item;
+    if (!it || edit.board !== "build") {
+      $("#beSlots").innerHTML = `<div class="fine slot-off">먼저 워프레임·무기를 고르면 게임과 같은 모드 칸이 나와요.</div>`;
+      $("#beCap").innerHTML = "";
+      $("#beModCount").textContent = "";
+      $("#beSlotPick").hidden = true;
+      $("#beHowto").hidden = true;
+      return;
+    }
+    const keys = slotKeys(it.slot);
+    $("#beModCount").textContent = `${keys.filter((k) => edit.slots[k]).length}/${keys.length}`;
+    $("#beSlots").innerHTML = boardHtml(edit.slots, edit.pol, edit.arcs, it.slot, true, edit.active);
+    $("#beCap").innerHTML = capHtml(capacity(edit.slots, edit.pol, it.slot, edit.reactor, it.maxRank), true, edit.reactor);
+    $("#beHowto").hidden = false;
+    $("#beHowto").innerHTML = edit.extra.length
+      ? `<span class="warn-text">예전에 올린 모드 중 ${edit.extra.map((m) => esc(modByName(m.n)?.k || m.n)).join(", ")}${josa(modByName(edit.extra[edit.extra.length - 1].n)?.k || edit.extra[edit.extra.length - 1].n, "은/는")} 칸이 모자라 저장할 때 빠져요.</span>`
+      : "칸을 누르면 그 칸에 맞는 모드만 보여요. 칸 왼쪽 위 동그라미로 극성(포르마)을 정하고, 모드를 끌어다 놓으면 칸을 바꿔요.";
+  }
+
+  function pickList(listEl, rows, render) {
+    listEl.innerHTML = rows.length ? rows.map(render).join("") : `<div class="pick-empty">찾는 것이 없어요</div>`;
+    listEl.hidden = false;
+  }
+
+  function searchItems(text) {
+    const n = norm(text);
+    const rows = (window.WF.items() || []).filter((r) => SLOT_KO[r.slot] && (!n || norm(r.ko).includes(n) || norm(r.en).includes(n)
+      || (r.alias || []).some((a) => norm(a).includes(n)))).slice(0, 30);  // 빌드는 워프레임·무기만
+    pickList($("#beItemList"), rows, (r) => `<div class="pick" data-key="${esc(r.key)}"><b>${esc(r.ko || r.en)}</b><span>${esc(r.en)} · ${SLOT_KO[r.slot]}</span></div>`);
+  }
+
+  // ------------------------------------------------------------------ 칸 고르기
+  function openPick(k) {
+    if (!edit.item) return;
+    edit.active = k;
+    $("#beSlotPick").hidden = false;
+    $("#beSlotPickTitle").textContent = k.startsWith("arc") ? "아케인 고르기" : `${slotLabel(k)}에 넣을 모드${edit.slots[k] ? " (바꾸기)" : ""}`;
+    $("#beModQ").value = "";
+    searchSlot("");
+    renderSlots();
+    $("#beModQ").focus();
+  }
+
+  function closePick() {
+    edit.active = null;
+    $("#beSlotPick").hidden = true;
+    renderSlots();
+  }
+
+  function searchSlot(text) {
+    const k = edit.active;
+    if (!k || !edit.item) return;
+    const n = norm(text);
+    const list = $("#beModList");
+    if (k.startsWith("arc")) {
+      const have = new Set(edit.arcs.filter(Boolean).map((a) => a.n));
+      const rows = MODS.arcanes.filter((a) => a.g === edit.item.slot && !have.has(a.n)
+        && (!n || norm(a.k).includes(n) || norm(a.n).includes(n))).slice(0, 60);
+      return pickList(list, rows, (a) => `<div class="pick" data-arc="${esc(a.n)}"><b>${esc(a.k)}</b><span>${esc(a.s || a.n)}</span></div>`);
+    }
+    const groups = modGroups();
+    const en = norm(edit.item.en);
+    const have = new Set(Object.values(edit.slots).map((m) => m.n));
+    const rows = MODS.mods.filter((m) => groups.includes(m.g) && fits(k, m) && !have.has(m.n)
+      && (!n || norm(m.k).includes(n) || norm(m.n).includes(n)));
+    const score = (m) => (m.c ? (en && en.includes(norm(m.c)) ? 0 : 2) : 1);
+    rows.sort((a, b) => score(a) - score(b));
+    const cost = (m) => (typeof m.d !== "number" ? "" : m.d < 0 ? `수용량 +${-m.d + m.m} · ` : `소모 ${m.d + m.m} · `);
+    pickList(list, rows.slice(0, 60), (m) => `<div class="pick" data-mod="${esc(m.n)}"><b><span class="pp">${esc(POL[m.p] || "")}</span>${esc(m.k)}${m.x && k !== "exilus" ? ` <span class="tag">엑실러스 가능</span>` : ""}</b>
+      <span>${cost(m)}${esc(m.s || m.n)}${m.c ? ` · ${esc(m.c)} 전용` : ""}</span></div>`);
+  }
+
+  function placeMod(n) {
+    const k = edit.active;
+    const d = modByName(n);
+    if (!k || !fits(k, d)) return;
+    edit.slots[k] = { n, r: d?.m ?? undefined };
+    const next = NORMAL.includes(k) ? NORMAL.find((x) => !edit.slots[x]) : null;
+    if (next) openPick(next);  // 일반 칸이면 다음 빈 칸으로 이어서
+    else closePick();
+  }
+
+  function placeArc(n) {
+    const i = Number(String(edit.active).slice(3));
+    edit.arcs[i] = { n };
+    closePick();
+  }
+
+  function openPol(btn, k) {
+    const pop = $("#bePolPop");
+    pop.dataset.k = k;
+    pop.innerHTML = `<div class="pp-title">${esc(slotLabel(k))} 극성</div>` + SLOT_POLS.map((v) =>
+      `<button type="button" class="${(edit.pol[k] || "") === v ? "on" : ""}" data-act="pol-set" data-v="${v}"><span class="s-pol ${v ? "on" : ""}">${POL[v] || ""}</span>${esc(POL_KO[v])}</button>`).join("");
+    const form = $("#buildForm");
+    const fr = form.getBoundingClientRect();
+    const br = btn.getBoundingClientRect();
+    pop.hidden = false;
+    const left = Math.min(br.left - fr.left, fr.width - pop.offsetWidth - 12);
+    pop.style.left = `${Math.max(8, left)}px`;
+    pop.style.top = `${br.bottom - fr.top + form.scrollTop + 4}px`;
+    pop.querySelector("button.on")?.focus();
+  }
+
+  function canSwap(a, b) {
+    if (!a || !b || a === b || a.startsWith("arc") || b.startsWith("arc")) return false;
+    const A = edit.slots[a], B = edit.slots[b];
+    return !!A && fits(b, modByName(A.n)) && (!B || fits(a, modByName(B.n)));
+  }
+
+  async function savePost(e) {
+    e.preventDefault();
+    const isBuild = edit.board === "build";
+    if (isBuild && !edit.item) return toast("워프레임이나 무기를 골라 주세요.", "warn");
+    const f = e.target;
+    const body = {
+      id: edit.id, board: edit.board, item_key: edit.item?.key || "", item_name: edit.item?.name || "", slot: edit.item?.slot || "",
+      title: f.title.value.trim(), body: f.body.value, forma: isBuild ? Number(f.forma.value) || 0 : 0, link: f.link.value.trim(),
+      mods: isBuild ? fromSlots(edit.slots, edit.pol, edit.item.slot) : [],
+      arcanes: isBuild ? edit.arcs.filter(Boolean).slice(0, arcCount(edit.item.slot)).map((a) => ({ n: a.n })) : [],
+      shards: isBuild ? edit.shards.filter((s) => s && s.c && s.s) : [],
+      images: !edit.id || edit.imagesChanged ? edit.images : undefined,  // 고칠 때 이미지를 안 건드렸으면 그대로
+    };
+    if (!body.title) return toast("제목을 넣어 주세요.", "warn");
+    $("#beSave").disabled = true;
+    const r = await api("/api/share/save", body);
+    $("#beSave").disabled = false;
+    if (!r.ok) return toast(esc(r.message), "warn");
+    hideModals();
+    toast(edit.id ? "글을 고쳤어요." : "글을 올렸어요!", "ok");
+    if (r.imageError) toast(esc(r.imageError), "warn", 7000);
+    refreshAll();
+    openPost(r.id);
+  }
+
+  function bindEditor() {
+    const f = $("#buildForm");
+    f.onsubmit = savePost;
+    $("#beImgAdd").onclick = () => $("#beImgFile").click();
+    $("#beImgFile").onchange = async (e) => { await addImageFiles(e.target.files); e.target.value = ""; };
+    f.addEventListener("paste", async (e) => {
+      const files = [...(e.clipboardData?.files || [])];
+      if (files.some((x) => x.type.startsWith("image/"))) { e.preventDefault(); await addImageFiles(files); }
+    });
+    f.addEventListener("dragover", (e) => { if ([...e.dataTransfer.types].includes("Files")) { e.preventDefault(); $("#beImgField").classList.add("drop"); } });
+    f.addEventListener("dragleave", (e) => { if (e.target === f) $("#beImgField").classList.remove("drop"); });
+    f.addEventListener("drop", async (e) => {
+      if (!e.dataTransfer.files?.length) return;
+      e.preventDefault();
+      $("#beImgField").classList.remove("drop");
+      await addImageFiles(e.dataTransfer.files);
+    });
+    $("#beScanBtn").onclick = () => startScan(false);
+    $("#beScanLater").onclick = () => startScan(true);
+    $("#beBoard").onclick = (e) => {
+      const b = e.target.closest("button");
+      if (!b || b.disabled || edit.id) return;
+      edit.board = b.dataset.v;
+      if (edit.board !== "build") clearBuild();
+      renderEditor();
+    };
+    $("#beItemQ").oninput = (e) => searchItems(e.target.value);
+    $("#beItemQ").onfocus = (e) => searchItems(e.target.value);
+    $("#beItemList").onclick = (e) => {
+      const p = e.target.closest(".pick[data-key]");
+      if (!p) return;
+      const row = window.WF.items().find((r) => r.key === p.dataset.key);
+      edit.item = itemInfo(row);
+      clearBuild();
+      $("#beItemList").hidden = true;
+      $("#beItemQ").value = "";
+      renderEditor();
+      f.title.focus();
+    };
+    $("#beModQ").oninput = (e) => searchSlot(e.target.value);
+    $("#beModQ").onkeydown = (e) => {
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closePick(); }
+      if (e.key === "Enter") {
+        e.preventDefault();
+        const first = $("#beModList .pick");
+        if (first) first.click();
+      }
+    };
+    $("#beModList").onclick = (e) => {
+      const p = e.target.closest(".pick");
+      if (!p) return;
+      if (p.dataset.arc) placeArc(p.dataset.arc);
+      else if (p.dataset.mod) placeMod(p.dataset.mod);
+    };
+    f.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-act]");
+      const slotEl = e.target.closest("#beSlots .slot[data-k]");
+      if (!e.target.closest("#bePolPop") && b?.dataset.act !== "pol") $("#bePolPop").hidden = true;
+      if (!e.target.closest(".picker")) $$("#buildForm .picker .pick-list").forEach((l) => (l.hidden = true));
+      if (b) {
+        const act = b.dataset.act;
+        if (act === "scan-add") return addScanned();
+        if (act === "scan-close") { $("#beScan").hidden = true; return undefined; }
+        if (act === "scan-cancel") { stopScanPoll(); api("/api/scan/cancel", {}); $("#beScan").hidden = true; return undefined; }
+        if (act === "pick-close") return closePick();
+        if (act === "scan-report") {  // 편집 창은 그대로 두고 바로 올린다
+          const got = (scanPick?.mods || []).map((m) => m.k).join(", ");
+          return window.WF.openReport(`빌드 읽기가 이상해요: ${edit.item ? edit.item.name : "?"}\n찾은 모드: ${got || "없음"}`, true);
+        }
+        if (act === "img-x") {
+          edit.images.splice(Number(b.closest("[data-i]").dataset.i), 1);
+          edit.imagesChanged = true;
+          return renderImgs();
+        }
+        if (act === "item-clear") { edit.item = null; clearBuild(); $("#beSlotPick").hidden = true; return renderEditor(); }
+        if (act === "pol-set") {
+          const k = $("#bePolPop").dataset.k;
+          if (b.dataset.v) edit.pol[k] = b.dataset.v; else delete edit.pol[k];
+          $("#bePolPop").hidden = true;
+          return renderSlots();
+        }
+        if (!slotEl) return undefined;
+        const k = slotEl.dataset.k;
+        if (act === "pol") return openPol(b, k);
+        if (act === "slot-x") {
+          if (k.startsWith("arc")) edit.arcs[Number(k.slice(3))] = null; else delete edit.slots[k];
+          return renderSlots();
+        }
+        if (act === "rk+" || act === "rk-") {
+          const m = edit.slots[k];
+          const max = modByName(m.n)?.m ?? 10;
+          m.r = Math.max(0, Math.min(max, (m.r ?? max) + (act === "rk+" ? 1 : -1)));
+          return renderSlots();
+        }
+        return undefined;
+      }
+      if (slotEl && !slotEl.classList.contains("spacer")) openPick(slotEl.dataset.k);
+      return undefined;
+    });
+    // 칸에서 Enter/Space = 고르기, Delete = 빼기
+    $("#beSlots").addEventListener("keydown", (e) => {
+      const s = e.target.closest(".slot[data-k]");
+      if (!s || e.target !== s) return;
+      const k = s.dataset.k;
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openPick(k); }
+      if ((e.key === "Delete" || e.key === "Backspace") && (edit.slots[k] || k.startsWith("arc"))) {
+        e.preventDefault();
+        if (k.startsWith("arc")) edit.arcs[Number(k.slice(3))] = null; else delete edit.slots[k];
+        renderSlots();
+        $(`#beSlots .slot[data-k="${k}"]`)?.focus();
+      }
+    });
+    // 끌어다 놓아서 칸 바꾸기
+    let dragKey = null;
+    const board = $("#beSlots");
+    board.addEventListener("dragstart", (e) => {
+      const s = e.target.closest(".slot.filled[data-k]");
+      if (!s || s.dataset.k.startsWith("arc")) { e.preventDefault(); return; }
+      dragKey = s.dataset.k;
+      e.dataTransfer.effectAllowed = "move";
+      e.dataTransfer.setData("text/plain", dragKey);
+      s.classList.add("dragging");
+    });
+    board.addEventListener("dragover", (e) => {
+      const t = e.target.closest(".slot[data-k]");
+      if (t && canSwap(dragKey, t.dataset.k)) { e.preventDefault(); t.classList.add("drop"); }
+    });
+    board.addEventListener("dragleave", (e) => e.target.closest?.(".slot")?.classList.remove("drop"));
+    board.addEventListener("drop", (e) => {
+      const t = e.target.closest(".slot[data-k]");
+      if (!t || !canSwap(dragKey, t.dataset.k)) return;
+      e.preventDefault();
+      const b2 = t.dataset.k;
+      const A = edit.slots[dragKey], B = edit.slots[b2];
+      edit.slots[b2] = A;
+      if (B) edit.slots[dragKey] = B; else delete edit.slots[dragKey];
+      dragKey = null;
+      renderSlots();
+    });
+    board.addEventListener("dragend", () => { dragKey = null; renderSlots(); });
+    f.addEventListener("change", (e) => {
+      const t = e.target;
+      if (t.id === "beReactor") {
+        edit.reactor = t.checked;
+        renderSlots();
+      } else if (t.dataset.sc !== undefined) {
+        const i = Number(t.dataset.sc);
+        edit.shards[i] = t.value ? { c: t.value, s: MODS.shards.stats[t.value][0].id, t: false } : null;
+        renderEditor();
+      } else if (t.dataset.ss !== undefined) {
+        edit.shards[Number(t.dataset.ss)].s = t.value;
+      } else if (t.dataset.st !== undefined) {
+        edit.shards[Number(t.dataset.st)].t = t.checked;
+        renderEditor();
+      }
+    });
+  }
+
+  // ------------------------------------------------------------------ 게임 화면에서 모드 읽기
+  let scanTimer = null;
+  let scanPick = null;   // 찾은 결과 {mods:[...], arcanes:[...], item}
+
+  function stopScanPoll() { clearInterval(scanTimer); scanTimer = null; }
+
+  async function startScan(later) {
+    const groups = edit.item ? modGroups() : null;
+    const st = await api(later ? "/api/scan/later" : "/api/scan/start", { groups, delay: 5 });
+    renderScan(st);
+    stopScanPoll();
+    if (st.state === "waiting" || st.state === "reading") {
+      scanTimer = setInterval(async () => {
+        const s2 = await api("/api/scan/status");
+        renderScan(s2);
+        if (s2.state !== "waiting" && s2.state !== "reading") stopScanPoll();
+      }, 700);
+    }
+  }
+
+  function renderScan(st) {
+    const box = $("#beScan");
+    box.hidden = false;
+    if (st.state === "waiting" || st.state === "reading") {
+      box.innerHTML = `<div class="scan-wait"><span class="dot"></span><span>${esc(st.message)}${st.state === "waiting" && st.remaining ? ` (${st.remaining}초)` : ""}</span>
+        <button type="button" class="linklike" data-act="scan-cancel">그만</button></div>`;
+      return;
+    }
+    if (st.state === "error" || (st.state === "idle" && st.message)) {
+      box.innerHTML = `<div class="scan-wait err"><span>${esc(st.message)}</span></div>`;
+      return;
+    }
+    if (st.state !== "done" || !st.result) { box.hidden = true; return; }
+    scanPick = st.result;
+    const have = new Set(Object.values(edit.slots).map((m) => m.n));
+    const haveArc = new Set(edit.arcs.filter(Boolean).map((a) => a.n));
+    const mods = st.result.mods || [];
+    const arcs = st.result.arcanes || [];
+    const itemNote = st.result.item && !edit.item ? `<div class="fine">화면에서 <b>${esc(st.result.item.ko)}</b>${josa(st.result.item.ko, "을/를")} 찾았어요. 넣으면 이 항목으로 골라져요.</div>` : "";
+    const row = (m, i, attr, has) => `<label class="scan-row"><input type="checkbox" ${attr}="${i}" ${has ? "disabled" : "checked"}>
+          <b>${esc(m.k)}</b><span>${m.kind === "arcane" ? "아케인" : "모드"}${has ? " · 이미 넣음" : ""}</span></label>`;
+    box.innerHTML = `<div class="scan-head">${esc(st.message)}</div>${itemNote}
+      ${mods.length || arcs.length ? `<div class="scan-list">${mods.map((m, i) => row(m, i, "data-si", have.has(m.n))).join("")}${arcs.map((a, i) => row(a, i, "data-sa", haveArc.has(a.n))).join("")}</div>
+        ${st.shot && edit.images.length < MAX_IMG ? `<label class="scan-row scan-shot"><input type="checkbox" id="scanShot" checked><b>찍은 게임 화면도 이미지로 넣기</b><span>글에 사진으로 들어가요</span></label>` : ""}
+        <div class="btn-row"><button class="btn small primary" type="button" data-act="scan-add">고른 것 넣기</button>
+          <button class="btn small ghost" type="button" data-act="scan-close">닫기</button></div>
+        <div class="fine">장착 칸만 읽었어요 (아래쪽 모드 목록은 빼요). 못 찾은 모드는 직접 넣어 주세요. 랭크는 최대로 들어가니 필요하면 고쳐 주세요.
+          잘 안 읽혔다면 <button type="button" class="linklike" data-act="scan-report">신고용 파일 만들기</button></div>`
+      : `<div class="btn-row"><button class="btn small ghost" type="button" data-act="scan-close">닫기</button>
+          <button class="btn small ghost" type="button" data-act="scan-report">신고용 파일 만들기</button></div>`}`;
+  }
+
+  function addScanned() {
+    if (!scanPick) return;
+    if (scanPick.item && !edit.item) {
+      const row = (window.WF.items() || []).find((r) => r.key === scanPick.item.key);
+      if (row) { edit.item = itemInfo(row); clearBuild(); }
+    }
+    if (!edit.item) return toast("먼저 워프레임·무기를 골라 주세요. (어느 칸에 넣을지 정해야 해서요)", "warn");
+    const picks = $$("#beScan input[data-si]:checked").map((c) => scanPick.mods[Number(c.dataset.si)]);
+    const arcPicks = $$("#beScan input[data-sa]:checked").map((c) => scanPick.arcanes[Number(c.dataset.sa)]);
+    const top = topKind(edit.item.slot);
+    const weapon = edit.item.slot !== "warframe";
+    // 맨 윗줄(오라·엑실러스)을 읽었는지: 줄이 셋 이상이거나, 첫 줄에 오라·스탠스가 있을 때만
+    const all = scanPick.mods || [];
+    const later = new Set(all.map((m) => m.row)).size >= 3
+      || all.some((m) => m.row === 0 && (modByName(m.n)?.a || modByName(m.n)?.g === "stance"));
+    let added = 0, addedArc = 0;
+    const left = [];
+    for (const m of picks) {
+      const d = modByName(m.n);
+      if (Object.values(edit.slots).some((x) => x.n === m.n)) continue;
+      let k = null;
+      if (top && fits(top, d) && !edit.slots[top]) k = top;                                   // 오라·스탠스
+      else if (weapon ? m.side && fits("exilus", d) && !edit.slots.exilus                    // 무기: 아케인 아래 오른쪽 칸 = 엑실러스
+        : m.row === 0 && later && fits("exilus", d) && !edit.slots.exilus) k = "exilus";        // 워프레임: 맨 윗줄 = 엑실러스
+      else if (fits("0", d)) k = NORMAL.find((x) => !edit.slots[x]) || (fits("exilus", d) && !edit.slots.exilus ? "exilus" : null);
+      if (k) { edit.slots[k] = { n: m.n, r: m.m ?? undefined }; added++; } else left.push(d?.k || m.n);
+    }
+    for (const a of arcPicks) {
+      if (edit.arcs.some((x) => x && x.n === a.n)) continue;
+      const i = [0, 1].slice(0, arcCount(edit.item.slot)).find((x) => !edit.arcs[x]);
+      if (i === undefined) break;
+      edit.arcs[i] = { n: a.n };
+      addedArc++;
+    }
+    const wantShot = $("#scanShot")?.checked;
+    $("#beScan").hidden = true;
+    scanPick = null;
+    renderEditor();
+    if (wantShot && edit.images.length < MAX_IMG) {
+      api("/api/scan/shot").then((s) => {
+        if (s.ok && s.image) { edit.images.push(s.image); edit.imagesChanged = true; renderImgs(); }
+      });
+    }
+    toast(`모드 ${added}개${addedArc ? `, 아케인 ${addedArc}개` : ""}를 칸에 넣었어요.${left.length ? ` (칸이 모자라 뺀 것: ${esc(left.join(", "))})` : ""} 극성(포르마)은 칸 동그라미에서 정해 주세요.`, "ok", 6000);
+  }
+
+  // ------------------------------------------------------------------ 관리자 등록
+  async function openAdmin() {
+    await status(true);
+    if (!ST.enabled) return toast("커뮤니티가 설정돼 있지 않아요.", "warn");
+    const w = $("#adminWatch");
+    w.className = `watch ${ST.admin ? "ok" : ""}`;
+    w.innerHTML = `<span class="dot"></span><span>${ST.admin ? "이미 관리자예요" : "아직 관리자가 아니에요"}</span>`;
+    renderAccts();
+    $("#adminTitle").textContent = ST.admin ? "커뮤니티 관리자" : "커뮤니티 관리자 등록";
+    $("#adminAcctHint").innerHTML = ST.me.mode === "account"
+      ? "(워프레임 계정 + 커뮤니티 비밀번호로 묶여 있어서 다른 PC에서도 관리자예요)"
+      : "(지금은 이 PC 전용이에요. 메뉴의 <b>여러 PC에서 쓰기</b>로 비밀번호를 정하면 관리자 권한도 함께 옮겨져요 — 등록 전이든 후든 괜찮아요)";
+    showModal("#adminModal");
+  }
+
+  // 휴대폰에서 보기: QR + 주소 (비밀번호를 정한 뒤에만)
+  async function renderMobile(linked) {
+    const box = $("#acctMobile");
+    box.hidden = true;
+    if (!linked) return;
+    let m;
+    try { m = await api("/api/mobile"); } catch { return; }
+    if (!m.ok || !m.url) return;
+    box.hidden = false;
+    try {
+      const qr = window.qrcode(0, "M");
+      qr.addData(m.url);
+      qr.make();
+      $("#acctQr").innerHTML = qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
+    } catch { $("#acctQr").innerHTML = ""; }
+    $("#acctMobileCopy").onclick = async () => {
+      try { await navigator.clipboard.writeText(m.url); toast("주소를 복사했어요. 휴대폰으로 보내서 열어 주세요.", "ok"); }
+      catch { toast(esc(m.url), "", 10000); }
+    };
+  }
+
+  // (관리자) 비밀번호 초기화 목록
+  async function renderAccts() {
+    const box = $("#adminAccts");
+    box.hidden = !ST.admin;
+    if (!ST.admin) return;
+    const list = $("#adminAcctList");
+    list.innerHTML = `<div class="fine">불러오는 중…</div>`;
+    const r = await api("/api/share/accounts");
+    if (!r.ok) { list.innerHTML = `<div class="fine">${esc(r.message)}</div>`; return; }
+    list.innerHTML = r.accounts.length ? r.accounts.map((a) => `<div class="acct-row" data-acct="${esc(a.account)}">
+        <b>${esc(a.name || "(이름 없음)")}</b>
+        <span class="tag ${a.reset ? "open" : ""}">${a.reset ? "초기화됨 · 새 비밀번호 기다리는 중" : "비밀번호 사용 중"}</span>
+        <span class="fine-inline">글 ${a.posts}개 · ${ago(a.updated_at)}</span>
+        <span class="spacer"></span>
+        ${a.reset ? "" : `<button type="button" class="btn small ghost danger" data-act="reset-acct">초기화</button>`}
+      </div>`).join("") : `<div class="fine">아직 비밀번호를 정한 계정이 없어요.</div>`;
+  }
+  async function onAcctListClick(e) {
+    const b = e.target.closest('[data-act="reset-acct"]');
+    if (!b) return;
+    if (!b.dataset.armed) { b.dataset.armed = "1"; b.textContent = "한 번 더 누르면 초기화"; return; }
+    const row = b.closest("[data-acct]");
+    const r = await api("/api/share/reset-account", { account: row.dataset.acct });
+    toast(r.ok ? `<b>${esc(row.querySelector("b").textContent)}</b>의 비밀번호를 초기화했어요. 새 비밀번호를 정하라고 알려 주세요.` : esc(r.message || "초기화하지 못했어요."), r.ok ? "ok" : "warn", 7000);
+    renderAccts();
+  }
+
+  // ------------------------------------------------------------------ 여러 PC에서 쓰기
+  function acctWatch(kind, text) {
+    const w = $("#acctWatch");
+    w.className = `watch ${kind}`;
+    w.innerHTML = `<span class="dot"></span><span>${text}</span>`;
+  }
+  async function openAcct() {
+    await status(true);
+    if (!ST.enabled) return toast("커뮤니티가 설정돼 있지 않아요.", "warn");
+    const linked = ST.me.mode === "account";
+    const f = $("#acctForm");
+    f.reset();
+    acctWatch(linked ? "ok" : "", linked
+      ? "워프레임 계정 + 비밀번호로 묶여 있어요. 비밀번호를 바꾸려면 새 비밀번호를 넣으세요."
+      : "지금은 이 PC 전용이에요.");
+    $("#acctUnlink").hidden = !linked;
+    renderMobile(linked);
+    delete $("#acctUnlink").dataset.armed;
+    $("#acctUnlink").textContent = "이 PC에서 해제";
+    $("#acctSave").textContent = linked ? "비밀번호 바꾸기" : "비밀번호 정하기";
+    showModal("#acctModal");
+    setTimeout(() => f.pw.focus(), 50);
+  }
+  async function saveAcct(e) {
+    e.preventDefault();
+    const f = e.target;
+    if (f.pw.value !== f.pw2.value) { acctWatch("err", "두 비밀번호가 달라요. 다시 넣어 주세요."); return; }
+    const btn = $("#acctSave");
+    btn.disabled = true;
+    acctWatch("", "확인하는 중…");
+    try {
+      const r = await api("/api/share/link", { password: f.pw.value });
+      if (!r.ok) { acctWatch("err", esc(r.message)); return; }
+      f.reset();
+      ST = null;
+      await status(true);
+      const what = `글 ${r.posts}개 · 댓글 ${r.comments}개${r.admin ? " · 관리자" : ""}`;
+      const msg = {
+        new: `비밀번호를 정했어요. (${what}) 다른 PC에서도 같은 계정 연결 + 같은 비밀번호를 넣으면 돼요.`,
+        same: `같은 비밀번호로 쓰던 계정을 불러왔어요. (${what})`,
+        changed: `비밀번호를 바꿨어요. (${what}) 다른 PC에서도 새 비밀번호를 넣어 주세요.`,
+        reset: `초기화된 계정에 새 비밀번호를 정했어요. 예전 글·체크도 그대로 이어져요. (${what})`,
+      }[r.state] || `연결했어요. (${what})`;
+      acctWatch("ok", msg + " 체크·숙제도 이 계정에 저장해서 다른 PC와 맞춰요.");
+      $("#acctUnlink").hidden = false;
+      $("#acctSave").textContent = "비밀번호 바꾸기";
+      renderMobile(true);
+      refreshAll();
+    } finally {
+      btn.disabled = false;
+    }
+  }
+  async function unlinkAcct(e) {
+    const b = e.currentTarget;
+    if (!b.dataset.armed) { b.dataset.armed = "1"; b.textContent = "한 번 더 누르면 해제돼요"; return; }
+    const r = await api("/api/share/unlink", {});
+    if (!r.ok) return toast(esc(r.message), "warn");
+    ST = null;
+    await status(true);
+    hideModals();
+    toast("이 PC에서 커뮤니티 계정을 해제했어요. 쓴 글은 그대로 있고, 같은 비밀번호를 다시 넣으면 이어져요.", "ok", 6000);
+    refreshAll();
+  }
+
+  // ------------------------------------------------------------------ 컬렉션 상세 패널: 커뮤니티 글
+  document.addEventListener("wf:detail", async (e) => {
+    const row = e.detail;
+    const still = () => $("#drawerBody").dataset.key === row.key && !$("#drawerBody .d-builds-sec");
+    await status();
+    if (!ST.enabled || !still()) return;
+    const sec = document.createElement("div");
+    sec.className = "d-sec d-builds-sec";
+    sec.innerHTML = `<h3>커뮤니티 글</h3><div class="d-builds"><div class="fine">불러오는 중…</div></div>
+      <div class="btn-row"><button class="btn small" type="button" data-b="build">+ 빌드 올리기</button>
+      <button class="btn small ghost" type="button" data-b="qna">질문하기</button></div>`;
+    $("#drawerBody").appendChild(sec);
+    sec.querySelectorAll("[data-b]").forEach((b) => (b.onclick = () => openEditor(row, null, b.dataset.b)));
+    const r = await api(`/api/share/posts?item=${encodeURIComponent(row.key)}&sort=likes&limit=6`);
+    const box = sec.querySelector(".d-builds");
+    if (!r.ok) { box.innerHTML = `<div class="fine">${esc(r.message)}</div>`; return; }
+    box.innerHTML = r.posts.length
+      ? r.posts.map((p) => `<button type="button" class="d-build" data-id="${esc(p.id)}"><b><span class="tag b-${p.board}">${BOARD_KO[p.board]}</span> ${esc(p.title)}</b>
+          <span>${esc(p.author)} · ${ago(p.created_at)}</span><span class="b-stat ${p.liked ? "liked" : ""}">${heart}${p.likes}</span><span class="b-stat">${bubble}${p.comment_count}</span></button>`).join("")
+        + (r.more ? `<div class="fine">더 있어요 — 커뮤니티 탭에서 '${esc(row.ko || row.en)}'로 찾아보세요.</div>` : "")
+      : `<div class="fine">아직 글이 없어요.</div>`;
+    box.onclick = (ev) => { const b = ev.target.closest(".d-build"); if (b) openPost(b.dataset.id); };
+  });
+
+  // ------------------------------------------------------------------ 시작
+  function refreshAll() {
+    if (!$("#view-builds").hidden) loadFeed(true);
+  }
+  function refreshCards() {
+    if (!$("#view-builds").hidden && feed.rows.length) $("#bList").innerHTML = feed.rows.map(cardHtml).join("");
+  }
+
+  function bind() {
+    let t = null;
+    $("#bq").oninput = (e) => { clearTimeout(t); t = setTimeout(() => { feed.q = e.target.value.trim(); loadFeed(true); }, 300); };
+    $("#bBoard").onclick = (e) => {
+      const b = e.target.closest("button");
+      if (!b) return;
+      feed.board = b.dataset.v;
+      $$("#bBoard button").forEach((x) => x.classList.toggle("on", x === b));
+      $("#bSlot").hidden = feed.board !== "build";
+      loadFeed(true);
+    };
+    $("#bSlot").onclick = (e) => {
+      const b = e.target.closest("button");
+      if (!b) return;
+      feed.slot = b.dataset.v;
+      $$("#bSlot button").forEach((x) => x.classList.toggle("on", x === b));
+      loadFeed(true);
+    };
+    $("#bSort").onchange = (e) => { feed.sort = e.target.value; loadFeed(true); };
+    $("#bMine").onchange = (e) => { feed.mine = e.target.checked; loadFeed(true); };
+    $("#bMore").onclick = () => loadFeed(false);
+    $("#bList").onclick = (e) => { const c = e.target.closest(".bcard"); if (c) openPost(c.dataset.id); };
+    $("#bList").onkeydown = (e) => { if (e.key === "Enter") { const c = e.target.closest(".bcard"); if (c) openPost(c.dataset.id); } };
+    $("#buildNew").onclick = () => openEditor(null);
+    $("#buildCard").addEventListener("click", onPostClick);
+    $("#buildCard").addEventListener("submit", onCommentSubmit);
+    $("#menuAdmin").addEventListener("click", openAdmin);
+    $("#menuAcct").addEventListener("click", openAcct);
+    $("#acctForm").addEventListener("submit", saveAcct);
+    $("#acctUnlink").onclick = unlinkAcct;
+    $("#adminCopy").onclick = async () => {
+      const r = await api("/api/share/admin-sql");
+      if (!r.ok) return toast(esc(r.message), "warn");
+      try { await navigator.clipboard.writeText(r.sql); } catch {
+        const ta = document.createElement("textarea");
+        ta.value = r.sql; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove();
+      }
+      $("#adminCopy").textContent = "복사했어요 ✓";
+      setTimeout(() => ($("#adminCopy").textContent = "등록 명령 복사"), 2500);
+    };
+    $("#adminAcctList").addEventListener("click", onAcctListClick);
+    $("#adminCheck").onclick = async () => {
+      await status(true);
+      const w = $("#adminWatch");
+      w.className = `watch ${ST.admin ? "ok" : "err"}`;
+      w.innerHTML = `<span class="dot"></span><span>${ST.admin ? "관리자로 등록됐어요! 글마다 공지 고정·삭제 버튼이 생겨요." : "아직 등록이 안 됐어요. SQL Editor에서 Run을 눌렀는지 확인해 주세요."}</span>`;
+      if (ST.admin) { refreshAll(); renderAccts(); }
+    };
+    bindEditor();
+    $("#lightbox").onclick = () => { $("#lightbox").hidden = true; };
+    $("#notifyBtn").onclick = () => openNotify($("#notifyPanel").hidden);
+    $("#notifyList").onclick = (e) => {
+      const b = e.target.closest("[data-post]");
+      if (!b) return;
+      openNotify(false);
+      openPost(b.dataset.post);
+    };
+    $("#notifyAll").onclick = async () => {
+      const r = await api("/api/notify/read-all", {});
+      if (r?.ok) { NT = { ...r, loaded: true, bugs: new Set(r.bugs || []), noticeRead: new Set(r.noticeRead || []) }; renderNotify(); refreshCards(); }
+    };
+    $("#notifyPopup").onchange = (e) => api("/api/notify/popup", { on: e.target.checked });
+    document.addEventListener("click", (e) => {  // 알림 창 바깥을 누르면 닫기
+      if (!$("#notifyPanel").hidden && !e.target.closest(".notify-wrap")) openNotify(false);
+    });
+    let ntSeq = null, focusSeq = null;
+    window.addEventListener("wf-notify", (e) => {  // app.js 의 신호(5초마다)에 알림 번호가 같이 온다
+      const d = e.detail || {};
+      if (d.seq !== ntSeq) { ntSeq = d.seq; loadNotify(); }
+      if (focusSeq !== null && d.focus !== focusSeq) {  // 윈도우 알림을 눌렀다 → 커뮤니티 알림 열기
+        const tab = $('#tabs button[data-view="builds"]');
+        if (tab && $("#view-builds").hidden) tab.click();
+        openNotify(true);
+      }
+      focusSeq = d.focus ?? focusSeq;
+    });
+    window.WF.onReported = () => { if (!feed.board || feed.board === "bug") loadFeed(true); };  // 버그 신고를 올리면 목록 새로
+    document.addEventListener("keydown", (e) => {  // Esc: 크게 본 이미지만 닫기 (글 창은 그대로)
+      if (e.key === "Escape" && !$("#lightbox").hidden) { $("#lightbox").hidden = true; e.stopImmediatePropagation(); e.preventDefault(); }
+      else if (e.key === "Escape" && !$("#notifyPanel").hidden) { openNotify(false); e.stopImmediatePropagation(); e.preventDefault(); }
+    }, true);
+  }
+
+  bind();
+  loadNotify();
+  document.addEventListener("wf:view", (e) => { if (e.detail === "builds") { loadFeed(true); loadNotify(true); } });
+  if (!$("#view-builds").hidden) loadFeed(true);
+})();

@@ -1,11 +1,15 @@
-"""월드 상태: 중재·얼럿·균열·소티·아르콘 사냥·바로 키티어.
+"""월드 상태: 중재·얼럿·균열·소티·집정관 사냥·바로 키티어.
 
 - 공식 월드 상태: https://api.warframe.com/cdn/worldState.php (게임 클라이언트도 쓰는 공개 데이터, 1~2분 캐시)
+  안 되면 예전 주소 https://content.warframe.com/dynamic/worldState.php 로 한 번 더
 - 중재 일정: https://browse.wf/arbys.txt (중재는 미리 정해진 순서라 커뮤니티가 일정표를 공개함, 하루 캐시)
+- 중재 티어(S~F): https://browse.wf/supplemental-data/arbyTiers.js (Arbitration Goons·arbi.guide 의 비투스 정수/분 기준,
+  browse.wf 는 MIT). 일정과 함께 새로 받고, 못 받으면 내장 data/arby_tiers.json. 목록에 없는 노드는 F (browse.wf 와 같음)
 - 이름 번역: 내장 data/world.json (WFCD/warframe-worldstate-data 한국어 + 영어 보충)
 """
 from __future__ import annotations
 
+import gzip
 import json
 import re
 import threading
@@ -13,15 +17,19 @@ import time
 import urllib.request
 from pathlib import Path
 
-from . import __version__, paths
+from . import __version__, net, paths
 
-WORLDSTATE_URL = "https://api.warframe.com/cdn/worldState.php"
+WORLDSTATE_URLS = ["https://api.warframe.com/cdn/worldState.php", "https://content.warframe.com/dynamic/worldState.php"]
+WORLDSTATE_URL = WORLDSTATE_URLS[0]
 ARBYS_URL = "https://browse.wf/arbys.txt"
+ARBY_TIERS_URL = "https://browse.wf/supplemental-data/arbyTiers.js"
+_TIER_RE = re.compile(r"""["']?([A-Za-z]+Node\d+)["']?\s*:\s*["']([SABCDF][+-]?)["']""")
 WORLD_TTL = 90           # 초
+FAIL_WAIT = 30           # 실패하면 이만큼은 다시 안 받음 (새로 고침 버튼은 예외)
 ARBYS_TTL = 12 * 3600
 
 _lock = threading.Lock()
-_cache: dict = {"ws": None, "ws_at": 0.0, "arbys": None, "arbys_at": 0.0}
+_cache: dict = {"ws": None, "ws_at": 0.0, "arbys": None, "arbys_at": 0.0, "fail_at": 0.0, "fail": None, "url": 0}
 _data: dict | None = None
 
 
@@ -33,9 +41,13 @@ def data() -> dict:
 
 
 def _get(url: str, timeout: int = 20) -> bytes:
-    req = urllib.request.Request(url, headers={"User-Agent": f"wf-mastery-sync/{__version__}"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return r.read()
+    req = urllib.request.Request(url, headers={"User-Agent": f"wf-mastery-sync/{__version__}", "Accept-Encoding": "gzip",
+                                               "Accept": "application/json, text/plain, */*", "Cache-Control": "no-cache"})
+    with net.urlopen(req, timeout=timeout) as r:
+        raw = r.read()
+        if (r.headers.get("Content-Encoding") or "").lower() == "gzip" or raw[:2] == b"\x1f\x8b":
+            raw = gzip.decompress(raw)
+        return raw
 
 
 # ---------------------------------------------------------------- 이름 풀이
@@ -92,10 +104,26 @@ def worldstate(force: bool = False) -> tuple[dict, float]:
     with _lock:
         if not force and _cache["ws"] and time.time() - _cache["ws_at"] < WORLD_TTL:
             return _cache["ws"], _cache["ws_at"]
-    raw = _get(WORLDSTATE_URL)
-    ws = json.loads(raw.decode("utf-8"))
+        if not force and _cache["fail"] is not None and time.time() - _cache["fail_at"] < FAIL_WAIT:
+            raise _cache["fail"]  # 방금 실패했으면 잠깐 기다렸다가 (창이 멈춘 것처럼 보이지 않게)
+        first = _cache["url"]
+    order = [first] + [i for i in range(len(WORLDSTATE_URLS)) if i != first]
+    last: Exception | None = None
+    for i in order:
+        try:
+            raw = _get(WORLDSTATE_URLS[i], timeout=15)
+            ws = json.loads(raw.decode("utf-8-sig"))
+            if not isinstance(ws, dict) or not ("Time" in ws or "Sorties" in ws or "ActiveMissions" in ws):
+                raise ValueError("월드 상태 형식이 아님")
+            break
+        except Exception as e:  # noqa: BLE001 - 다음 주소로
+            last = e
+    else:
+        with _lock:
+            _cache["fail"], _cache["fail_at"] = last, time.time()
+        raise last
     with _lock:
-        _cache["ws"], _cache["ws_at"] = ws, time.time()
+        _cache["ws"], _cache["ws_at"], _cache["url"], _cache["fail"] = ws, time.time(), i, None
     try:
         (paths.cache_dir() / "worldState.json").write_bytes(raw)
     except OSError:
@@ -125,6 +153,9 @@ def arbys() -> list[tuple[int, str]]:
             f.write_text(text, encoding="utf-8")
         except OSError:
             text = f.read_text(encoding="utf-8") if f.is_file() else ""
+        _refresh_tiers()  # 티어도 같은 곳에서 (일정을 새로 받을 때만)
+    elif not _tiers_file().is_file():
+        _refresh_tiers()  # 업데이트 직후 (일정은 받아 둔 게 있는데 티어는 없음)
     rows = []
     for line in text.splitlines():
         parts = line.strip().split(",")
@@ -134,6 +165,49 @@ def arbys() -> list[tuple[int, str]]:
     with _lock:
         _cache["arbys"], _cache["arbys_at"] = rows, time.time()
     return rows
+
+
+def _tiers_file() -> Path:
+    return paths.cache_dir() / "arbyTiers.js"
+
+
+def parse_tiers(text: str) -> dict[str, str]:
+    """browse.wf 의 arbyTiers.js (window.arbyTiers = {SolNode106: "S", ...}) → {노드: 티어}"""
+    return {m.group(1): m.group(2) for m in _TIER_RE.finditer(text or "")}
+
+
+def _refresh_tiers() -> None:
+    try:
+        text = _get(ARBY_TIERS_URL, timeout=30).decode("utf-8")
+    except (OSError, ValueError):
+        return
+    if len(parse_tiers(text)) >= 10:  # 이상한 걸 받았으면 저장하지 않음
+        try:
+            _tiers_file().write_text(text, encoding="utf-8")
+        except OSError:
+            pass
+        with _lock:
+            _cache.pop("tiers", None)
+
+
+def arby_tiers() -> dict[str, str]:
+    """중재 노드 → 티어. 받아 둔 것이 없거나 이상하면 내장 목록"""
+    with _lock:
+        if _cache.get("tiers"):
+            return _cache["tiers"]
+    tiers: dict[str, str] = {}
+    try:
+        tiers = parse_tiers(_tiers_file().read_text(encoding="utf-8"))
+    except OSError:
+        pass
+    if len(tiers) < 10:
+        try:
+            tiers = json.loads((paths.DATA_DIR / "arby_tiers.json").read_text(encoding="utf-8"))["tiers"]
+        except (OSError, ValueError, KeyError):
+            tiers = {}
+    with _lock:
+        _cache["tiers"] = tiers
+    return tiers
 
 
 # ---------------------------------------------------------------- 해석
@@ -152,7 +226,7 @@ def _rewards(reward: dict | None) -> list[str]:
     return out
 
 
-_ARCHONS = {"amar": "아르콘 아마르", "nira": "아르콘 니라", "boreal": "아르콘 보레알"}
+_ARCHONS = {"amar": "집정관 아마르", "nira": "집정관 나이라", "boreal": "집정관 보리얼"}  # 게임 공식 한국어
 
 
 def _archon_ko(name: str) -> str:
@@ -160,10 +234,11 @@ def _archon_ko(name: str) -> str:
     for k, v in _ARCHONS.items():
         if k in low:
             return v
-    return name.replace("Archon ", "아르콘 ")
+    return name.replace("Archon ", "집정관 ")
 
 
-def parse(ws: dict, arb_rows: list[tuple[int, str]] | None = None, now: float | None = None) -> dict:
+def parse(ws: dict, arb_rows: list[tuple[int, str]] | None = None, now: float | None = None,
+          tiers: dict[str, str] | None = None) -> dict:
     now = now or time.time()
     now_ms = int(now * 1000)
     d = data()
@@ -249,7 +324,7 @@ def parse(ws: dict, arb_rows: list[tuple[int, str]] | None = None, now: float | 
         }
         break
 
-    arb = {"current": None, "next": []}
+    arb = {"current": None, "next": [], "best": []}
     if arb_rows:
         now_s = int(now)
         idx = None
@@ -262,9 +337,13 @@ def parse(ws: dict, arb_rows: list[tuple[int, str]] | None = None, now: float | 
                 start, nid = arb_rows[i]
                 n = node(nid)
                 return {"node": n["name"], "mission": n["type"], "enemy": n["enemy"],
-                        "start": start * 1000, "expiry": (start + 3600) * 1000}
+                        "start": start * 1000, "expiry": (start + 3600) * 1000,
+                        "tier": (tiers.get(nid) or "F") if tiers is not None else None}
             arb["current"] = arb_entry(idx)
             arb["next"] = [arb_entry(i) for i in range(idx + 1, min(idx + 6, len(arb_rows)))]
+            if tiers is not None:  # 다음 S·A 티어 (위 목록 뒤로, 48시간 안에서 3개까지)
+                arb["best"] = [arb_entry(i) for i in range(idx + 6, min(idx + 49, len(arb_rows)))
+                               if (tiers.get(arb_rows[i][1]) or "F")[0] in "SA"][:3]
 
     return {"time": (ws.get("Time") or int(now)) * 1000, "fissures": fissures, "alerts": alerts,
             "arbitration": arb, "sortie": sortie, "archon": archon, "baro": baro}
@@ -272,12 +351,12 @@ def parse(ws: dict, arb_rows: list[tuple[int, str]] | None = None, now: float | 
 
 def get(force: bool = False) -> dict:
     """화면용 월드 상태. 실패하면 마지막으로 받은 것 + 오류 문구."""
-    error = None
+    error = detail = None
     try:
         ws, at = worldstate(force)
     except Exception as e:  # noqa: BLE001
-        error = "월드 상태를 새로 받지 못했어요. 인터넷 연결을 확인해 주세요."
-        detail = str(e)[:200]
+        error = f"월드 상태를 새로 받지 못했어요. {net.describe(e)}"
+        detail = f"{type(e).__name__}: {e}"[:300]
         with _lock:
             ws, at = _cache["ws"], _cache["ws_at"]
         if not ws:
@@ -290,6 +369,11 @@ def get(force: bool = False) -> dict:
         rows = arbys()
     except Exception:  # noqa: BLE001
         rows = []
-    res = parse(ws, rows)
-    res.update(ok=True, fetchedAt=int(at * 1000), error=error, arbysOk=bool(rows))
+    try:
+        tiers = arby_tiers()
+    except Exception:  # noqa: BLE001 - 티어는 덤
+        tiers = None
+    res = parse(ws, rows, tiers=tiers)
+    res.update(ok=True, fetchedAt=int(at * 1000), error=error, arbysOk=bool(rows),
+               detail=detail if error else None, stale=time.time() - at > 20 * 60)
     return res

@@ -18,10 +18,10 @@ DISPO = 1.2
 BUFF_MULT = {(2, False): 0.99, (2, True): 1.2375, (3, False): 0.75, (3, True): 0.9375}
 CURSE_MULT = {2: 0.495, 3: 0.75}
 
-# 한국어 이름과 화면 인식용 다른 표기
+# 한국어 이름(게임 공식 표기, 일반 모드 번역에서 확인)과 화면 인식용 다른 표기
 ELEMENTS = {
     "WeaponFireDamageMod": "화염", "WeaponFreezeDamageMod": "냉기", "WeaponElectricityDamageMod": "전기",
-    "WeaponToxinDamageMod": "독", "WeaponGasDamageMod": "가스", "WeaponCorrosiveDamageMod": "부식",
+    "WeaponToxinDamageMod": "독성", "WeaponGasDamageMod": "가스", "WeaponCorrosiveDamageMod": "부식",
     "WeaponViralDamageMod": "바이러스", "WeaponRadiationDamageMod": "방사능", "WeaponBlastDamageMod": "폭발",
     "WeaponMagneticDamageMod": "자성",
 }
@@ -34,39 +34,39 @@ LABELS: dict[str, tuple[str, list[str]]] = {
     "WeaponDamageAmountMod": ("피해", []),
     "WeaponMeleeDamageMod": ("근접 피해", ["근접공격피해"]),
     "WeaponFireIterationsMod": ("멀티샷", ["멀티 샷"]),
-    "WeaponStunChanceMod": ("상태이상 확률", ["상태 이상 확률"]),
-    "WeaponProcTimeMod": ("상태이상 지속 시간", ["상태이상 지속시간", "상태 이상 지속"]),
-    "WeaponStatusDamage": ("상태이상 피해", ["상태 이상 피해"]),
+    "WeaponStunChanceMod": ("상태 이상 확률", ["상태이상 확률"]),
+    "WeaponProcTimeMod": ("상태 이상 지속 시간", ["상태이상 지속 시간", "상태 이상 지속"]),
+    "WeaponStatusDamage": ("상태 이상 피해", ["상태이상 피해"]),
     "WeaponFireRateMod": ("발사 속도", ["공격 속도", "발사속도"]),
     "WeaponReloadSpeedMod": ("재장전 속도", ["재장전"]),
     "WeaponClipMaxMod": ("탄창 용량", ["탄창"]),
-    "WeaponAmmoMaxMod": ("최대 탄약", ["탄약 최대"]),
+    "WeaponAmmoMaxMod": ("탄약 최대량", ["최대 탄약", "탄약 최대"]),
     "WeaponAmmoEfficiency": ("탄약 효율", []),
-    "WeaponProjectileSpeedMod": ("투사체 속도", ["투사체"]),
-    "WeaponPunctureDepthMod": ("관통력", ["펀치 스루", "관통 거리"]),
-    "WeaponRecoilReductionMod": ("무기 반동", ["반동"]),
-    "WeaponZoomFovMod": ("줌", ["확대", "조준 배율"]),
+    "WeaponProjectileSpeedMod": ("발사체 속도", ["투사체 속도", "발사체", "투사체"]),
+    "WeaponPunctureDepthMod": ("두께 꿰뚫기", ["꿰뚫기", "관통력", "펀치 스루"]),
+    "WeaponRecoilReductionMod": ("반동", ["무기 반동"]),
+    "WeaponZoomFovMod": ("확대율", ["확대율 증가", "줌", "확대"]),
     "WeaponWeakpointDamage": ("약점 피해", []),
     "WeaponWeakpointCriticalChance": ("약점 치명타 확률", ["약점 치명타"]),
-    "WeaponMagazineReloadHolstered": ("넣어 둔 동안 탄창 재장전", ["넣어 둔 동안", "홀스터"]),
-    "ComboDurationMod": ("콤보 지속 시간", ["콤보 지속"]),
-    "SlideAttackCritChanceMod": ("슬라이드 공격 치명타 확률", ["슬라이드 공격 치명타", "슬라이드"]),
-    "WeaponMeleeRangeIncMod": ("사거리", ["범위", "공격 범위"]),
-    "WeaponMeleeFinisherDamageMod": ("마무리 공격 피해", ["마무리 피해", "피니셔"]),
-    "WeaponMeleeComboEfficiencyMod": ("강공격 효율", ["강공격효율"]),
-    "WeaponMeleeComboInitialBonusMod": ("초기 콤보", ["초기콤보"]),
-    "WeaponMeleeComboPointsOnHitMod": ("콤보 획득 확률", ["콤보 카운트 획득", "콤보 수 획득"]),
-    "WeaponMeleeComboBonusOnHitMod": ("추가 콤보 획득 확률", ["추가 콤보", "추가콤보"]),
-    "WeaponMeleeHeavyAttackDamageMod": ("강공격 근접 피해", ["강공격 피해"]),
-    "WeaponMeleeHeavyAttackChargeMod": ("강공격 준비 속도", ["강공격 충전", "강공격 준비"]),
-    "WeaponMeleeParryAngleMod": ("패리 각도", ["막기 각도"]),
-    "WeaponMeleeSlamDamageMod": ("내려찍기 피해", ["슬램", "내려 찍기"]),
+    "WeaponMagazineReloadHolstered": ("무기 수납 시 탄창 재장전", ["무기 수납 시", "수납 시", "넣어 둔 동안"]),
+    "ComboDurationMod": ("연속기 지속 시간", ["연속기 지속", "콤보 지속 시간", "콤보 지속"]),
+    "SlideAttackCritChanceMod": ("슬라이드 공격 시 치명타 확률", ["슬라이드 공격 치명타", "슬라이드"]),
+    "WeaponMeleeRangeIncMod": ("사거리", ["공격 범위"]),
+    "WeaponMeleeFinisherDamageMod": ("마무리 일격 피해", ["마무리 일격", "마무리 공격 피해", "처형"]),
+    "WeaponMeleeComboEfficiencyMod": ("강 공격 효율", ["강공격 효율", "강공격효율"]),
+    "WeaponMeleeComboInitialBonusMod": ("기본 연속기", ["초기 연속기", "초기 콤보"]),
+    "WeaponMeleeComboPointsOnHitMod": ("연속기 카운트 획득 확률", ["연속기 카운트 획득", "콤보 카운트 획득", "콤보 획득 확률"]),
+    "WeaponMeleeComboBonusOnHitMod": ("추가 연속기 카운트 확률", ["추가 연속기", "추가 콤보"]),
+    "WeaponMeleeHeavyAttackDamageMod": ("강 공격 시 근접 피해", ["강공격 시 근접 피해", "강 공격 피해", "강공격 피해"]),
+    "WeaponMeleeHeavyAttackChargeMod": ("강 공격 준비 속도", ["강공격 준비 속도", "강공격 충전", "강 공격 준비"]),
+    "WeaponMeleeParryAngleMod": ("막기 각도", ["패리 각도"]),
+    "WeaponMeleeSlamDamageMod": ("지면 강타 피해", ["지면 강타", "내려찍기 피해", "슬램"]),
 }
 for tag, ko in {**ELEMENTS, **PHYSICAL}.items():
-    LABELS[tag] = (ko, [f"{ko} 피해"])
+    LABELS[tag] = (ko, [f"{ko} 피해"] + (["독"] if ko == "독성" else []))
 for fac, ko in FACTIONS.items():
     for prefix in ("WeaponFactionDamage", "WeaponMeleeFactionDamage"):
-        LABELS[f"{prefix}{fac}"] = (f"{ko}에게 주는 피해", [f"{ko} 대상", f"{ko}에게", ko])
+        LABELS[f"{prefix}{fac}"] = (f"{ko}에 대한 피해", [f"{ko}에게 주는 피해", f"{ko} 대상", f"{ko}에게", ko])
 
 _data: dict | None = None
 
@@ -137,33 +137,45 @@ def grade(rtype: str, lines: list[dict], rank: int | None = None) -> dict:
     buffs = [r for r in valid if not r["curse"]]
     curses = [r for r in valid if r["curse"]]
     nb, has_curse = len(buffs), bool(curses)
-    if nb not in (2, 3) or len(curses) > 1:
+    if nb not in (1, 2, 3) or len(curses) > 1 or (nb == 1 and not has_curse):
         return {"ok": False, "rows": rows, "buffs": nb, "curse": has_curse,
                 "message": f"좋은 옵션 {nb}개, 마이너스 {len(curses)}개는 리벤에서 나올 수 없는 조합이에요. 옵션을 다시 확인해 주세요."}
-    for r in valid:
-        mult = CURSE_MULT[nb] if r["curse"] else BUFF_MULT[(nb, has_curse)]
-        r["expected"] = base_max(rtype, r["tag"]) * DISPO * mult
 
-    def ratios(rk: int) -> list[float]:
+    # 화면 인식이 한 줄(특히 빨간 마이너스 줄)을 놓칠 수 있어서, 읽은 것보다 옵션이 더 있는 경우도 같이 따져 본다.
+    # 가설 = (실제 좋은 옵션 수, 실제 마이너스 있음). 읽은 그대로가 우선.
+    hyps = [(nb, has_curse)]
+    for hb, hc in ((2, False), (2, True), (3, False), (3, True)):
+        if hb >= nb and (hc or not has_curse) and (hb, hc) not in hyps:
+            hyps.append((hb, hc))
+    hyps = [h for h in hyps if h[0] in (2, 3)]
+
+    def expected(r, hb, hc) -> float:
+        mult = CURSE_MULT[hb] if r["curse"] else BUFF_MULT[(hb, hc)]
+        return base_max(rtype, r["tag"]) * DISPO * mult
+
+    def ratios(hb, hc, rk) -> list[float]:
         f = (rk + 1) / 9
-        return [r["mag"] / (r["expected"] * f) for r in valid]
+        return [r["mag"] / (expected(r, hb, hc) * f) for r in valid]
 
+    import math
     guessed = rank is None
-    if guessed:
-        # 리벤을 돌릴 때는 거의 0랭크(처음) 아니면 8랭크(최대)라서, 둘 중 하나가 맞으면 그쪽을 고른다.
-        # (8랭크에 낮게 나온 값은 7랭크 값과 겹치기 때문)
-        feasible = []
-        for rk in range(8, -1, -1):
-            q = ratios(rk)
-            if all(0.895 <= x <= 1.105 for x in q):
-                feasible.append((rk, sum(abs(x - 1) for x in q) / len(q)))
-        ends = [f for f in feasible if f[0] in (0, 8)]
-        pool = ends or feasible
-        if pool:
-            rank = min(pool, key=lambda f: f[1])[0]
-        else:  # 어느 랭크에도 딱 맞지 않으면(숫자를 잘못 읽었거나 넣었을 때) 가장 가까운 랭크
-            import math
-            rank = min(range(9), key=lambda rk: sum(abs(math.log(max(x, 1e-6))) for x in ratios(rk)))
+    ranks = range(8, -1, -1) if guessed else [int(rank)]
+    best = None  # (점수, 가설, 랭크)
+    for hi, (hb, hc) in enumerate(hyps):
+        for rk in ranks:
+            q = ratios(hb, hc, rk)
+            fit = sum(1 for x in q if 0.895 <= x <= 1.105)
+            dev = sum(abs(math.log(max(x, 1e-6))) for x in q) / len(q)
+            # 맞는 줄이 많을수록, 읽은 그대로일수록, 리벤을 돌릴 때 흔한 0·8랭크일수록, 오차가 작을수록
+            score = (fit, -hi, rk in (0, 8), -dev)
+            if best is None or score > best[0]:
+                best = (score, (hb, hc), rk)
+    (fit, _, _, _), (hb, hc), rank = best
+    missing = (hb, hc) != (nb, has_curse)
+    if missing and fit <= sum(1 for x in ratios(nb, has_curse, rank) if 0.895 <= x <= 1.105):
+        hb, hc, missing = nb, has_curse, False  # 더 잘 맞지 않으면 읽은 그대로
+    for r in valid:
+        r["expected"] = expected(r, hb, hc)
     f = (rank + 1) / 9
     out_of_range = False
     for r in valid:
@@ -176,14 +188,22 @@ def grade(rtype: str, lines: list[dict], rank: int | None = None) -> dict:
         r["approx"] = (hi - lo) < (0.02 if is_faction(r["tag"]) else 1.0) and not st["pct"] or (hi - lo) < 0.6
         pct = max(0.0, min(100.0, (q - 0.9) / 0.2 * 100))
         if not (0.895 <= q <= 1.105):
-            r["warn"] = "가능한 범위 밖이에요 (옵션이나 숫자를 다시 확인)"
+            r["warn"] = "이 숫자는 잘못 읽은 것 같아요 (게임 화면과 비교해 주세요)" if fit >= 2 else "가능한 범위 밖이에요 (옵션이나 숫자를 다시 확인)"
             out_of_range = True
         if r["curse"]:
             pct = 100 - pct  # 마이너스는 작을수록 좋다
         r["pct"] = round(pct)
         r["grade"] = grade_label(pct) if "warn" not in r else "범위 밖"
-    return {"ok": True, "rows": rows, "buffs": nb, "curse": has_curse, "rank": rank, "rankGuessed": guessed,
-            "outOfRange": out_of_range}
+    note = ""
+    if missing:
+        what = []
+        if hc and not has_curse:
+            what.append("마이너스 옵션")
+        if hb > nb:
+            what.append("좋은 옵션")
+        note = f"{'·'.join(what)} 한 줄을 못 읽은 것 같아요. 숫자로 보면 좋은 옵션 {hb}개{' + 마이너스' if hc else ''} 리벤이에요."
+    return {"ok": True, "rows": rows, "buffs": hb, "curse": hc, "rank": rank, "rankGuessed": guessed,
+            "outOfRange": out_of_range, "missingLine": missing, "note": note}
 
 
 # ---------------------------------------------------------------- 추천
@@ -275,9 +295,6 @@ def recommend(w: dict) -> dict:
             add(ok_neg, p, 3, f"{label(p)} 비중이 작아 영향 거의 없음")
     if ph["slash"] < 0.2 and not status:
         add(ok_neg, "WeaponSlashDamageMod", 2, "베기 비중이 작아요")
-    for fac in FACTIONS:
-        add(ok_neg, f"{'WeaponMeleeFactionDamage' if melee and fac in ('Grineer', 'Corpus', 'Infested') else 'WeaponFactionDamage'}{fac}",
-            2, "한 세력에게만 피해가 줄어요")
 
     # 피할 마이너스
     add(bad_neg, dmg_tag, 3, "모든 피해가 줄어요")
@@ -338,13 +355,33 @@ def match_label(rtype: str, text: str) -> str | None:
     return best
 
 
+# 부호(+/-)나 x 가 붙은 숫자 — 리벤 수치는 항상 이렇게 표시된다 (앞의 자물쇠·원소 아이콘이 '6', 'e' 로 읽혀도 건너뛰게)
+_SIGNED = re.compile(r"(?P<x>[x×X]\s*)?(?P<sign>[+\-−–])\s*(?P<num>\d+(?:[.,]\d+)?)\s*(?P<unit>%|초|s|m|미터)?"
+                     r"|(?P<x2>[x×X])\s*(?P<num2>\d+(?:[.,]\d+)?)")
+
+
 def parse_line(rtype: str, text: str) -> dict | None:
+    text = text.strip()
+    m = _SIGNED.search(text)
+    if m:
+        rest = (text[:m.start()] + " " + text[m.end():]).strip()
+        tag = match_label(rtype, rest)
+        if tag:
+            if m.group("num2") is not None:  # x1.23
+                return {"tag": tag, "value": float(m.group("num2").replace(",", ".")), "text": text}
+            num = float(m.group("num").replace(",", "."))
+            if m.group("x") or is_faction(tag):
+                value = num
+            else:
+                value = -num if m.group("sign") in ("-", "−", "–") else num
+            return {"tag": tag, "value": value, "text": text}
+    # 부호 없는 표기 (예전 방식)
     tag = None
-    m = _VALUE.match(text.strip())
+    m = _VALUE.match(text)
     if m and m.group("rest"):
         tag = match_label(rtype, m.group("rest"))
     if not tag:
-        m = _VALUE_AFTER.match(text.strip())
+        m = _VALUE_AFTER.match(text)
         if m:
             tag = match_label(rtype, m.group("rest"))
     if not tag:
@@ -354,7 +391,7 @@ def parse_line(rtype: str, text: str) -> dict | None:
         value = num  # x1.23 → 1.23
     else:
         value = -num if m.group("sign") in ("-", "−", "–") else num
-    return {"tag": tag, "value": value, "text": text.strip()}
+    return {"tag": tag, "value": value, "text": text}
 
 
 def parse_screen(rtype: str, lines: list[dict], width: int | None = None) -> list[dict]:
@@ -389,7 +426,7 @@ def find_weapon_in_text(text: str) -> dict | None:
     n = _norm(text)
     names = {}
     for it in load_curated()["items"]:
-        if it["slot"] != "warframe":
+        if it["slot"] in ("primary", "secondary", "melee"):
             names[_norm(it.get("ko", ""))] = it["en"]
             names[_norm(it["en"])] = it["en"]
     best = max((k for k in names if k and len(k) >= 2 and k in n), key=len, default=None)

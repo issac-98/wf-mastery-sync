@@ -8,6 +8,7 @@ from __future__ import annotations
 import base64
 import json
 import mimetypes
+import os
 import secrets
 import tempfile
 import threading
@@ -21,7 +22,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from . import __version__, catalog_update, chores, eelog, library, login, paths, profile as prof, store, winutil, world
-from . import ocr, riven_session, update
+from . import cloudsync, diag, hotkey, market, modscan, net, notify, ocr, riven_session, settings, share, update
 from .catalog import Catalog
 
 WEB_DIR = paths.DATA_DIR / "web"
@@ -50,7 +51,15 @@ class AppState:
         self.last_ping: float | None = None
         self.bye_at: float | None = None
         self.started = time.time()
-        self.riven = riven_session.RivenSession()
+        self.hotkeys = hotkey.HotkeyService()  # F9 (리벤 판정 창, 빌드 화면 읽기가 나눠 씀)
+        self.riven = riven_session.RivenSession(self.hotkeys)
+        self.scan = modscan.BuildScan(self.hotkeys)
+        self.cloud = cloudsync.get()  # 여러 PC 체크 맞추기 (계정 + 비밀번호일 때만)
+        self.cloud.snapshot_provider = self.mastery_snapshot
+        self.cloud.world_provider = world.get  # 휴대폰용 월드 (켜져 있는 PC가 받은 것을 올림)
+        self.notifier = notify.get()  # 커뮤니티 알림 (새 댓글·채택·버그 신고)
+        self.notifier.popup = self.show_popup
+        self.focus_seq = 0  # 윈도우 알림을 누를 때마다 +1 → 창이 커뮤니티 알림을 연다
         self.quit_at: float | None = None
 
         state = prof.load_state()
@@ -101,6 +110,7 @@ class AppState:
             "catalog": {"date": self.catalog.generated_at[:10], "source": self.catalog.source},
             "summary": library.summary(rows),
             "consoleCommand": prof.CONSOLE_COMMAND,
+            "settings": settings.load(),
             "links": {"home": HOME_URL,
                       "profile": prof.profile_url(self.account_id) if self.account_id else None},
         }
@@ -151,8 +161,28 @@ class AppState:
             if source != "cache" or not st.get("last_sync"):  # 30분 안 재사용은 '받은 시각'을 바꾸지 않는다
                 st["last_sync"] = {"time": time.time(), "mr": p.mastery_rank, "name": p.display_name, "source": source}
             prof.save_state(st)
+        self.cloud.kick(1)  # 휴대폰에서도 새 결과가 보이게
         return {"ok": True, "first": before is None, "newly": [names.get(k, k) for k in newly],
                 "mastered": len(now_keys), "source": source}
+
+    # 휴대폰에서 보기용 마스터리 결과 (게임 동기화한 그대로 — 내 체크는 따로 맞추므로 넣지 않음)
+    STATUS_CODE = {"mastered": "m", "progress": "p", "none": "n", "check40": "c", "excluded": "x", "unknown": "u"}
+
+    def mastery_snapshot(self) -> dict | None:
+        st = prof.load_state()
+        last = st.get("last_sync") or {}
+        if self.profile is None or not last.get("time"):
+            return None
+        code = self.STATUS_CODE
+        items = {}
+        for r in library.build(self.catalog, self.profile, {}):
+            if r["slot"] == "warframe":
+                part = lambda m: [code.get(m["status"], "u"), m.get("rank")] if m else None  # noqa: E731
+                items[r["key"]] = [part(r["base"]), part(r.get("prime"))]
+            else:
+                items[r["key"]] = [code.get(r.get("status"), "u"), r.get("rank")]
+        return {"at": int(float(last["time"]) * 1000), "name": last.get("name") or st.get("nickname") or "",
+                "mr": last.get("mr"), "items": items}
 
     def sync(self) -> dict:
         if not self.account_id:
@@ -207,6 +237,14 @@ class AppState:
             if "{" in text:
                 return {"found": False, "hint": "내 정보가 아닌 내용이 복사됐어요. 페이지가 비어 있거나 오류면 몇 시간 뒤에 다시 해 주세요."}
         return {"found": False}
+
+    # ------------------------------------------------------------------ 커뮤니티 알림
+    def show_popup(self, title: str, text: str) -> None:
+        winutil.tray_notify(title, text, on_click=self.popup_clicked)
+
+    def popup_clicked(self) -> None:
+        self.focus_seq += 1
+        winutil.focus_app_window()
 
     # ------------------------------------------------------------------ 가져오기 / 목록
     def import_excel(self, name: str, data: bytes) -> dict:
@@ -305,7 +343,7 @@ def make_handler(app: AppState, token: str):
                     if not self._authed(q):
                         page = "<meta charset=utf-8><p style='font:16px sans-serif;padding:40px'>프로그램을 다시 실행해 주세요.</p>"
                         return self._send(403, page.encode("utf-8"), "text/html; charset=utf-8")
-                    return self._static("index.html")
+                    return self._index()
                 if url.path in ("/favicon.ico", "/app.ico"):
                     return self._send(200, paths.ICON_FILE.read_bytes(), "image/x-icon")
                 if url.path.startswith("/static/"):
@@ -346,10 +384,37 @@ def make_handler(app: AppState, token: str):
                     return self._json({"ok": True, **res})
                 if url.path == "/api/riven/session":
                     return self._json(app.riven.state())
+                if url.path == "/api/mobile":  # 휴대폰에서 보기 (주소 + 계정 번호, QR 코드용)
+                    base = update.mobile_url()
+                    linked = share.enabled() and share.me()["mode"] == "account"
+                    acc = app.account_id or ""
+                    return self._json({"ok": bool(base), "base": base, "linked": linked,
+                                       "url": f"{base}#a={acc}" if base and acc else base})
+                if url.path == "/api/sync/status":
+                    return self._json(app.cloud.status())
+                if url.path == "/api/notify":  # 커뮤니티 알림 (fresh=1 이면 서버에 다시 물음, 15초에 한 번까지)
+                    if q.get("fresh", ["0"])[0] == "1":
+                        return self._json(app.notifier.poll())
+                    return self._json(app.notifier.state())
+                if url.path == "/api/scan/status":
+                    return self._json(app.scan.status())
+                if url.path == "/api/scan/shot":  # 빌드 화면 읽기 때 찍은 게임 화면 (글 이미지로)
+                    return self._json({"ok": bool(app.scan.shot), "image": app.scan.shot,
+                                       "message": "" if app.scan.shot else "찍은 화면이 없어요."})
+                if url.path.startswith("/api/share/"):
+                    return self._json(self._share_get(url.path[len("/api/share/"):], q))
                 return self._json({"ok": False, "message": "없는 주소"}, 404)
             except Exception as e:  # noqa: BLE001
                 _log_error(e)
                 return self._json({"ok": False, "message": f"오류가 났어요: {e}"}, 500)
+
+        def _index(self) -> None:
+            """첫 화면: 고른 테마를 미리 넣어서 보낸다 (밝았다가 어두워지는 깜빡임 방지)"""
+            html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
+            theme = settings.load()["theme"]
+            if theme != "auto":
+                html = html.replace('<html lang="ko">', f'<html lang="ko" data-theme="{theme}">', 1)
+            self._send(200, html.encode("utf-8"), "text/html; charset=utf-8")
 
         def _static(self, name: str) -> None:
             f = (WEB_DIR / name).resolve()
@@ -374,7 +439,17 @@ def make_handler(app: AppState, token: str):
                 p = url.path
                 if p == "/api/ping":
                     app.last_ping, app.bye_at = time.time(), None
-                    return self._json({"ok": True})
+                    return self._json({"ok": True, "syncSeq": app.cloud.seq,
+                                       "syncError": app.cloud.error if app.cloud.state == "error" else "",
+                                       "notifySeq": app.notifier.seq, "notifyN": len(app.notifier.items),
+                                       "focusSeq": app.focus_seq})
+                if p == "/api/notify/read-all":
+                    return self._json(app.notifier.read_all())
+                if p == "/api/notify/popup":  # 윈도우 알림 켜기·끄기
+                    settings.update({"popup": bool(body.get("on"))})
+                    return self._json(app.notifier.state())
+                if p == "/api/sync/now":  # 지금 맞추기
+                    return self._json({"ok": True, **app.cloud.sync_once()})
                 if p == "/api/flag":
                     flags = store.set_flag(str(body["key"]), str(body["field"]), bool(body["value"]))
                     return self._json({"ok": True, "flags": flags})
@@ -399,6 +474,44 @@ def make_handler(app: AppState, token: str):
                     return self._json(app.import_excel(str(body.get("name", "")), base64.b64decode(body.get("data", ""))))
                 if p == "/api/catalog/update":
                     return self._json(app.update_catalog())
+                if p == "/api/settings":
+                    return self._json({"ok": True, "settings": settings.update(body)})
+                if p == "/api/market/open":  # 워프레임 마켓을 평소 쓰는 브라우저로
+                    kind, en = str(body.get("kind") or "home"), str(body.get("en") or "")
+                    if kind == "riven":
+                        url, found = market.riven_url(en)
+                    elif kind == "item":
+                        url, found = market.item_url(en)
+                    else:
+                        url, found = market.SITE, True
+                    import webbrowser
+                    if not os.environ.get("WFMS_NO_WINDOW"):
+                        webbrowser.open(url)
+                    return self._json({"ok": True, "url": url, "found": found})
+                if p == "/api/diag/report":  # 문제 신고용 파일 (zip) 만들기
+                    fail = world._cache.get("fail")
+                    ws_state = {"ok": world._cache.get("ws") is not None, "error": net.describe(fail) if fail else None,
+                                "detail": f"{type(fail).__name__}: {fail}"[:300] if fail else None}
+                    note = str(body.get("note", ""))[:2000]
+                    why = ""
+                    if body.get("mode", "post") == "post" and share.enabled():  # 커뮤니티 '버그 신고'에 바로 올리기
+                        try:
+                            return self._json({"ok": True, "posted": True, **diag.post(note, ws_state)})
+                        except share.ShareError as e:
+                            why = str(e)  # 못 올리면 파일로
+                    try:
+                        res = diag.make(note, ws_state)
+                    except OSError as e:
+                        return self._json({"ok": False, "message": f"파일을 만들지 못했어요: {e}"})
+                    diag.reveal(res["path"])
+                    return self._json({"ok": True, "posted": False, "postError": why, **res})
+                if p == "/api/share/files-zip":  # 신고 글의 파일·사진을 zip 으로 받기
+                    try:
+                        res = diag.save_post_files(str(body.get("id", "")))
+                    except (share.ShareError, OSError, ValueError) as e:
+                        return self._json({"ok": False, "message": f"파일을 받지 못했어요: {e}"})
+                    diag.reveal(res["path"])
+                    return self._json({"ok": True, **res})
                 if p == "/api/open-folder":
                     winutil.open_folder(ocr.debug_dir() if body.get("sub") == "ocr" else paths.user_dir())
                     return self._json({"ok": True})
@@ -416,12 +529,98 @@ def make_handler(app: AppState, token: str):
                     return self._json(app.riven.open_overlay())
                 if p == "/api/overlay/close":
                     return self._json(app.riven.close_overlay())
+                if p == "/api/scan/start":
+                    return self._json(app.scan.start(body.get("groups") or None))
+                if p == "/api/scan/later":
+                    return self._json(app.scan.later(body.get("groups") or None, float(body.get("delay") or 5)))
+                if p == "/api/scan/cancel":
+                    return self._json(app.scan.cancel())
+                if p.startswith("/api/share/"):
+                    return self._json(self._share_post(p[len("/api/share/"):], body))
                 return self._json({"ok": False, "message": "없는 주소"}, 404)
-            except ValueError as e:
+            except (ValueError, share.ShareError) as e:
                 return self._json({"ok": False, "message": str(e)}, 400)
             except Exception as e:  # noqa: BLE001
                 _log_error(e)
                 return self._json({"ok": False, "message": f"오류가 났어요: {e}"}, 500)
+
+        # ---------------------------------------------------------- 커뮤니티
+        def _share_get(self, action: str, q: dict) -> dict:
+            one = lambda k, d="": q.get(k, [d])[0]  # noqa: E731
+            try:
+                if action == "status":
+                    return {"ok": True, "enabled": share.enabled(), "me": share.me(),
+                            "admin": share.is_admin(force=one("fresh") == "1") if share.enabled() else False}
+                if action == "mods":
+                    return share.mod_data()
+                if action == "accounts":  # (관리자) 비밀번호를 정한 계정들
+                    return {"ok": True, "accounts": share.list_accounts()}
+                if action == "admin-sql":
+                    return {"ok": True, "sql": share.admin_sql()}
+                if action == "posts":
+                    res = share.list_posts(board=one("board") or None, item=one("item") or None, slot=one("slot") or None,
+                                           q=one("q") or None, sort=one("sort", "new"), mine=one("mine") == "1",
+                                           limit=int(one("limit", "30")), offset=int(one("offset", "0")))
+                    return {"ok": True, **res}
+                if action == "post":
+                    res = share.get_post(one("id"))
+                    try:
+                        app.notifier.saw_post(res["post"], res["comments"])  # 열어 본 글은 알림에서 읽음으로
+                    except Exception as e:  # noqa: BLE001 - 알림 기록 실패가 글 보기를 막으면 안 됨
+                        _log_error(e)
+                    return {"ok": True, **res}
+            except share.ShareError as e:
+                return {"ok": False, "message": str(e)}
+            raise ValueError("없는 동작")
+
+        def _share_post(self, action: str, body: dict) -> dict:
+            try:
+                if action == "save":
+                    board = str(body.get("board", "build"))
+                    images = body.get("images")  # None 이면 이미지는 그대로
+                    if images is not None:
+                        share.clean_images(images)  # 글을 올리기 전에 이미지부터 확인
+                    if body.get("id"):
+                        share.update(str(body["id"]), body, board, body.get("slot"))
+                        post_id = str(body["id"])
+                    else:
+                        post_id = share.create(board, body, str(body.get("item_key") or ""), str(body.get("item_name") or ""),
+                                               str(body.get("slot") or ""))
+                    res = {"ok": True, "id": post_id}
+                    if images is not None and (images or body.get("id")):
+                        try:
+                            res["images"] = share.set_images(post_id, images)
+                        except share.ShareError as e:  # 글은 올라갔고 이미지만 실패
+                            res["imageError"] = str(e)
+                    return res
+                if action == "delete":
+                    share.delete(str(body["id"]))
+                    return {"ok": True}
+                if action == "comment":
+                    return {"ok": True, "id": share.add_comment(str(body["post_id"]), str(body.get("body", "")))}
+                if action == "comment/delete":
+                    share.delete_comment(str(body["id"]))
+                    return {"ok": True}
+                if action == "like":
+                    return {"ok": True, **share.toggle_like(str(body["post_id"]))}
+                if action == "reset-account":  # (관리자) 비밀번호 초기화
+                    return {"ok": share.reset_account(str(body.get("account", "")))}
+                if action == "pin":
+                    share.set_pinned(str(body["post_id"]), bool(body.get("on")))
+                    return {"ok": True}
+                if action == "solve":
+                    share.set_solved(str(body["post_id"]), bool(body.get("on")), body.get("comment_id") or None)
+                    return {"ok": True}
+                if action == "link":
+                    res = share.link_account(str(body.get("password") or ""))
+                    if res.get("ok"):
+                        app.cloud.kick(0.5)  # 바로 체크 맞추기 (이 PC 것 + 다른 PC 것 합치기)
+                    return res
+                if action == "unlink":
+                    return share.unlink_account()
+            except share.ShareError as e:
+                return {"ok": False, "message": str(e)}
+            raise ValueError("없는 동작")
 
         def _chores(self, action: str, body: dict) -> dict:
             if action == "bump":
@@ -436,6 +635,9 @@ def make_handler(app: AppState, token: str):
                 return chores.set_pulses(body)
             if action == "reset":
                 return chores.reset_defaults()
+            if action == "order":
+                return chores.reorder([str(x) for x in body.get("order") or []],
+                                      [str(x) for x in body["side"]] if isinstance(body.get("side"), list) else None)
             raise ValueError("없는 동작")
 
     return Handler
@@ -461,6 +663,7 @@ def _running_url() -> str | None:
 
 
 def serve(open_window: bool = True, port: int = 0) -> None:
+    update.cleanup_after_update()  # 업데이트로 새로 켜졌으면 남은 update exe 지우기
     existing = _running_url()
     if existing:
         if open_window:
@@ -468,6 +671,8 @@ def serve(open_window: bool = True, port: int = 0) -> None:
         return
 
     app = AppState()
+    app.cloud.start()
+    app.notifier.start()
     token = secrets.token_urlsafe(18)
     server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(app, token))
     server.daemon_threads = True
@@ -499,6 +704,8 @@ def serve(open_window: bool = True, port: int = 0) -> None:
         if app.login:
             app.login.stop()
         app.riven.close_overlay()
+        app.scan.cancel()
+        winutil.tray_close()
         server.shutdown()
         try:
             info = json.loads(_info_file().read_text(encoding="utf-8"))

@@ -115,6 +115,21 @@ def cdp_call(port: int, path: str, method: str, params: dict | None = None, time
             pass
 
 
+def bring_to_front(port: int) -> bool:
+    """로그인 창이 프로그램 창 뒤에 숨어 뜨는 일이 있어서, 앞으로 꺼낸다 (실패해도 그만)."""
+    import urllib.request
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/json/list", timeout=3) as r:
+            targets = json.loads(r.read().decode("utf-8"))
+        page = next((t for t in targets if t.get("type") == "page"), None)
+        if not page:
+            return False
+        cdp_call(port, f"/devtools/page/{page['id']}", "Page.bringToFront")
+        return True
+    except (OSError, ValueError, ConnectionError, RuntimeError, StopIteration, KeyError):
+        return False
+
+
 def account_id_from_cookies(cookies: list[dict], domain: str = COOKIE_DOMAIN) -> str | None:
     for c in cookies:
         if c.get("name") != COOKIE_NAME or not str(c.get("domain", "")).lstrip(".").endswith(domain):
@@ -189,7 +204,9 @@ class LoginWindow:
                 continue
             try:
                 cookies = cdp_call(conn[0], conn[1], "Storage.getCookies").get("cookies", [])
-                self.state = "waiting"
+                if self.state != "waiting":
+                    self.state = "waiting"
+                    bring_to_front(conn[0])
             except (OSError, ConnectionError, RuntimeError, ValueError):
                 if self.proc and self.proc.poll() is not None:
                     self.state, self.message = "closed", "창이 닫혔어요."

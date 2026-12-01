@@ -43,6 +43,7 @@
     if (v === "riven" && !loaded.riven) initRiven();
     if (v === "riven") loadSession();
     if (v === "chores") loadChores();
+    document.dispatchEvent(new CustomEvent("wf:view", { detail: v }));
     window.scrollTo(0, 0);
   }
 
@@ -69,11 +70,15 @@
     $(".world-grid").hidden = !w || !w.ok;
     if (!w || !w.ok) {
       err.hidden = false;
-      err.textContent = w?.message || "월드 정보를 받지 못했어요. 인터넷 연결을 확인해 주세요.";
+      err.innerHTML = `${esc(w?.message || "월드 정보를 받지 못했어요. 인터넷 연결을 확인해 주세요.")}
+        <div class="err-detail">1분마다 다시 시도해요.${w?.detail ? ` · ${esc(w.detail)}` : ""}</div>`;
       return;
     }
     err.hidden = !w.error;
-    if (w.error) err.textContent = `${w.error} (마지막으로 받은 정보를 보여 줘요)`;
+    if (w.error) {
+      err.innerHTML = `${esc(w.error)}
+        <div class="err-detail">마지막으로 받은 정보를 보여 줘요 · 1분마다 다시 시도해요${w.detail ? ` · ${esc(w.detail)}` : ""}</div>`;
+    }
     $("#worldWhen").textContent = `${new Date(w.fetchedAt).toLocaleTimeString("ko-KR", { hour: "numeric", minute: "2-digit" })} 기준`;
     renderFissures();
     renderArb();
@@ -94,7 +99,8 @@
     });
     const list = all.filter(pick[fisKind]);
     if (!list.length) {
-      $("#fissureList").innerHTML = `<div class="muted-box">지금은 열린 균열이 없어요.</div>`;
+      $("#fissureList").innerHTML = `<div class="muted-box">${WORLD.error && WORLD.stale
+        ? "받은 정보가 오래돼서 지금 열린 균열을 알 수 없어요. 새로 받으면 바로 보여 줄게요." : "지금은 열린 균열이 없어요."}</div>`;
       return;
     }
     let html = "";
@@ -117,6 +123,17 @@
     return `<div class="panel-head"><h2>${title}</h2>${sub ? `<span class="panel-sub">${sub}</span>` : ""}</div>${body}`;
   }
 
+  // 중재 티어 (Arbitration Goons·arbi.guide 의 비투스 정수/분 기준, 목록에 없는 곳은 F)
+  const ARB_TIP = "중재 티어: arbi.guide(Arbitration Goons)의 비투스 정수 획득 효율 기준. S가 가장 좋고, 목록에 없는 곳은 F";
+  const arbTier = (t) => (t ? `<span class="tier ${esc(t[0])}" title="${ARB_TIP}">${esc(t)}</span>` : "");
+  function arbWhen(ms) {  // 오늘이면 시각만, 내일이면 '내일 …'
+    const d = new Date(ms), now = new Date();
+    const t = d.toLocaleTimeString("ko-KR", { hour: "numeric", minute: "2-digit" });
+    const days = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 86400000);
+    return days <= 0 ? t : days === 1 ? `내일 ${t}` : `${d.getMonth() + 1}/${d.getDate()} ${t}`;
+  }
+  const arbLine = (n) => `<div><span class="time">${arbWhen(n.start)}</span> ${arbTier(n.tier)} ${esc(n.mission)} · ${esc(n.node)}</div>`;
+
   function renderArb() {
     const a = WORLD.arbitration || {};
     let body;
@@ -124,8 +141,10 @@
       body = `<div class="muted-box">${WORLD.arbysOk ? "지금 중재 정보가 없어요." : "중재 일정을 받지 못했어요. 잠시 뒤 새로 고침해 주세요."}</div>`;
     } else {
       const c = a.current;
-      body = `<div class="big-line"><b>${esc(c.mission)}</b> <span>${esc(c.node)}</span> <span class="tag">${esc(c.enemy)}</span></div>
-        <div class="next-list">${(a.next || []).map((n) => `<div><span class="time">${new Date(n.start).toLocaleTimeString("ko-KR", { hour: "numeric", minute: "2-digit" })}</span> ${esc(n.mission)} · ${esc(n.node)}</div>`).join("")}</div>`;
+      body = `<div class="big-line">${arbTier(c.tier)} <b>${esc(c.mission)}</b> <span>${esc(c.node)}</span> <span class="tag">${esc(c.enemy)}</span></div>
+        <div class="next-list">${(a.next || []).map(arbLine).join("")}</div>
+        ${(a.best || []).length ? `<div class="next-list arb-best"><div class="arb-best-h">다음 S·A 티어</div>${a.best.map(arbLine).join("")}</div>` : ""}
+        ${c.tier ? `<div class="arb-note">티어: arbi.guide 기준 비투스 정수 효율 (S가 가장 좋음)</div>` : ""}`;
     }
     $("#arbPanel").innerHTML = panel("중재", a.current ? until(a.current.expiry) : "", body);
   }
@@ -147,8 +166,8 @@
     const body = s
       ? `<div class="boss">${esc(s.boss)}${s.faction ? ` <span class="tag">${esc(s.faction)}</span>` : ""}</div>
         <ol class="stage-list">${s.missions.map((m) => `<li><b>${esc(m.mission)}</b> · ${esc(m.node)}<div class="mod" title="${esc(m.desc)}">${esc(m.modifier)}</div></li>`).join("")}</ol>`
-      : `<div class="muted-box">소티 정보가 없어요.</div>`;
-    $("#sortiePanel").innerHTML = panel("소티", s ? until(s.expiry) : "", body);
+      : `<div class="muted-box">출격 정보가 없어요.</div>`;
+    $("#sortiePanel").innerHTML = panel("출격", s ? until(s.expiry) : "", body);
   }
 
   function renderArchon() {
@@ -156,8 +175,8 @@
     const body = s
       ? `<div class="boss">${esc(s.boss)}</div>
         <ol class="stage-list">${s.missions.map((m) => `<li><b>${esc(m.mission)}</b> · ${esc(m.node)}</li>`).join("")}</ol>`
-      : `<div class="muted-box">아르콘 사냥 정보가 없어요.</div>`;
-    $("#archonPanel").innerHTML = panel("아르콘 사냥", s ? until(s.expiry) : "", body);
+      : `<div class="muted-box">집정관 사냥 정보가 없어요.</div>`;
+    $("#archonPanel").innerHTML = panel("집정관 사냥", s ? until(s.expiry) : "", body);
   }
 
   function renderBaro() {
@@ -216,7 +235,8 @@
   const norm = (s) => String(s || "").toLowerCase().replace(/[\s\-·'’]/g, "");
   function renderPick(text) {
     const n = norm(text);
-    const list = (n ? WEAPONS.filter((w) => norm(w.ko).includes(n) || norm(w.name).includes(n)) : WEAPONS).slice(0, 40);
+    const list = (n ? WEAPONS.filter((w) => norm(w.ko).includes(n) || norm(w.name).includes(n)
+      || (w.alias || []).some((a) => norm(a).includes(n))) : WEAPONS).slice(0, 40);
     pickIdx = -1;
     $("#rivenList").innerHTML = list.length
       ? list.map((w) => `<div class="pick" role="option" data-name="${esc(w.name)}"><b>${esc(w.ko)}</b><span>${esc(w.name)} · ${esc(WT[w.wtype] || w.wtype)}</span></div>`).join("")
@@ -271,7 +291,8 @@
       const w = INFO.weapon;
       const rec = INFO.recommend;
       const pct = (v) => `${Math.round((v || 0) * 1000) / 10}%`;
-      wEl.innerHTML = `<div class="r-name"><b>${esc(w.ko)}</b><span>${esc(w.name)}</span></div>
+      wEl.innerHTML = `<div class="r-name"><b>${esc(w.ko)}</b><span>${esc(w.name)}</span>
+          <button class="btn small ghost" type="button" data-market="${esc(w.name)}" data-market-kind="riven" data-market-label="${esc(w.ko)}">마켓 리벤 경매 ↗</button></div>
         <div class="r-stats">
           <span class="tag">${esc(WT[w.wtype] || w.wtype)}</span>
           ${rec.crit ? `<span class="tag hot">치명타 무기</span>` : ""}${rec.status ? `<span class="tag hot">상태이상 무기</span>` : ""}
@@ -392,6 +413,7 @@
     return `<div class="grade-box ${g.goal ? "goal" : ""}">
       ${title ? `<div class="gb-title">${esc(title)}</div>` : ""}
       <div class="gb-meta">랭크 ${g.rank}${g.rankGuessed ? " (값으로 추정)" : ""} · 좋은 옵션 ${g.buffs}개${g.curse ? " + 마이너스" : ""}</div>
+      ${g.note ? `<div class="gb-note">${esc(g.note)}</div>` : ""}
       <table class="grade-t"><tbody>${rows}</tbody></table>
       ${g.verdict ? `<div class="verdict">${esc(g.verdict)}</div>` : ""}
     </div>`;
@@ -414,6 +436,7 @@
           ? `<button class="btn" type="button" data-act="close">판정 창 닫기</button>`
           : `<button class="btn primary" type="button" data-act="open" ${ocrOk ? "" : "disabled"}>판정 창 띄우기</button>`}
         <button class="btn ghost" type="button" data-act="folder">인식 기록 폴더</button>
+        <button class="btn ghost" type="button" data-act="report" title="잘 안 읽혔을 때: 읽은 화면·기록을 zip으로 묶어요">신고용 파일 만들기</button>
       </div>
       <p class="fine">화면에 보이는 글자만 읽어요. 게임 파일이나 메모리는 건드리지 않고, 게임에 키 입력도 보내지 않아요.</p>`;
   }
@@ -422,6 +445,7 @@
     const b = e.target.closest("[data-act]");
     if (!b) return;
     if (b.dataset.act === "folder") return api("/api/open-folder", { sub: "ocr" });
+    if (b.dataset.act === "report") return window.WF.openReport(`리벤 읽기가 이상해요: ${SESSION?.weapon || ""}\n`);
     b.disabled = true;
     SESSION = await api(b.dataset.act === "open" ? "/api/overlay/open" : "/api/overlay/close", {});
     if (b.dataset.act === "open" && SESSION.overlay) toast("판정 창을 띄웠어요. 게임으로 돌아가 리벤 순환 화면에서 F9를 누르세요.", "ok", 6000);
@@ -460,7 +484,14 @@
     b.textContent = n;
   }
 
-  function choreRow(it) {
+  // 항목이 원래 들어가는 칸
+  function secOf(it) {
+    if (it.cycle === "daily") return "daily";
+    if (it.cycle === "hours") return "hours";
+    return it.group === "exchange" ? "wex" : "wmi";
+  }
+
+  function choreRow(it, inSide = false) {
     let ctl;
     let info = it.note ? `<span class="note">${esc(it.note)}</span>` : "";
     if (it.cycle === "tickets") {
@@ -486,9 +517,12 @@
     const grad = it.graduated
       ? `<button type="button" class="btn small ghost" data-act="ungrad">되돌리기</button>`
       : it.canGraduate ? `<button type="button" class="btn small ghost" data-act="grad" title="보상을 다 모았으면 목록에서 빼요">졸업</button>` : "";
-    return `<div class="chore ${choreDone(it) && !it.graduated ? "done" : ""} ${it.graduated ? "grad" : ""}" data-id="${esc(it.id)}">
-      ${it.graduated ? `<span class="grad-badge">졸업</span>` : ctl}
-      <div class="c-body"><div class="c-name">${esc(it.name)}</div><div class="c-info">${info}</div></div>
+    const cyc = { daily: "일일", weekly: "주간", hours: `${it.hours}시간`, tickets: "입장권" }[it.cycle] || "";
+    const grip = it.graduated ? "" : `<span class="grip" data-grip title="끌어서 순서 바꾸기·오른쪽으로 옮기기" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="9" cy="6" r="1.4"/><circle cx="15" cy="6" r="1.4"/><circle cx="9" cy="12" r="1.4"/><circle cx="15" cy="12" r="1.4"/><circle cx="9" cy="18" r="1.4"/><circle cx="15" cy="18" r="1.4"/></svg></span>`;
+    const done = choreDone(it) && !it.graduated && it.cycle !== "tickets";  // 입장권은 남아 있어도 '할 만큼 함'이라 줄 긋지 않음
+    return `<div class="chore ${done ? "done" : ""} ${it.graduated ? "grad" : ""}" data-id="${esc(it.id)}" data-sec="${secOf(it)}">
+      ${grip}${it.graduated ? `<span class="grad-badge">졸업</span>` : ctl}
+      <div class="c-body"><div class="c-name">${esc(it.name)}${inSide ? ` <span class="tag cyc">${cyc}</span>` : ""}</div><div class="c-info">${info}</div></div>
       <div class="c-acts">${grad}<button type="button" class="icon-btn edit" data-act="edit" aria-label="편집">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"/></svg></button></div>
     </div>`;
@@ -497,25 +531,31 @@
   function renderChores() {
     const items = CH.items;
     const active = items.filter((x) => !x.graduated);
+    const main = active.filter((x) => x.col !== "side");
+    const side = active.filter((x) => x.col === "side");
     const sections = [
-      ["일일", "매일 오전 9시 초기화", active.filter((x) => x.cycle === "daily")],
-      ["시간마다", "체크한 때부터 시간을 세요", active.filter((x) => x.cycle === "hours")],
-      ["주간 교환", "월요일 오전 9시 초기화", active.filter((x) => (x.cycle === "weekly" || x.cycle === "tickets") && x.group === "exchange")],
-      ["주간 미션", "월요일 오전 9시 초기화", active.filter((x) => (x.cycle === "weekly" || x.cycle === "tickets") && x.group !== "exchange")],
+      ["daily", "일일", "매일 오전 9시 초기화", main.filter((x) => secOf(x) === "daily")],
+      ["hours", "시간마다", "체크한 때부터 시간을 세요", main.filter((x) => secOf(x) === "hours")],
+      ["wex", "주간 교환", "월요일 오전 9시 초기화", main.filter((x) => secOf(x) === "wex")],
+      ["wmi", "주간 미션", "월요일 오전 9시 초기화", main.filter((x) => secOf(x) === "wmi")],
     ];
-    let html = sections.filter((s) => s[2].length).map(([t, sub, list]) => {
+    let html = sections.filter((s) => s[3].length).map(([key, t, sub, list]) => {
       const done = list.filter(choreDone).length;
       return `<section class="panel chore-sec"><div class="panel-head"><h2>${t} <small>${sub}</small></h2><span class="panel-sub">${done}/${list.length}</span></div>
-        ${list.map(choreRow).join("")}</section>`;
+        <div class="chore-list" data-list="${key}">${list.map((it) => choreRow(it)).join("")}</div></section>`;
     }).join("");
     const grads = items.filter((x) => x.graduated);
     if (grads.length) {
       html += `<details class="panel chore-sec grad-sec" ${store.get("wfms.gradOpen") === "1" ? "open" : ""}><summary><h2>졸업한 항목 <small>${grads.length}개 · 할 일에서 빠져 있어요</small></h2></summary>
-        ${grads.map(choreRow).join("")}</details>`;
+        ${grads.map((it) => choreRow(it)).join("")}</details>`;
     }
     if (!items.length) html = `<div class="muted-box">항목이 없어요. [+ 항목 추가]로 넣거나 <button class="linklike" type="button" data-act="reset">기본 목록 되돌리기</button></div>`;
     else html += `<div class="fine center"><button class="linklike" type="button" data-act="reset">기본 목록으로 되돌리기</button></div>`;
     $("#choreLists").innerHTML = html;
+    const sdone = side.filter(choreDone).length;
+    $("#choreSide").innerHTML = `<div class="panel-head"><h2>자주 보는 숙제</h2><span class="panel-sub">${side.length ? `${sdone}/${side.length}` : ""}</span></div>
+      <div class="chore-list" data-list="side">${side.map((it) => choreRow(it, true)).join("")}</div>
+      <div class="fine side-hint">${side.length ? "왼쪽 숙제의 점 6개(⋮⋮)를 끌어다 놓으면 여기로 옮겨져요." : "왼쪽 숙제의 점 6개(⋮⋮)를 끌어다 여기에 놓으면 따로 모아 볼 수 있어요."}</div>`;
     const sm = CH.summary;
     $("#choresSummary").textContent = `일일 ${sm.daily.done}/${sm.daily.total} · 주간 ${sm.weekly.done + sm.tickets.done}/${sm.weekly.total + sm.tickets.total}`;
     $("#resetLine").innerHTML = `<span>일일 초기화 <b>${esc(clock(CH.reset.daily))}</b> (${until(CH.reset.daily)} 뒤)</span>
@@ -523,6 +563,66 @@
     renderPulses();
     renderBadge();
     tick();
+  }
+
+  // ------------------------------------------------------------------ 숙제 끌어서 옮기기
+  let dragEl = null;
+  const dropLine = document.createElement("div");
+  dropLine.className = "drop-line";
+
+  function canDrop(row, list) {
+    const target = list.dataset.list;
+    const fromSide = !!row.closest('[data-list="side"]');
+    if (target === "side") return true;                // 어디서든 오른쪽으로
+    if (fromSide) return true;                         // 오른쪽 → 왼쪽(원래 칸으로 돌아감)
+    return row.dataset.sec === target;                 // 왼쪽 안에서는 같은 칸끼리만
+  }
+
+  function bindDrag() {
+    const roots = [$("#choreLists"), $("#choreSide")];
+    roots.forEach((root) => {
+      root.addEventListener("mousedown", (e) => {
+        const g = e.target.closest("[data-grip]");
+        if (g) g.closest(".chore").draggable = true;
+      });
+      root.addEventListener("dragstart", (e) => {
+        const row = e.target.closest(".chore");
+        if (!row || !row.draggable) return;
+        dragEl = row;
+        e.dataTransfer.effectAllowed = "move";
+        try { e.dataTransfer.setData("text/plain", row.dataset.id); } catch { /* 무시 */ }
+        setTimeout(() => row.classList.add("dragging"), 0);
+        document.body.classList.add("chore-dragging");
+      });
+      root.addEventListener("dragend", () => {
+        if (dragEl) { dragEl.classList.remove("dragging"); dragEl.draggable = false; }
+        dragEl = null;
+        dropLine.remove();
+        document.body.classList.remove("chore-dragging");
+        $$(".chore-list.drop-ok, .chore-list.drop-no").forEach((l) => l.classList.remove("drop-ok", "drop-no"));
+      });
+      root.addEventListener("dragover", (e) => {
+        if (!dragEl) return;
+        const list = e.target.closest(".chore-list");
+        $$(".chore-list.drop-ok, .chore-list.drop-no").forEach((l) => l !== list && l.classList.remove("drop-ok", "drop-no"));
+        if (!list) return;
+        if (!canDrop(dragEl, list)) { list.classList.add("drop-no"); dropLine.remove(); return; }
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "move";
+        list.classList.add("drop-ok");
+        const rows = [...list.querySelectorAll(".chore:not(.dragging)")];
+        const after = rows.find((r) => { const b = r.getBoundingClientRect(); return e.clientY < b.top + b.height / 2; });
+        if (after) list.insertBefore(dropLine, after); else list.appendChild(dropLine);
+      });
+      root.addEventListener("drop", async (e) => {
+        if (!dragEl || !dropLine.parentElement) return;
+        e.preventDefault();
+        dropLine.replaceWith(dragEl);
+        const order = [...$("#choreLists").querySelectorAll(".chore[data-id]"), ...$("#choreSide").querySelectorAll(".chore[data-id]")].map((r) => r.dataset.id);
+        const side = [...$("#choreSide").querySelectorAll(".chore[data-id]")].map((r) => r.dataset.id);
+        await choreAction("/api/chores/order", { order, side });
+      });
+    });
   }
 
   function renderPulses() {
@@ -606,6 +706,7 @@
     f.cap.value = v.cap || 6;
     f.group.value = v.group === "exchange" ? "exchange" : "mission";
     f.canGraduate.checked = !!v.canGraduate;
+    f.side.checked = v.col === "side";
     f.note.value = v.note || "";
     $("#choreTitle").textContent = it ? "항목 편집" : "항목 추가";
     const del = $("#choreDelete");
@@ -676,6 +777,8 @@
       if (e.target.classList?.contains("grad-sec")) store.set("wfms.gradOpen", e.target.open ? "1" : "0");
     }, true);
     $("#pulsePanel").onclick = onChoreClick;
+    $("#choreSide").onclick = onChoreClick;
+    bindDrag();
     $("#choreAdd").onclick = () => openChoreForm(null);
     $("#choreForm").cycle.onchange = syncCycleFields;
     $("#choreForm").onsubmit = async (e) => {
@@ -684,7 +787,7 @@
       const body = {
         id: f.id.value || undefined, name: f.name.value.trim(), cycle: f.cycle.value, max: Number(f.max.value) || 1,
         hours: Number(f.hours.value) || 8, perWeek: Number(f.perWeek.value) || 3, cap: Number(f.cap.value) || 6,
-        group: f.group.value, canGraduate: f.canGraduate.checked, note: f.note.value.trim(),
+        group: f.group.value, canGraduate: f.canGraduate.checked, note: f.note.value.trim(), col: f.side.checked ? "side" : "main",
       };
       if (!body.name) return;
       if (body.cycle === "tickets" && body.cap < body.perWeek) return toast("최대 보관은 매주 받는 장수보다 커야 해요.", "warn");
@@ -703,10 +806,12 @@
   bind();
   setInterval(tick, 1000);
   // 월드는 열려 있을 때 1분마다, 숙제는 5분마다 (초기화 시각이 지나면 저절로 0으로)
-  setInterval(() => { if (view === "world") loadWorld(false); }, 60000);
+  setInterval(() => { if (view === "world" || WORLD?.error || (WORLD && !WORLD.ok)) loadWorld(false); }, 60000);
+  window.addEventListener("wf-synced", () => { if (view === "chores") loadChores(); else api("/api/chores").then((r) => { CH = r; renderBadge(); }); });
   setInterval(() => { if (view === "chores") loadChores(); else api("/api/chores").then((r) => { CH = r; renderBadge(); }); }, 300000);
   api("/api/chores").then((r) => { CH = r; renderBadge(); }).catch(() => {});
   setTimeout(checkUpdate, 1500);
+  setInterval(() => { if ($("#updateBar").hidden) checkUpdate(); }, 3600 * 1000);  // 켜 둔 동안에도 1시간마다
   const saved = store.get("wfms.view");
   if (saved && saved !== "collection" && $(`#view-${saved}`)) setView(saved);
 })();

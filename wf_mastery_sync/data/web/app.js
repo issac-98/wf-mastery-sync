@@ -6,7 +6,12 @@
     { id: "primary", name: "주무기" },
     { id: "secondary", name: "보조무기" },
     { id: "melee", name: "근접무기" },
+    { id: "companion", name: "동반자" },
+    { id: "companion_weapon", name: "동반자 무기" },
+    { id: "archwing", name: "아크윙" },
+    { id: "archweapon", name: "아크윙 무기" },
   ];
+  const MAIN_SLOTS = new Set(["warframe", "primary", "secondary", "melee"]);
   const CATS = ["프라임", "인카논", "쿠바", "코다", "일반", "신규"];
   const TIER_ORDER = { "S+": 0, S: 1, A: 2, B: 3, C: 4, D: 5 };
   const $ = (s, el = document) => el.querySelector(s);
@@ -132,7 +137,8 @@
   function baseRows() {
     const q = ui.q.trim().toLowerCase();
     if (!q) return ITEMS.filter((r) => r.slot === ui.slot);
-    return ITEMS.filter((r) => (r.ko || "").toLowerCase().includes(q) || r.en.toLowerCase().includes(q));
+    return ITEMS.filter((r) => (r.ko || "").toLowerCase().includes(q) || r.en.toLowerCase().includes(q)
+      || (r.alias || []).some((a) => a.toLowerCase().includes(q)));
   }
 
   function filtered() {
@@ -167,6 +173,34 @@
     return img
       ? `<div class="${cls}"><img src="${esc(img)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.replaceWith(document.createTextNode('${ch}'))"></div>`
       : `<div class="${cls}">${ch}</div>`;
+  }
+
+  // 다른 무기의 재료인데 그 무기를 아직 완료 안 했으면 '팔지 마세요'
+  const pendingFor = (r) => (r.neededFor || []).filter((n) => !n.done);
+  // 받침에 맞는 조사 ('은/는', '을/를', '이/가', '과/와'). 한글이 아니면 '은(는)' 처럼 둘 다
+  function josa(word, pair) {
+    const [a, b] = pair.split("/");
+    const c = String(word || "").trim().slice(-1).charCodeAt(0);
+    if (c >= 0xac00 && c <= 0xd7a3) return (c - 0xac00) % 28 ? a : b;
+    return `${a}(${b})`;
+  }
+  function keepBadge(r) {
+    const p = pendingFor(r);
+    if (!p.length) return "";
+    const names = p.map((n) => n.ko).join(", ");
+    return `<span class="tag keep" title="${esc(names)} 만들 때 재료로 들어가요. 아직 완료하지 않았으니 팔지 마세요.">재료 · 팔지 마세요</span>`;
+  }
+  function ingredientHTML(r) {
+    const p = pendingFor(r);
+    const done = (r.neededFor || []).filter((n) => n.done);
+    const needs = r.needs || [];
+    if (!p.length && !done.length && !needs.length) return "";
+    const link = (n) => `<button type="button" class="linklike" data-goto="${esc(n.key)}">${esc(n.ko)}</button>`;
+    return `<div class="d-sec"><h3>다른 무기와의 관계</h3>
+      ${p.length ? `<div class="d-box keep-box"><b>팔지 마세요</b> — ${p.map((n) => `${link(n)}${n.count > 1 ? ` (${n.count}개)` : ""}`).join(", ")} 만들 때 재료로 들어가요. 아직 완료(마스터리)하지 않았어요.</div>` : ""}
+      ${done.length ? `<div class="fine">${done.map(link).join(", ")}${josa(done[done.length - 1].ko, "은/는")} 이미 완료해서 이 무기를 재료로 남겨 둘 필요는 없어요.</div>` : ""}
+      ${needs.length ? `<div class="d-box">만들려면 이 무기가 필요해요: ${needs.map((n) => `${link(n)}${n.count > 1 ? ` ${n.count}개` : ""}${n.owned ? " <span class=\"tag\">보유</span>" : ""}`).join(", ")}<div class="fine">완성하면 재료 무기는 없어져요. 재료 무기를 먼저 마스터리해 두면 좋아요.</div></div>` : ""}
+    </div>`;
   }
 
   function statusPill(m, synced) {
@@ -221,11 +255,11 @@
     }
     const pct = !synced ? 0 : r.status === "mastered" ? 100 : r.maxRank ? Math.round(((r.rank || 0) / r.maxRank) * 100) : 0;
     const slotName = ui.q.trim() ? SLOTS.find((s) => s.id === r.slot)?.name : "";
-    const sub = [slotName, r.en, r.category, r.mr != null ? `MR ${r.mr}` : ""].filter(Boolean).map(esc).join(" · ");
+    const sub = [slotName, r.en, MAIN_SLOTS.has(r.slot) ? r.category : r.wtype || r.category, r.mr ? `MR ${r.mr}` : ""].filter(Boolean).map(esc).join(" · ");
     return `<article class="card ${state === "done" && synced ? "done" : ""}" tabindex="0" data-key="${esc(r.key)}">
       ${thumb(r.image, r.ko || r.en)}
       <div>
-        <div class="c-title"><span class="ko">${esc(r.ko || r.en)}</span>${tierBadge(r.tier)}${r.new ? `<span class="tag new">신규</span>` : ""}</div>
+        <div class="c-title"><span class="ko">${esc(r.ko || r.en)}</span>${tierBadge(r.tier)}${r.new ? `<span class="tag new">신규</span>` : ""}${keepBadge(r)}</div>
         <div class="c-sub">${sub}</div>
         <div class="bar ${pct === 100 ? "ok" : ""}"><i style="width:${pct}%"></i></div>
         <div class="c-foot">${statusPill(r, synced)}<div class="toggles">${r40Tog(r)}${tog(r.key, "owned", r.owned, "보유")}</div></div>
@@ -267,7 +301,7 @@
     const live = sources.filter((s) => s.kind !== "relic" || s.available);
     const vault = sources.filter((s) => s.kind === "relic" && !s.available);
     const row = (s) => `<tr class="${s.kind === "relic" && !s.available ? "vault" : ""}">
-      <td>${esc(s.where)}${s.kind === "relic" ? (s.available ? `<span class="badge live">지금 나옴</span>` : `<span class="badge vaulted">볼트</span>`) : ""}</td>
+      <td>${esc(s.where)}${s.kind === "relic" ? (s.available ? `<span class="badge live">지금 나옴</span>` : `<span class="badge vaulted">볼트</span>`) : ""}${s.note ? `<div class="src-note">${esc(s.note)}</div>` : ""}</td>
       <td class="r">${esc(s.rarity || "")}</td>
       <td class="p">${s.chance != null ? s.chance + "%" : ""}</td></tr>`;
     const shown = live.length ? live : vault.slice(0, 6);
@@ -277,19 +311,45 @@
       ${hidden.length ? `<button type="button" class="more">볼트된 렐릭 ${hidden.length}개 더 보기</button>` : ""}`;
   }
 
+  // 제작 재료 (설계도 하나로 만드는 데 드는 부품·자원·크레딧)
+  const num = (n) => Number(n).toLocaleString("ko-KR");
+  function buildTime(sec) {
+    if (!sec) return "";
+    if (sec >= 86400 && sec % 86400 === 0) return `${sec / 86400}일`;
+    if (sec >= 3600) return `${Math.round(sec / 360) / 10}시간`;
+    return `${Math.max(1, Math.round(sec / 60))}분`;
+  }
+  function recipeHTML(rc, dropParts) {
+    if (!rc || !(rc.parts || []).length) return "";
+    const isPart = new Set((dropParts || []).map((p) => (p.en || "").toLowerCase()));
+    const head = ["설계도", rc.credits ? `크레딧 ${num(rc.credits)}` : "", rc.time ? `제작 ${buildTime(rc.time)}` : ""].filter(Boolean).join(" · ");
+    const rows = rc.parts.map((p) => {
+      const comp = p.item || p.sub || isPart.has((p.en || "").toLowerCase());
+      const name = p.item ? `<button type="button" class="linklike" data-goto="${esc(p.item)}">${esc(p.ko)}</button>` : esc(p.ko);
+      const sub = p.sub ? `<div class="rc-sub">${p.sub.map(([k, n]) => `${esc(k)} ${num(n)}`).join(" · ")}${p.subCredits ? ` · 크레딧 ${num(p.subCredits)}` : ""}</div>` : "";
+      return `<li class="${comp ? "comp" : "res"}"><div class="rc-main"><span class="rc-name">${name}</span>
+        ${comp && p.n > 1 ? `<span class="tag multi">${p.n}개 필요</span>` : `<span class="rc-n">×${num(p.n)}</span>`}</div>${sub}</li>`;
+    }).join("");
+    return `<div class="d-sec"><h3>제작 재료 <span class="h-note">${esc(head)}</span></h3><div class="d-box"><ul class="recipe">${rows}</ul></div></div>`;
+  }
+
   function acqHTML(d) {
+    const need = {}, official = {};  // 부품 개수, 게임 공식 부품 이름 (제작 재료와 같은 이름으로)
+    for (const p of d.recipe?.parts || []) if (p.en) { need[p.en.toLowerCase()] = p.n; official[p.en.toLowerCase()] = p.ko; }
     const parts = (d.parts || []).map((p) => {
       const live = p.sources.some((s) => s.kind !== "relic" || s.available);
       const top = p.sources[0];
       const meta = top ? `${esc(top.where)}${top.chance != null ? " " + top.chance + "%" : ""}${p.sources.length > 1 ? ` 외 ${p.sources.length - 1}곳` : ""}` : "";
       return `<details class="part" ${live && d.parts.length <= 4 ? "open" : ""}>
-        <summary><span>${esc(p.name)}</span><span class="meta">${meta}</span></summary>${srcTable(p.sources)}</details>`;
+        <summary><span>${esc(official[(p.en || "").toLowerCase()] || p.name)}${need[(p.en || "").toLowerCase()] > 1 ? ` <span class="tag multi">${need[p.en.toLowerCase()]}개 필요</span>` : ""}</span><span class="meta">${meta}</span></summary>${srcTable(p.sources)}</details>`;
     }).join("");
     const direct = (d.direct || []).length
       ? `<details class="part" open><summary><span>완제품·설계도 받는 곳</span></summary>${srcTable(d.direct)}</details>` : "";
     return `<div class="d-sec"><h3>얻는 법</h3><div class="d-box"><ul class="how">${d.how.map((h) => `<li>${esc(h)}</li>`).join("")}</ul></div></div>
+      ${recipeHTML(d.recipe, d.parts)}
       ${parts || direct ? `<div class="d-sec"><h3>부품별 드롭 위치·확률</h3>${direct}${parts}</div>` : ""}
-      ${d.wiki ? `<div class="wiki-row"><a class="btn" href="${esc(d.wiki)}" target="_blank" rel="noopener">위키에서 자세히 보기 ↗</a></div>` : ""}`;
+      <div class="wiki-row">${d.wiki ? `<a class="btn" href="${esc(d.wiki)}" target="_blank" rel="noopener">위키에서 자세히 보기 ↗</a>` : ""}
+        <button class="btn" type="button" data-market="${esc(d.en)}">워프레임 마켓 ↗</button></div>`;
   }
 
   async function openDetail(key, keepTab) {
@@ -315,7 +375,7 @@
     } else {
       const kv = [
         ["분류", [r.category, r.family && r.family !== r.category ? r.family : ""].filter(Boolean).join(" · ")],
-        ["무기 유형", r.wtype], ["인카논", r.incarnon], ["MR", r.mr], ["등급", r.tier ? `${r.tier}${r.tierSource ? " · " + r.tierSource : ""}` : ""],
+        [/weapon|primary|secondary|melee/.test(r.slot) ? "무기 유형" : "종류", r.wtype], ["인카논", r.incarnon], ["MR", r.mr], ["등급", r.tier ? `${r.tier}${r.tierSource ? " · " + r.tierSource : ""}` : ""],
         ["경험치", synced ? Number(r.xp || 0).toLocaleString() : ""],
       ].filter(([, v]) => v !== undefined && v !== null && v !== "");
       body = `<div class="d-head">${thumb(r.image, r.ko || r.en)}
@@ -324,10 +384,13 @@
         <div class="d-sec"><h3>내 체크</h3><div class="toggles">${tog(r.key, "owned", r.owned, "보유")}
           ${r40Tog(r)}</div>
           ${r.maxRank === 40 ? `<p class="fine">프로필의 경험치는 최대 랭크를 찍은 뒤에도 계속 쌓여서, 30랭크까지만 정확히 알 수 있어요. 31~40랭크는 게임에서 확인하고 '40 찍음'을 눌러 주세요. 카드에서 바로 눌러도 돼요.</p>` : ""}</div>
+        ${ingredientHTML(r)}
         <div class="d-sec"><h3>정보</h3><dl class="kv">${kv.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}</dl></div>
         ${acqHTML(d.base)}`;
     }
     $("#drawerBody").innerHTML = body;
+    $("#drawerBody").dataset.key = key;
+    document.dispatchEvent(new CustomEvent("wf:detail", { detail: r }));
     $$("#drawerBody .tabs button").forEach((b) => (b.onclick = () => { $("#drawer").dataset.tab = b.dataset.tab; openDetail(key, true); }));
     $$("#drawerBody .more").forEach((b) => (b.onclick = () => { b.previousElementSibling.querySelector("tbody[hidden]").hidden = false; b.remove(); }));
     if (!$("#drawer").classList.contains("open")) {
@@ -372,7 +435,7 @@
       try {
         const r = await api(`/api/clipboard?mode=${mode}`);
         if (r.found) { stopWatch(); onDone(r); }
-        else if (r.copied) setWatch(watchEl, "명령을 복사했어요. 홈페이지 화면에서 F12 → 콘솔에 붙여 넣고 Enter 하세요.");
+        else if (r.copied) cmdCopied();
         else if (r.hint) setWatch(watchEl, r.hint, "err");
         else if (r.message && r.ok === false) setWatch(watchEl, r.message, "err");
       } catch { /* 다음에 다시 */ }
@@ -381,6 +444,20 @@
 
   let loginTimer = null;
   function stopLoginPoll() { clearInterval(loginTimer); loginTimer = null; }
+
+  // 명령을 복사한 뒤 한참 연결이 안 되면 '붙여넣기 허용' 안내를 크게 보여 준다
+  let pasteHintTimer = null;
+  function cmdCopied() {
+    setWatch($("#connectWatch"), "명령을 복사했어요. 홈페이지 화면에서 F12 → 콘솔 → Ctrl+V → Enter 하세요.");
+    $("#altConnect").open = true;
+    clearTimeout(pasteHintTimer);
+    pasteHintTimer = setTimeout(() => {
+      if ($("#connectModal").hidden || STATE?.account?.connected) return;
+      setWatch($("#connectWatch"), "붙여넣기가 막혔나요? 콘솔 입력 칸에 '붙여넣기 허용'(영어면 allow pasting)을 직접 치고 Enter → 다시 Ctrl+V → Enter 하세요.", "err");
+      $("#pasteWarn").classList.add("flash");
+      $("#pasteWarn").scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }, 15000);
+  }
 
   function openConnect() {
     $("#connectPaste").value = "";
@@ -404,7 +481,7 @@
     stopLoginPoll();
     loginTimer = setInterval(async () => {
       const st = await api("/api/login/status");
-      if (st.state === "waiting") setWatch($("#connectWatch"), "새 창에서 로그인해 주세요. 로그인하면 자동으로 연결돼요.");
+      if (st.state === "waiting") setWatch($("#connectWatch"), "새 창에서 로그인해 주세요. 로그인하면 자동으로 연결돼요. (창이 안 보이면 작업 표시줄의 Edge·Chrome 아이콘을 눌러 보세요)");
       else if (st.state === "done" || (st.connected && st.state !== "waiting" && st.state !== "starting")) {
         stopLoginPoll(); stopWatch(); connected({});
       } else if (st.state === "closed" || st.state === "error") {
@@ -415,6 +492,8 @@
   }
 
   async function connected(res) {
+    clearTimeout(pasteHintTimer);
+    $("#pasteWarn").classList.remove("flash");
     if (loginTimer) api("/api/login/stop", {});  // 다른 방법으로 먼저 연결되면 로그인 창은 닫는다
     stopLoginPoll();
     setWatch($("#connectWatch"), "연결됐어요!", "ok");
@@ -476,11 +555,26 @@
   function toggleMenu(show) {
     const m = $("#menu");
     m.hidden = show === undefined ? !m.hidden : !show;
+    if (!m.hidden) renderSync();
+  }
+  // 여러 PC 체크 맞추기 상태 (메뉴 안 한 줄)
+  async function renderSync() {
+    let s;
+    try { s = await api("/api/sync/status"); } catch { return; }
+    const el = $("#menuSync");
+    el.hidden = false;
+    if (!s.enabled) { el.textContent = "체크 동기화 꺼짐 — 위에서 비밀번호를 정하면 켜져요"; el.className = "menu-sync"; return; }
+    const ago = s.lastOk ? Math.max(0, Math.round((Date.now() - s.lastOk) / 60000)) : null;
+    el.className = `menu-sync ${s.state === "error" ? "err" : "on"}`;
+    el.textContent = s.state === "error" ? `체크 동기화 오류: ${s.error}`
+      : s.state === "syncing" ? "체크 동기화 중…" : `체크 동기화 켜짐 · ${ago === null ? "곧 맞춰요" : ago < 1 ? "방금 맞춤" : `${ago}분 전 맞춤`}`;
   }
   async function menuAction(act) {
     toggleMenu(false);
     if (act === "connect") openConnect();
     if (act === "folder") api("/api/open-folder", {});
+    if (act === "market") openMarket("home", "");
+    if (act === "report") openReport();
     if (act === "import") $("#importFile").click();
     if (act === "catalog") {
       toast("최신 목록을 받는 중… (몇 초 걸려요)", "", 3000);
@@ -488,6 +582,37 @@
       toast(esc(r.message), r.ok ? "ok" : "err", 5000);
       if (r.ok) await reloadAll();
     }
+  }
+  // 문제 신고용 파일 (zip) — 메뉴, 빌드·리벤 읽기 결과에서
+  async function makeReport(note, mode = "post") {
+    toast(mode === "post" ? "버그 신고를 올리는 중…" : "파일을 만드는 중…", "", 2500);
+    const r = await api("/api/diag/report", { note, mode });
+    if (!r.ok) { toast(esc(r.message || "신고를 만들지 못했어요."), "err"); return false; }
+    if (r.posted) {
+      toast(`커뮤니티 <b>버그 신고</b> 게시판에 올렸어요 (사진 ${r.images}장 · 기록 파일 ${r.files}개).`
+        + (r.warnings?.length ? `<br>${r.warnings.map(esc).join("<br>")}` : ""), r.warnings?.length ? "warn" : "ok", 9000);
+      window.WF.onReported?.(r.id);
+      return true;
+    }
+    toast((r.postError ? `커뮤니티에 올리지 못해서 파일로 만들었어요: ${esc(r.postError)}<br>` : "")
+      + `<b>${esc(r.name)}</b> 파일을 만들었어요 (${esc(r.folder)}).<br>탐색기에서 골라 둔 그 파일을 만든 사람에게 보내 주세요.`,
+      r.postError ? "warn" : "ok", 15000);
+    return true;
+  }
+  // direct: 창을 띄우지 않고 바로 (빌드 편집 창처럼 다른 창이 열려 있을 때)
+  function openReport(note = "", direct = false) {
+    if (direct) return makeReport(note);
+    const f = $("#reportForm");
+    f.note.value = note;
+    showModal("#reportModal");
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      $("#reportGo").disabled = true;
+      const ok = await makeReport(f.note.value, "post");
+      $("#reportGo").disabled = false;
+      if (ok) hideModals();
+    };
+    $("#reportZip").onclick = async () => { if (await makeReport(f.note.value, "zip")) hideModals(); };
   }
   async function importExcel(file) {
     const buf = await file.arrayBuffer();
@@ -508,6 +633,7 @@
   async function reloadAll() {
     const [st, items] = await Promise.all([api("/api/state"), api("/api/items")]);
     STATE = st;
+    applyTheme(st.settings?.theme);
     ITEMS = items.items;
     byKey = new Map(ITEMS.map((r) => [r.key, r]));
     renderHeader();
@@ -516,7 +642,22 @@
     renderGrid();
   }
 
+  // ------------------------------------------------------------------ 화면 테마
+  function applyTheme(t) {
+    if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
+    else delete document.documentElement.dataset.theme;
+    $$("#themeSeg button").forEach((b) => b.classList.toggle("on", b.dataset.v === (t || "auto")));
+  }
+
   function bind() {
+    $("#themeSeg").addEventListener("click", async (e) => {
+      e.stopPropagation();
+      const b = e.target.closest("button");
+      if (!b) return;
+      applyTheme(b.dataset.v);
+      const r = await api("/api/settings", { theme: b.dataset.v });
+      if (r.ok && STATE) STATE.settings = r.settings;
+    });
     $("#syncBtn").onclick = syncNow;
     $("#menuBtn").onclick = (e) => { e.stopPropagation(); toggleMenu(); };
     document.addEventListener("click", (e) => { if (!e.target.closest(".menu-wrap")) toggleMenu(false); });
@@ -571,7 +712,7 @@
       }
       $("#copyCmd").textContent = "복사했어요 ✓";
       setTimeout(() => ($("#copyCmd").textContent = "명령 한 줄 복사"), 2500);
-      setWatch($("#connectWatch"), "명령을 복사했어요. 홈페이지 화면에서 F12 → 콘솔에 붙여 넣고 Enter 하세요.");
+      cmdCopied();
     };
     $$("[data-open]").forEach((b) => (b.onclick = () => {
       const url = STATE.links[b.dataset.open];
@@ -589,16 +730,49 @@
 
   // 창이 열려 있다는 신호. 끊기면 프로그램이 스스로 종료한다.
   let misses = 0;
+  let syncSeq = null;
+  let syncErr = "";
   async function ping() {
     try {
       const r = await fetch("/api/ping", { method: "POST", headers: { "X-Token": TOKEN, "Content-Type": "application/json" }, body: "{}" });
       misses = r.ok ? 0 : misses + 1;
+      if (r.ok) {  // 다른 PC의 체크가 들어오면 화면 새로
+        const j = await r.json();
+        if (syncSeq !== null && j.syncSeq !== syncSeq) {
+          await reloadAll();
+          window.dispatchEvent(new Event("wf-synced"));
+          toast("다른 PC의 체크를 가져왔어요.", "ok", 3000);
+        }
+        syncSeq = j.syncSeq ?? syncSeq;
+        if (j.syncError && j.syncError !== syncErr && /비밀번호/.test(j.syncError)) {  // 비밀번호가 바뀌었거나 초기화됨
+          toast(`체크 동기화를 멈췄어요: ${esc(j.syncError)}`, "warn", 12000);
+        }
+        syncErr = j.syncError || "";
+        // 커뮤니티 알림 (builds.js 가 받아서 숫자·목록을 새로)
+        window.dispatchEvent(new CustomEvent("wf-notify", { detail: { seq: j.notifySeq, n: j.notifyN, focus: j.focusSeq } }));
+      }
     } catch { misses++; }
     $("#offline").hidden = misses < 2;
   }
   window.addEventListener("pagehide", () => navigator.sendBeacon(`/api/bye?t=${encodeURIComponent(TOKEN)}`));
 
-  window.WF = { api, toast, esc, $, $$, showModal, hideModals };
+  // 워프레임 마켓 열기 (kind: item / riven / home)
+  async function openMarket(kind, en, label) {
+    const r = await api("/api/market/open", { kind, en });
+    if (!r.ok) return toast(esc(r.message || "마켓을 열지 못했어요."), "warn");
+    if (!r.found && kind !== "home") {
+      toast(kind === "riven" ? `${esc(label || en)} 리벤을 마켓에서 못 찾아서 리벤 경매 첫 화면을 열었어요.`
+        : `${esc(label || en)}${josa(label || en, "은/는")} 마켓에서 거래하는 아이템이 아니라 마켓 첫 화면을 열었어요.`, "", 5000);
+    }
+  }
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-market]");
+    if (b) openMarket(b.dataset.marketKind || "item", b.dataset.market, b.dataset.marketLabel);
+    const g = e.target.closest("[data-goto]");
+    if (g) openDetail(g.dataset.goto);  // 재료·완성 무기로 바로 가기
+  });
+
+  window.WF = { api, toast, esc, josa, openReport, $, $$, showModal, hideModals, items: () => ITEMS, state: () => STATE, closeDetail, openMarket };
   bind();
   ping();
   setInterval(ping, 5000);

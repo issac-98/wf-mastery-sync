@@ -1,0 +1,96 @@
+"""휴대폰 웹앱(docs/, GitHub Pages)에 넣을 고정 데이터 만들기.
+
+사용법: python tools/build_mobile.py
+결과:   docs/data/items.json  (목록: 이름·분류·최대 랭크·사진 …)
+        docs/data/detail.json (얻는 법·제작 재료·부품 드롭)
+        docs/data/meta.json   (버전, Supabase 주소·공개 키, 숙제 기본 목록)
+        docs/data/mods.json   (커뮤니티 빌드 글 보기용: 모드·아케인 한국어 이름, 극성, 샤드)
+휴대폰은 마스터리를 직접 받지 않고, PC가 게임 동기화한 결과(snapshot)를 서버에서 읽어 와 이 목록 위에 보여 준다.
+"""
+from __future__ import annotations
+
+import json
+import sys
+from datetime import date
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from wf_mastery_sync import __version__, chores, library, paths, share  # noqa: E402
+from wf_mastery_sync.catalog import Catalog  # noqa: E402
+
+OUT = ROOT / "docs" / "data"
+MAX_SOURCES = 8
+
+
+def _src(s: dict) -> list:
+    return [s.get("where", ""), s.get("chance"), s.get("rarity") or "", s.get("kind") or "",
+            1 if s.get("available") else 0, s.get("note") or ""]
+
+
+def _acq(d: dict) -> dict:
+    out = {"how": d.get("how") or []}
+    parts = []
+    for p in d.get("parts") or []:
+        src = p.get("sources") or []
+        live = [s for s in src if s.get("kind") != "relic" or s.get("available")]
+        vault = [s for s in src if s.get("kind") == "relic" and not s.get("available")]
+        keep = (live + vault)[:MAX_SOURCES]
+        parts.append({"name": p.get("name"), "en": p.get("en"), "src": [_src(s) for s in keep], "more": max(0, len(src) - len(keep))})
+    if parts:
+        out["parts"] = parts
+    if d.get("direct"):
+        out["direct"] = [_src(s) for s in d["direct"][:MAX_SOURCES]]
+    if d.get("recipe"):
+        out["recipe"] = d["recipe"]
+    if d.get("wiki"):
+        out["wiki"] = d["wiki"]
+    return out
+
+
+def main() -> None:
+    cat = Catalog.load()
+    rows = library.build(cat, None, {})
+    items, detail = [], {}
+    for r in rows:
+        it = {"k": r["key"], "s": r["slot"], "ko": r.get("ko") or r["en"], "en": r["en"]}
+        for src, dst in (("category", "c"), ("wtype", "w"), ("mr", "mr"), ("tier", "t"), ("desc", "d")):
+            if r.get(src) not in (None, "", "미평가"):
+                it[dst] = r[src]
+        if r.get("new"):
+            it["new"] = 1
+        if r["slot"] == "warframe":
+            it["b"] = {"mx": r["base"]["maxRank"], "ex": 1 if r["base"]["exists"] else 0, "img": r["base"].get("image")}
+            if r.get("prime"):
+                it["p"] = {"mx": r["prime"]["maxRank"], "ex": 1 if r["prime"]["exists"] else 0, "img": r["prime"].get("image")}
+        else:
+            it["mx"] = r.get("maxRank")
+            it["img"] = r.get("image")
+            if r.get("status") in ("excluded", "unknown"):
+                it["x"] = r["status"]
+            if r.get("vaulted"):
+                it["vt"] = 1
+        if r.get("neededFor"):
+            it["nf"] = [[n["key"], n["ko"], n["count"]] for n in r["neededFor"]]
+        if r.get("needs"):
+            it["nd"] = [[n["key"], n["ko"], n["count"]] for n in r["needs"]]
+        items.append(it)
+        dd = library.detail(cat, r)
+        detail[r["key"]] = {k: _acq(v) for k, v in dd.items()}
+    share_cfg = json.loads((paths.DATA_DIR / "share.json").read_text(encoding="utf-8"))
+    meta = {"version": __version__, "built": date.today().isoformat(), "catalog": cat.generated if hasattr(cat, "generated") else "",
+            "supabase": {"url": share_cfg["url"], "key": share_cfg["key"]},
+            "chores": chores.DEFAULT_ITEMS, "slots": library.SLOTS}
+    md = share.mod_data()
+    mods = {"mods": {m["n"]: [m["k"], m.get("p") or "", m.get("s") or ""] for m in md["mods"]},
+            "arcanes": {a["n"]: [a["k"], a.get("s") or ""] for a in md["arcanes"]},
+            "shards": md["shards"]}
+    OUT.mkdir(parents=True, exist_ok=True)
+    for name, obj in (("items.json", {"items": items}), ("detail.json", detail), ("meta.json", meta), ("mods.json", mods)):
+        (OUT / name).write_text(json.dumps(obj, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    print({n: (OUT / n).stat().st_size // 1024 for n in ("items.json", "detail.json", "meta.json", "mods.json")}, "KB,", len(items), "items")
+
+
+if __name__ == "__main__":
+    main()

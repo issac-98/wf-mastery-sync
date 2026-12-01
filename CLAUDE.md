@@ -1,0 +1,81 @@
+# wf-mastery-sync (워프레임 도우미) — 작업 안내
+
+친구들끼리 쓰는 비공식 워프레임 도우미. 자세한 구조·설정은 [README.md](README.md)에 있다.
+이 파일은 이어서 작업할 때 알아야 할 것(현재 상태, 명령, 지킬 것, 다음 작업)만 모은 것이다.
+
+## 한눈에
+
+- **PC 프로그램**: 윈도우 exe 한 파일(PyInstaller). 내 PC에서만 열리는 작은 웹 서버(`wf_mastery_sync/server.py`) + Edge 앱 창 UI
+  (`wf_mastery_sync/data/web/`: `index.html`, `app.js`, `extra.js`(월드·숙제·리벤·업데이트), `builds.js`(커뮤니티), `app.css`).
+- **배포·업데이트**: GitHub Releases(`issac-98/wf-mastery-sync`)에 `…-windows.zip`을 붙이면 프로그램이 새 버전을 알아채고 [업데이트] 버튼을 띄운다.
+- **커뮤니티·동기화**: Supabase(PostgREST) — 공개(publishable) 키만 쓰고, 쓰기는 전부 `supabase/setup.sql`의 `wf_…` 함수(SECURITY DEFINER)로.
+- **휴대폰 웹앱**: `docs/` (GitHub Pages: `main` 브랜치 `/docs`, 주소 https://issac-98.github.io/wf-mastery-sync/).
+  PC와 같은 비밀번호로 연결해 컬렉션·체크·숙제·월드·커뮤니티·알림을 쓴다. 빌드 도구 없음(순수 HTML/JS/CSS).
+- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.13.2), Supabase 설정 **v9** (`supabase/setup.sql` 맨 위).
+- UI·주석·커밋 설명은 한국어. 화면 문구는 쉬운 존댓말("~해요"), 컴퓨터를 잘 모르는 친구도 쓰게 선택지는 적게.
+
+## 명령 (윈도우)
+
+```bat
+:: 처음 한 번: 가상환경 + 패키지 + 테스트 + exe 빌드 + 배포 zip 까지
+build_exe.bat
+
+:: 따로 할 때
+python -m pip install -r requirements.txt pyinstaller pytest
+python -m pytest -q tests                 :: 전부 통과해야 함 (2.13.2 기준 42개)
+python -m PyInstaller --noconfirm --clean wf-mastery-sync.spec
+python tools\make_release.py              :: release\wf-mastery-sync-v<버전>-windows.zip + SHA256SUMS.txt
+python tools\build_mobile.py              :: docs\data\*.json (휴대폰용 고정 데이터) — 버전 올릴 때마다
+```
+
+- 테스트는 `tests/test_app.py` 한 파일. Supabase는 `FakeRest`(가짜 PostgREST)로 흉내 낸다. 새 RPC·필터를 쓰면 `FakeRest`도 같이 고친다.
+  실제 SQL은 로컬 Postgres + PostgREST에 `setup.sql`을 올려 따로 확인해 왔다.
+- `.github/workflows/build.yml`: GitHub에서 exe를 빌드하는 수동 워크플로(Actions → Run workflow, 결과는 Artifacts).
+
+## 새 버전 내는 순서
+
+1. `__version__` 올리기. `docs/`를 바꿨으면 `python tools\build_mobile.py` 실행하고 `docs/sw.js`의 `CACHE` 이름 숫자도 올리기.
+2. 테스트 → exe 빌드 → `make_release.py`.
+3. `setup.sql`을 바꿨으면 **먼저** Supabase → SQL Editor에서 전체 실행 (여러 번 실행해도 안전하게 만들어 둠).
+4. GitHub → Releases → 새 릴리스 `v<버전>` → **Publish 누르기 전에** windows zip 첨부. (zip 없이 게시하면 잠깐 '받으러 가기'만 뜸)
+5. `docs/`를 바꿨으면 저장소의 `docs` 폴더도 덮어쓰기(push).
+
+## 꼭 지킬 것
+
+- **비밀값**: Supabase **secret / service_role 키는 절대 코드·저장소에 넣지 않는다.** `data/share.json`에는 URL + 공개 키만.
+  관리자 등록 SQL(`select public.wf_make_admin('<키 해시>')`)은 공유·커밋하지 않는다. 사용자 개인 정보(이메일 등)도 넣지 않는다.
+- **게임**: 게임 메모리 읽기, 패킷 엿보기, 입력 자동화는 하지 않는다. 화면 읽기(OCR)는 캡처한 화면을 읽기만 한다.
+  비공식 프로필 주소는 30분 쿨다운을 지키고 자주 부르지 않는다.
+- **예전 버전 호환**: 친구들이 여러 버전을 섞어 쓴다. SQL 함수는 이름·인자를 바꾸지 말고 새로 추가하고,
+  저장 공간(`user_data`) JSON은 모르는 키를 지우지 않게(`{**data, …}`) 다룬다. 바꾸면 예전 버전이 그대로 도는지 확인한다.
+- **자동 업데이트(update.py)**: 새 exe를 켤 때 PyInstaller의 `_PYI_*` 환경 변수를 빼야 한다(`clean_env`).
+  남아 있으면 새 exe가 지워진 임시 폴더를 찾다가 안 켜진다(v2.13.0까지의 버그). `--finish-update`는 **새 버전 쪽** 코드가
+  처리하므로 앞으로도 빼면 안 된다. 진행 기록: `%APPDATA%\wf-mastery-sync\update\update.log`.
+- **알림 규칙은 두 군데**: PC `wf_mastery_sync/notify.py` ↔ 휴대폰 `docs/app.js`의 `nMerge·nCompute`. 한쪽을 바꾸면 다른 쪽도 똑같이.
+  시각 비교는 서버 시각 ms(1ms 아래 버림)로 해서 파이썬과 JS가 같은 결과를 내게 한다.
+- 커뮤니티에 게임 화면·기록(버그 신고)이 공개되는 건 괜찮다고 함 — 친구끼리만 쓰는 도구.
+
+## 지금까지 (최근 것)
+
+- 2.9.x: 글 이미지, 제작 재료 표시, 동반자·아크윙 마스터리, 이름 고침(두비리·자리만 함선), 인터넷 오류 보강(`net.py`),
+  빌드 화면 읽기 개선, 켤 때마다 업데이트 확인, 버그 신고 버튼(설정 v5: `bug` 게시판 + 파일 첨부)
+- 2.10.x: 여러 PC 체크 맞추기(설정 v6 `user_data`), 계정 하나에 비밀번호 하나 + 관리자 초기화(v7), 로그인 잠금(v8)
+- 2.11.0: 휴대폰 웹앱 1단계(컬렉션·체크·숙제) / 2.12.0: 휴대폰 월드·커뮤니티(v9 `world_cache`, 켜진 PC가 10분마다 올림)
+- 2.13.0: 커뮤니티 알림(내 글·댓글 단 글의 새 댓글, 내 답 채택, 관리자에게 새 버그 신고, 안 읽은 공지 강조) — PC는 윈도우 알림,
+  휴대폰은 앱 열었을 때. 읽음 기록은 `user_data.notify`로 맞춤
+- 2.13.1: 자동 업데이트 고침(PowerShell 대신 새 exe가 자기를 덮어쓰고 켬)
+- 2.13.2: 중재 티어(S~F, browse.wf `supplemental-data/arbyTiers.js` = Arbitration Goons/arbi.guide 기준, 내장 `data/arby_tiers.json`)
+  + 다음 S·A 티어 시간
+
+## 다음 작업: 안드로이드 앱 (하기로 함)
+
+정해진 방향 (자세한 건 사용자와 다시 확인):
+
+- **형태**: 휴대폰 웹앱(`docs/`, GitHub Pages 주소)을 WebView로 감싼 앱 + 네이티브는 최소한만. 화면·기능은 웹앱을 그대로 써서 웹만 고치면 앱도 바뀌게.
+- **앱이 더 해 주는 것**: 앱을 닫아도 알림 — WorkManager로 15분쯤마다 Supabase를 확인해 로컬 알림(푸시 서버 없이).
+  알림 계산 규칙은 `docs/app.js`의 `nFetch`·`nCompute`(= `notify.py`)와 똑같이. 읽음 기록(`notify`)은 내 저장 공간 것을 함께 써야 한다.
+- **로그인 정보**: 웹앱은 localStorage `wfm.login` = `{id, secret, acct}` (비밀번호는 저장 안 함, PBKDF2로 만든 열쇠만).
+  백그라운드 작업이 쓰려면 JS 인터페이스로 앱에 넘겨 안전하게 저장(EncryptedSharedPreferences 등).
+- **배포**: 플레이스토어 말고 친구용 APK를 GitHub Releases에. 앱이 켜질 때 새 APK가 있는지 확인해 받기 안내.
+- **빌드**: GitHub Actions에서 APK 빌드·서명 → 릴리스에 첨부. 서명 키는 저장소 Secrets에, 업데이트하려면 **같은 키를 계속** 써야 한다.
+- 아직 안 정한 것: 앱 이름·아이콘(웹앱 아이콘 재사용?), 최소 안드로이드 버전, PC 릴리스와 같은 태그에 붙일지 따로 낼지.

@@ -7,13 +7,29 @@ from . import mastery, paths
 from .catalog import Catalog
 from .profile import Profile
 
-SLOTS = ("warframe", "primary", "secondary", "melee")
-WFCD_SLOT = {"Primary": "primary", "Secondary": "secondary", "Melee": "melee", "Warframes": "warframe"}
+SLOTS = ("warframe", "primary", "secondary", "melee", "companion", "companion_weapon", "archwing", "archweapon")
+WFCD_SLOT = {"Primary": "primary", "Secondary": "secondary", "Melee": "melee", "Warframes": "warframe",
+             "Pets": "companion", "Sentinels": "companion", "SentinelWeapons": "companion_weapon",
+             "Archwing": "archwing", "Arch-Gun": "archweapon", "Arch-Melee": "archweapon"}
 IMAGE_URL = "https://cdn.warframestat.us/img/{}"
 
 
+_curated: dict | None = None
+
+
 def load_curated() -> dict:
-    return json.loads((paths.DATA_DIR / "items.json").read_text(encoding="utf-8"))
+    """워프레임·무기 (items.json) + 동반자·동반자 무기·아크윙·아크윙 무기 (items_extra.json, 공식 한국어 이름)"""
+    global _curated
+    if _curated is None:
+        data = json.loads((paths.DATA_DIR / "items.json").read_text(encoding="utf-8"))
+        try:
+            more = json.loads((paths.DATA_DIR / "items_extra.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            more = {"items": []}
+        have = {it["en"].lower() for it in data["items"]}
+        data["items"] = data["items"] + [it for it in more["items"] if it["en"].lower() not in have]
+        _curated = data
+    return _curated
 
 
 def _mastery(catalog: Catalog, en: str, profile: Profile | None, rank40_ok: bool) -> dict:
@@ -85,7 +101,32 @@ def build(catalog: Catalog, profile: Profile | None, flags: dict[str, dict]) -> 
             row.update(_mastery(catalog, entry.name, profile, bool(f.get("rank40"))))
             row["rank40Confirmed"] = bool(f.get("rank40"))
         out.append(row)
+    link_ingredients(out)
     return out
+
+
+def link_ingredients(rows: list[dict]) -> None:
+    """다른 무기를 재료로 쓰는 무기 (예: 아크브롱코 ← 브롱코).
+    재료 무기 행에는 neededFor (그걸 쓰는 무기와 완료 여부), 만드는 무기 행에는 needs (필요한 무기와 보유 여부)."""
+    from .acquisition import extra
+    ing = extra().get("ingredients", {})
+    by_en = {r["en"].lower(): r for r in rows if r.get("slot") != "warframe"}
+    for parent_en, lst in ing.items():
+        parent = by_en.get(parent_en.lower())
+        if not parent:
+            continue
+        needs = []
+        for x in lst:
+            child = by_en.get(x["name"].lower())
+            if not child:
+                continue
+            needs.append({"key": child["key"], "ko": child.get("ko") or child["en"], "count": x.get("count", 1),
+                          "owned": bool(child.get("owned"))})
+            child.setdefault("neededFor", []).append({
+                "key": parent["key"], "ko": parent.get("ko") or parent["en"], "count": x.get("count", 1),
+                "done": parent.get("status") == "mastered"})
+        if needs:
+            parent["needs"] = needs
 
 
 def mastered_keys(rows: list[dict]) -> set[str]:
@@ -104,7 +145,7 @@ def mastered_keys(rows: list[dict]) -> set[str]:
 def summary(rows: list[dict]) -> dict:
     out = {s: {"total": 0, "mastered": 0, "owned": 0} for s in SLOTS}
     for r in rows:
-        s = out[r["slot"]]
+        s = out.setdefault(r["slot"], {"total": 0, "mastered": 0, "owned": 0})
         if r["slot"] == "warframe":
             for part in (r["base"], r.get("prime")):
                 if part and part["exists"]:
@@ -122,7 +163,9 @@ def detail(catalog: Catalog, row: dict) -> dict:
     def one(en: str) -> dict:
         acq = catalog.how_to_get(en) or {"how": ["정보가 없어요. 위키를 확인하세요."], "parts": [], "direct": []}
         entry = catalog.find(en)
-        return {"en": en, "wiki": (entry.info or {}).get("wiki") if entry else None, **acq}
+        from . import acquisition
+        recipe = acquisition.extra().get("recipes", {}).get(en.strip().lower())
+        return {"en": en, "wiki": (entry.info or {}).get("wiki") if entry else None, **acq, "recipe": recipe}
 
     if row["slot"] == "warframe":
         res = {"base": one(row["en"])}

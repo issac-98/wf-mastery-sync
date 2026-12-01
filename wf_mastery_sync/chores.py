@@ -23,30 +23,43 @@ PULSE_COST = {"netracell": 1, "deepArchimedea": 2, "temporalArchimedea": 2}
 
 # 기본 항목 (사용자가 이름·주기·횟수를 고치거나 지울 수 있다)
 # group: 화면에서 묶어 보여 줄 칸 (exchange 교환 / mission 미션)
+# col: "side" 이면 오른쪽(탐색 펄스 아래) '자주 보는 숙제'에 놓는다. 순서는 이 목록 순서 (끌어서 바꿀 수 있음)
 DEFAULT_ITEMS = [
-    {"id": "yonta-kuva", "name": "아르키메디안 욘타: 칼깃 → 쿠바 35,000", "cycle": "weekly", "max": 1, "group": "exchange",
-     "note": "자리만스 텐 제로 · 크리살리스"},
+    {"id": "sortie", "name": "출격", "cycle": "daily", "max": 1, "group": "mission", "note": "월드 탭에서 오늘 출격 미션 확인"},
+    {"id": "perita", "name": "페리타 반란 자원 교환", "cycle": "daily", "max": 1, "group": "exchange", "note": "헤부의 성역 - 마리"},
+    {"id": "pinion-8h", "name": "칼깃 교환", "cycle": "hours", "hours": 8, "max": 1, "group": "exchange",
+     "note": "체크하면 8시간 뒤 다시 가능"},
+    {"id": "yonta-kuva", "name": "아르키메디안 욘타: 칼깃 5개 → 쿠바 35,000", "cycle": "weekly", "max": 1, "group": "exchange",
+     "note": "자리만 함선 · 크리살리스"},
     {"id": "palladino-riven", "name": "팔라디노: 리벤 조각 → 리벤 모드", "cycle": "weekly", "max": 2, "group": "exchange",
      "note": "지구 · 아이언 웨이크"},
     {"id": "palladino-kuva", "name": "팔라디노: 리벤 조각 → 쿠바 35,000", "cycle": "weekly", "max": 1, "group": "exchange",
      "note": "지구 · 아이언 웨이크"},
     {"id": "acrithis-kuva", "name": "아크리티스: 쿠바 5,000", "cycle": "weekly", "max": 1, "group": "exchange",
-     "note": "듀비리 · 파토스 클램프"},
-    {"id": "pinion-8h", "name": "칼깃 교환", "cycle": "hours", "hours": 8, "max": 1, "group": "exchange",
-     "note": "체크하면 8시간 뒤 다시 가능"},
-    {"id": "perita", "name": "페리타 반란 자원 교환", "cycle": "daily", "max": 1, "group": "exchange", "note": ""},
+     "note": "두비리 · 파토스 클램프"},
     {"id": "binjuryeong", "name": "빙주령 미션", "cycle": "tickets", "perWeek": 3, "cap": 6, "max": 1, "group": "mission",
-     "note": "나린의 검 업데이트 · 입장권 주 3장, 안 쓰면 최대 6장까지 쌓여요", "canGraduate": True},
+     "note": "나린의 검 업데이트 · 입장권 주 3장, 안 쓰면 최대 6장까지 쌓여요", "canGraduate": True, "col": "side"},
     {"id": "kahl", "name": "칼의 주둔지", "cycle": "weekly", "max": 1, "group": "mission",
      "note": "드리프터 캠프 · 칼 상점을 다 사면 졸업", "canGraduate": True},
     {"id": "circuit", "name": "서킷 (일반): 워프레임 부품", "cycle": "weekly", "max": 1, "group": "mission",
-     "note": "듀비리 · 이번 주 워프레임이 다 있으면 졸업", "canGraduate": True},
-    {"id": "circuit-sp", "name": "서킷 (강철의 길): 인카논 어댑터", "cycle": "weekly", "max": 1, "group": "mission",
-     "note": "듀비리 · 인카논을 다 모으면 졸업", "canGraduate": True},
-    {"id": "archon", "name": "아르콘 사냥", "cycle": "weekly", "max": 1, "group": "mission",
-     "note": "월드 탭에서 이번 주 아르콘 확인", "canGraduate": True},
-    {"id": "sortie", "name": "소티", "cycle": "daily", "max": 1, "group": "mission", "note": "월드 탭에서 오늘 소티 확인"},
+     "note": "두비리 · 이번 주 워프레임이 다 있으면 졸업", "canGraduate": True},
+    {"id": "circuit-sp", "name": "순환로 (강철의 길): 인카논 해금", "cycle": "weekly", "max": 2, "group": "mission",
+     "note": "두비리 · 5개 무기중 2가지 해금"},
+    {"id": "archon", "name": "집정관 사냥", "cycle": "weekly", "max": 1, "group": "mission",
+     "note": "월드 탭에서 이번 주 집정관 확인", "canGraduate": True, "col": "side"},
 ]
+# 예전 기본값 → 지금 기본값. 저장된 항목이 예전 기본값 그대로일 때만 바꾼다 (사용자가 고친 것은 그대로)
+OLD_DEFAULTS = {
+    "sortie": {"name": ["소티"], "note": ["월드 탭에서 오늘 소티 확인"]},
+    "perita": {"note": [""]},
+    "yonta-kuva": {"name": ["아르키메디안 욘타: 칼깃 → 쿠바 35,000"], "note": ["자리만스 텐 제로 · 크리살리스"]},
+    "circuit-sp": {"name": ["서킷 (강철의 길): 인카논 어댑터"],
+                   "note": ["듀비리 · 인카논을 다 모으면 졸업", "듀비리 · 5개 무기중 2가지 해금"]},
+    "circuit": {"note": ["듀비리 · 이번 주 워프레임이 다 있으면 졸업"]},
+    "acrithis-kuva": {"note": ["듀비리 · 파토스 클램프"]},
+    "archon": {"name": ["아르콘 사냥"], "note": ["월드 탭에서 이번 주 아르콘 확인"]},
+}
+LAYOUT_VERSION = 1
 CYCLES = ("daily", "weekly", "hours", "tickets")
 _lock = threading.RLock()
 
@@ -77,15 +90,70 @@ def _load() -> dict:
     except (OSError, ValueError):
         d = {}
     d.setdefault("items", [dict(x) for x in DEFAULT_ITEMS])
+    _migrate(d)
     d.setdefault("progress", {})
     d.setdefault("pulses", {})
     return d
 
 
-def _save(d: dict) -> None:
+def _migrate(d: dict) -> None:
+    """예전 기본값 그대로인 항목만 지금 기본값으로 맞추고, 처음 한 번 오른쪽 자리를 정한다."""
+    defaults = {x["id"]: x for x in DEFAULT_ITEMS}
+    for it in d["items"]:
+        old = OLD_DEFAULTS.get(it.get("id"))
+        if not old:
+            continue
+        cur = defaults[it["id"]]
+        changed_name = False
+        for field, olds in old.items():
+            if it.get(field, "") in olds:
+                it[field] = cur[field]
+                changed_name |= field == "name"
+        if it["id"] == "circuit-sp" and changed_name:  # 이름을 새 기본값으로 바꿀 때만 횟수·졸업도 같이
+            it["max"] = cur["max"]
+            it.pop("canGraduate", None)
+            it.pop("graduated", None)
+    if d.get("layoutVersion", 0) < LAYOUT_VERSION:
+        for it in d["items"]:
+            if defaults.get(it.get("id"), {}).get("col") == "side" and "col" not in it:
+                it["col"] = "side"
+        d["layoutVersion"] = LAYOUT_VERSION
+
+
+on_change: list = []  # 바뀌면 부를 함수들 (클라우드 동기화)
+
+
+def _save(d: dict, notify: bool = True) -> None:
+    if notify:
+        d["t"] = _now_ms()  # 마지막으로 바꾼 시각 (여러 PC를 맞출 때 더 나중 것을 씀)
     tmp = _file().with_suffix(".tmp")
     tmp.write_text(json.dumps(d, ensure_ascii=False, indent=0), encoding="utf-8")
     tmp.replace(_file())
+    if notify:
+        for fn in list(on_change):
+            try:
+                fn()
+            except Exception:  # noqa: BLE001
+                pass
+
+
+def raw() -> dict:
+    """(동기화) 저장된 그대로"""
+    with _lock:
+        return _load()
+
+
+def merge_remote(remote: dict | None) -> tuple[dict, bool]:
+    """(동기화) 숙제는 통째로 더 나중에 바꾼 쪽. (고른 것, 이 PC 것이 바뀌었는지)"""
+    with _lock:
+        local = _load()
+        if not isinstance(remote, dict) or not isinstance(remote.get("items"), list):
+            return local, False
+        lt, rt = int(local.get("t") or 0), int(remote.get("t") or 0)
+        if rt > lt or (not lt and rt):
+            _save(dict(remote), notify=False)
+            return _load(), True
+        return local, False
 
 
 def _hours(item: dict) -> int:
@@ -216,6 +284,7 @@ def upsert(item: dict) -> dict:
     cap = max(per, min(99, int(item.get("cap") or per * 2)))
     group = "mission" if item.get("group") == "mission" else "exchange"
     can_grad = bool(item.get("canGraduate"))
+    side = item.get("col") == "side"
     with _lock:
         d = _load()
         it = next((x for x in d["items"] if x["id"] == item.get("id")), None)
@@ -226,6 +295,11 @@ def upsert(item: dict) -> dict:
                       note=str(item.get("note", ""))[:200])
             if not can_grad:
                 it.pop("graduated", None)
+            if "col" in item:
+                if side:
+                    it["col"] = "side"
+                else:
+                    it.pop("col", None)
             for k in ("hours", "perWeek", "cap"):
                 it.pop(k, None)
             if cycle == "hours":
@@ -239,6 +313,8 @@ def upsert(item: dict) -> dict:
                 new["hours"] = hours
             if cycle == "tickets":
                 new.update(perWeek=per, cap=cap)
+            if side:
+                new["col"] = "side"
             d["items"].append(new)
         _save(d)
     return state()
@@ -292,10 +368,30 @@ def set_pulses(change: dict) -> dict:
     return state()
 
 
+def reorder(order: list[str], side: list[str] | None = None) -> dict:
+    """끌어서 바꾼 순서 저장. order: 항목 id를 보이는 순서대로, side: 오른쪽에 놓을 id들 (None이면 자리는 그대로)."""
+    with _lock:
+        d = _load()
+        pos = {str(i): n for n, i in enumerate(order)}
+        items = d["items"]
+        rank = {it["id"]: (pos.get(it["id"], len(pos) + n)) for n, it in enumerate(items)}
+        items.sort(key=lambda it: rank[it["id"]])
+        if side is not None:
+            side_set = {str(i) for i in side}
+            for it in items:
+                if it["id"] in side_set:
+                    it["col"] = "side"
+                else:
+                    it.pop("col", None)
+        _save(d)
+    return state()
+
+
 def reset_defaults() -> dict:
     with _lock:
         d = _load()
         d["items"] = [dict(x) for x in DEFAULT_ITEMS]
         d["progress"] = {}
+        d["layoutVersion"] = LAYOUT_VERSION
         _save(d)
     return state()

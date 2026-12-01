@@ -1,0 +1,889 @@
+-- =====================================================================
+-- 워프레임 도우미: 커뮤니티 (빌드 · 질문·답변 · 공략·팁 · 버그 신고) + 댓글 + 추천 + 관리자 + 내 체크 저장 + 휴대폰(월드·커뮤니티)     [설정 v9]
+-- Supabase → SQL Editor → New query → 이 파일 내용을 전부 붙여 넣기 → Run
+-- 여러 번 실행해도 괜찮아요. 예전(v1) 빌드·댓글·추천이 있으면 새 표로 옮겨 줘요.
+--
+-- 구조
+--  · 읽기: 누구나 (비밀 열은 못 읽음)
+--  · 쓰기·지우기: 아래 wf_ 함수로만. 비밀값으로 '내 글'을 확인
+--      - 처음엔 PC마다 무작위 비밀값 (이 PC 전용)
+--      - [여러 PC에서 쓰기]를 하면 워프레임 계정 + 커뮤니티 비밀번호로 만든 비밀값으로 바뀌고,
+--        그 PC에서 쓴 글·댓글·추천·관리자 권한이 함께 옮겨짐 (wf_link_account). 다른 PC에서도 같은 비밀번호면 같은 사람
+--      - 워프레임 계정 하나에 비밀번호는 하나 (wf_accounts). 다른 비밀번호는 거절. 잊어버리면 관리자만 초기화
+--  · 관리자: wf_admins 에 등록된 사람은 아무 글·댓글이나 지우고, 공지로 고정할 수 있음
+--    (등록은 프로그램 메뉴 → 커뮤니티 관리자 등록 에서 나오는 한 줄을 이 SQL Editor 에서 실행)
+-- =====================================================================
+
+-- ---------------------------------------------------------------- 표
+create table if not exists public.wf_admins (
+  author_key  text primary key,
+  created_at  timestamptz not null default now()
+);
+
+create table if not exists public.posts (
+  id            uuid primary key default gen_random_uuid(),
+  created_at    timestamptz not null default now(),
+  updated_at    timestamptz not null default now(),
+  board         text not null,                    -- build / qna / tips / bug
+  author        text not null,                    -- 워프레임 닉네임
+  author_mr     integer not null default 0,       -- 마스터리 랭크
+  author_id     text not null,                    -- 공개용 짧은 ID
+  author_key    text not null,                    -- 비밀값의 해시 (읽기 금지)
+  is_admin      boolean not null default false,   -- 관리자가 쓴 글
+  title         text not null,
+  body          text not null default '',
+  item_key      text not null default '',         -- 관련 워프레임·무기 (영문 소문자)
+  item_name     text not null default '',
+  slot          text not null default '',         -- warframe / primary / secondary / melee
+  mods          jsonb not null default '[]'::jsonb,
+  arcanes       jsonb not null default '[]'::jsonb,
+  shards        jsonb not null default '[]'::jsonb,
+  forma         integer not null default 0,
+  link          text not null default '',
+  likes         integer not null default 0,
+  comment_count integer not null default 0,
+  pinned        boolean not null default false,   -- 공지 고정
+  solved        boolean not null default false    -- 질문 해결됨
+);
+create index if not exists posts_board_idx on public.posts (board, pinned desc, created_at desc);
+create index if not exists posts_created_idx on public.posts (pinned desc, created_at desc);
+create index if not exists posts_item_idx on public.posts (item_key, created_at desc);
+create index if not exists posts_author_idx on public.posts (author_key, created_at desc);
+
+create table if not exists public.post_comments (
+  id          uuid primary key default gen_random_uuid(),
+  post_id     uuid not null references public.posts (id) on delete cascade,
+  created_at  timestamptz not null default now(),
+  author      text not null,
+  author_mr   integer not null default 0,
+  author_id   text not null,
+  author_key  text not null,
+  is_admin    boolean not null default false,
+  body        text not null,
+  accepted    boolean not null default false      -- 질문에서 채택된 답
+);
+create index if not exists post_comments_post_idx on public.post_comments (post_id, created_at);
+create index if not exists post_comments_author_idx on public.post_comments (author_key, created_at desc);
+
+create table if not exists public.post_likes (
+  post_id     uuid not null references public.posts (id) on delete cascade,
+  voter_id    text not null,
+  voter_key   text not null,
+  created_at  timestamptz not null default now(),
+  primary key (post_id, voter_key)
+);
+create index if not exists post_likes_voter_idx on public.post_likes (voter_id);
+
+-- 글에 붙인 이미지 (게임 화면 캡처 등). 프로그램이 줄여서(JPEG) base64 로 올린다. 글을 지우면 같이 지워짐
+create table if not exists public.post_images (
+  id          uuid primary key default gen_random_uuid(),
+  post_id     uuid not null references public.posts (id) on delete cascade,
+  idx         integer not null default 0,
+  created_at  timestamptz not null default now(),
+  mime        text not null default 'image/jpeg',
+  data        text not null
+);
+create index if not exists post_images_post_idx on public.post_images (post_id, idx);
+alter table public.posts add column if not exists image_count integer not null default 0;
+
+-- 글에 붙인 파일 (버그 신고: 화면 읽기 기록·오류 기록 등 글자 파일). 글을 지우면 같이 지워짐
+create table if not exists public.post_files (
+  id          uuid primary key default gen_random_uuid(),
+  post_id     uuid not null references public.posts (id) on delete cascade,
+  idx         integer not null default 0,
+  created_at  timestamptz not null default now(),
+  name        text not null,
+  mime        text not null default 'text/plain',
+  data        text not null
+);
+create index if not exists post_files_post_idx on public.post_files (post_id, idx);
+alter table public.posts add column if not exists file_count integer not null default 0;
+
+-- 워프레임 계정마다 비밀번호 하나. 계정 번호는 저장하지 않고 프로그램이 만든 해시만. 비밀번호를 잊으면 관리자가 초기화
+create table if not exists public.wf_accounts (
+  account_hash  text primary key,          -- sha256('wf-mastery-sync/account/v1/' + 계정 번호)
+  owner_key     text,                      -- 지금 비밀번호의 열쇠 (null = 관리자가 초기화함 → 다음에 정하는 비밀번호로)
+  prev_key      text,                      -- 초기화 전 열쇠 (새 비밀번호를 정하면 그쪽 글·체크를 옮겨 옴)
+  name          text not null default '',  -- 워프레임 닉네임 (관리자 화면에 보여 줄 이름)
+  created_at    timestamptz not null default now(),
+  updated_at    timestamptz not null default now()
+);
+alter table public.wf_accounts add column if not exists fail_count integer not null default 0;  -- 휴대폰 로그인 틀린 횟수
+alter table public.wf_accounts add column if not exists fail_at timestamptz;
+
+-- 월드 상태 (휴대폰용): 켜져 있는 PC 중 아무나 받은 최신 월드(균열·중재·출격…)를 올려 두면 휴대폰이 읽는다. 한 줄만
+create table if not exists public.world_cache (
+  id          integer primary key default 1 check (id = 1),
+  fetched_at  bigint not null default 0,    -- 워프레임 서버에서 받은 시각 (ms)
+  updated_at  timestamptz not null default now(),
+  data        jsonb not null default '{}'::jsonb
+);
+
+-- 내 체크 저장 (보유·헬민스·40랭크 체크, 숙제). '여러 PC에서 쓰기'(계정 + 비밀번호) 열쇠로만 읽고 쓴다. 남은 못 읽음
+create table if not exists public.user_data (
+  owner_key   text primary key,
+  rev         integer not null default 0,
+  updated_at  timestamptz not null default now(),
+  data        jsonb not null default '{}'::jsonb
+);
+
+-- ---------------------------------------------------------------- 예전(v1) 빌드 옮기기 (딱 한 번만)
+create table if not exists public.wf_meta (
+  k text primary key,
+  v text not null default ''
+);
+alter table public.wf_meta enable row level security;
+revoke all on public.wf_meta from anon, authenticated;
+
+do $$
+begin
+  if to_regclass('public.builds') is not null
+     and not exists (select 1 from public.wf_meta where k = 'migrated_v1') then
+    insert into public.posts (id, created_at, updated_at, board, author, author_mr, author_id, author_key, title, body,
+                              item_key, item_name, slot, mods, arcanes, shards, forma, link, likes, comment_count)
+    select id, created_at, updated_at, 'build', author, 0, author_id, author_key, title, description,
+           item_key, item_name, slot, mods, arcanes, shards, forma, link, likes, comment_count
+    from public.builds
+    on conflict (id) do nothing;
+    if to_regclass('public.build_comments') is not null then
+      insert into public.post_comments (id, post_id, created_at, author, author_id, author_key, body)
+      select c.id, c.build_id, c.created_at, c.author, c.author_id, c.author_key, c.body
+      from public.build_comments c join public.posts p on p.id = c.build_id
+      on conflict (id) do nothing;
+    end if;
+    if to_regclass('public.build_likes') is not null then
+      insert into public.post_likes (post_id, voter_id, voter_key, created_at)
+      select l.build_id, l.voter_id, l.voter_key, l.created_at
+      from public.build_likes l join public.posts p on p.id = l.build_id
+      on conflict do nothing;
+    end if;
+    insert into public.wf_meta (k, v) values ('migrated_v1', now()::text);
+  end if;
+end $$;
+
+-- 예전 함수는 지운다 (예전 표는 기록으로 남겨 둠, 프로그램은 새 표만 씀)
+drop function if exists public.wf_create_build(text, text, text, text, text, text, text, jsonb, jsonb, jsonb, integer, text);
+drop function if exists public.wf_update_build(uuid, text, text, text, text, jsonb, jsonb, jsonb, integer, text);
+drop function if exists public.wf_delete_build(uuid, text);
+drop function if exists public.wf_add_comment(uuid, text, text, text);
+drop function if exists public.wf_delete_comment(uuid, text);
+drop function if exists public.wf_toggle_like(uuid, text);
+drop function if exists public._wf_check_build(text, text, text, text, text, jsonb, jsonb, jsonb, integer, text);
+do $$
+begin
+  if to_regclass('public.builds') is not null then
+    revoke all on public.builds, public.build_comments, public.build_likes from anon, authenticated;
+  end if;
+end $$;
+
+-- ---------------------------------------------------------------- 읽기 권한 (비밀 열 제외)
+alter table public.wf_admins enable row level security;
+alter table public.posts enable row level security;
+alter table public.post_comments enable row level security;
+alter table public.post_likes enable row level security;
+alter table public.post_images enable row level security;
+alter table public.post_files enable row level security;
+alter table public.user_data enable row level security;  -- 정책 없음 = 직접은 아무도 못 읽음 (아래 함수로만)
+alter table public.wf_accounts enable row level security;
+alter table public.world_cache enable row level security;
+
+drop policy if exists wf_read on public.posts;
+create policy wf_read on public.posts for select to anon, authenticated using (true);
+drop policy if exists wf_read on public.post_comments;
+create policy wf_read on public.post_comments for select to anon, authenticated using (true);
+drop policy if exists wf_read on public.post_likes;
+create policy wf_read on public.post_likes for select to anon, authenticated using (true);
+drop policy if exists wf_read on public.post_images;
+create policy wf_read on public.post_images for select to anon, authenticated using (true);
+drop policy if exists wf_read on public.post_files;
+create policy wf_read on public.post_files for select to anon, authenticated using (true);
+
+revoke all on public.wf_admins, public.posts, public.post_comments, public.post_likes, public.post_images, public.post_files,
+  public.user_data, public.wf_accounts, public.world_cache from anon, authenticated;
+grant select (id, created_at, updated_at, board, author, author_mr, author_id, is_admin, title, body, item_key, item_name,
+              slot, mods, arcanes, shards, forma, link, likes, comment_count, pinned, solved, image_count, file_count)
+  on public.posts to anon, authenticated;
+grant select (id, post_id, idx, created_at, mime, data) on public.post_images to anon, authenticated;
+grant select (id, post_id, idx, created_at, name, mime, data) on public.post_files to anon, authenticated;
+grant select (id, post_id, created_at, author, author_mr, author_id, is_admin, body, accepted)
+  on public.post_comments to anon, authenticated;
+grant select (post_id, voter_id) on public.post_likes to anon, authenticated;
+
+-- ---------------------------------------------------------------- 도우미 함수 (밖에서 못 부름)
+create or replace function public._wf_key(p_secret text) returns text
+language sql immutable set search_path = '' as $$
+  select encode(pg_catalog.sha256(pg_catalog.convert_to(p_secret, 'UTF8')), 'hex')
+$$;
+
+create or replace function public._wf_is_admin(p_key text) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.wf_admins a where a.author_key = p_key)
+$$;
+
+drop function if exists public._wf_check_user(text, text);
+create or replace function public._wf_check_user(p_secret text, p_author text, p_mr integer default 0) returns void
+language plpgsql set search_path = '' as $$
+begin
+  if p_secret is null or length(p_secret) < 32 or length(p_secret) > 128 then
+    raise exception '프로그램 정보가 올바르지 않아요' using errcode = 'P0001';
+  end if;
+  if p_author is not null and (length(btrim(p_author)) < 1 or length(btrim(p_author)) > 40) then
+    raise exception '워프레임 닉네임이 올바르지 않아요' using errcode = 'P0001';
+  end if;
+  if coalesce(p_mr, 0) not between 0 and 99 then
+    raise exception '마스터리 랭크가 올바르지 않아요' using errcode = 'P0001';
+  end if;
+end $$;
+
+create or replace function public._wf_check_post(
+  p_board text, p_item_key text, p_item_name text, p_slot text, p_title text, p_body text,
+  p_mods jsonb, p_arcanes jsonb, p_shards jsonb, p_forma integer, p_link text) returns void
+language plpgsql set search_path = '' as $$
+begin
+  if p_board is null or p_board not in ('build', 'qna', 'tips', 'bug') then
+    raise exception '알 수 없는 게시판이에요' using errcode = 'P0001';
+  end if;
+  if coalesce(p_slot, '') not in ('', 'warframe', 'primary', 'secondary', 'melee') then
+    raise exception '알 수 없는 종류예요' using errcode = 'P0001';
+  end if;
+  if p_board = 'build' and (coalesce(p_slot, '') = '' or coalesce(length(btrim(p_item_key)), 0) = 0) then
+    raise exception '빌드는 워프레임이나 무기를 골라야 해요' using errcode = 'P0001';
+  end if;
+  if coalesce(length(p_item_key), 0) > 80 or coalesce(length(p_item_name), 0) > 80 then
+    raise exception '워프레임·무기 이름이 너무 길어요' using errcode = 'P0001';
+  end if;
+  if coalesce(length(btrim(p_title)), 0) not between 1 and 80 then
+    raise exception '제목은 1~80자로 해 주세요' using errcode = 'P0001';
+  end if;
+  if length(coalesce(p_body, '')) > 5000 then
+    raise exception '내용은 5000자까지예요' using errcode = 'P0001';
+  end if;
+  if p_board <> 'build' and (jsonb_array_length(coalesce(p_mods, '[]'::jsonb)) > 0
+      or jsonb_array_length(coalesce(p_arcanes, '[]'::jsonb)) > 0 or jsonb_array_length(coalesce(p_shards, '[]'::jsonb)) > 0) then
+    raise exception '모드·샤드는 빌드 게시판에서만 넣을 수 있어요' using errcode = 'P0001';
+  end if;
+  if jsonb_typeof(coalesce(p_mods, '[]'::jsonb)) <> 'array' or jsonb_array_length(coalesce(p_mods, '[]'::jsonb)) > 12
+     or length(coalesce(p_mods, '[]'::jsonb)::text) > 3000 then
+    raise exception '모드는 12개까지예요' using errcode = 'P0001';
+  end if;
+  if jsonb_typeof(coalesce(p_arcanes, '[]'::jsonb)) <> 'array' or jsonb_array_length(coalesce(p_arcanes, '[]'::jsonb)) > 2
+     or length(coalesce(p_arcanes, '[]'::jsonb)::text) > 600 then
+    raise exception '아케인은 2개까지예요' using errcode = 'P0001';
+  end if;
+  if jsonb_typeof(coalesce(p_shards, '[]'::jsonb)) <> 'array' or jsonb_array_length(coalesce(p_shards, '[]'::jsonb)) > 5
+     or length(coalesce(p_shards, '[]'::jsonb)::text) > 800 then
+    raise exception '샤드는 5개까지예요' using errcode = 'P0001';
+  end if;
+  if coalesce(p_forma, 0) not between 0 and 99 then
+    raise exception '포르마 수가 올바르지 않아요' using errcode = 'P0001';
+  end if;
+  if length(coalesce(p_link, '')) > 300 or (coalesce(p_link, '') <> '' and p_link !~ '^https://') then
+    raise exception '링크는 https:// 로 시작하는 주소만 돼요' using errcode = 'P0001';
+  end if;
+end $$;
+
+-- ---------------------------------------------------------------- 나는 누구 (관리자인지)
+create or replace function public.wf_whoami(p_secret text) returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  perform public._wf_check_user(p_secret, null);
+  return jsonb_build_object('admin', public._wf_is_admin(public._wf_key(p_secret)));
+end $$;
+
+-- ---------------------------------------------------------------- 글 쓰기 / 고치기 / 지우기
+drop function if exists public.wf_create_post(text, text, integer, text, text, text, text, text, text, jsonb, jsonb, jsonb, integer, text);
+create function public.wf_create_post(
+  p_secret text, p_author text, p_mr integer, p_board text, p_title text, p_body text default '',
+  p_item_key text default '', p_item_name text default '', p_slot text default '',
+  p_mods jsonb default '[]'::jsonb, p_arcanes jsonb default '[]'::jsonb, p_shards jsonb default '[]'::jsonb,
+  p_forma integer default 0, p_link text default '')
+returns uuid
+language plpgsql security definer set search_path = '' as $$
+declare
+  k text := public._wf_key(p_secret);
+  new_id uuid;
+begin
+  perform public._wf_check_user(p_secret, p_author, p_mr);
+  perform public._wf_check_post(p_board, p_item_key, p_item_name, p_slot, p_title, p_body,
+                                p_mods, p_arcanes, p_shards, p_forma, p_link);
+  if (select count(*) from public.posts b where b.author_key = k and b.created_at > now() - interval '1 day') >= 30 then
+    raise exception '하루에 쓸 수 있는 글은 30개까지예요' using errcode = 'P0001';
+  end if;
+  insert into public.posts (board, author, author_mr, author_id, author_key, is_admin, title, body, item_key, item_name,
+                            slot, mods, arcanes, shards, forma, link)
+  values (p_board, btrim(p_author), coalesce(p_mr, 0), left(k, 16), k, public._wf_is_admin(k), btrim(p_title),
+          coalesce(p_body, ''), lower(btrim(coalesce(p_item_key, ''))), btrim(coalesce(p_item_name, '')), coalesce(p_slot, ''),
+          coalesce(p_mods, '[]'::jsonb), coalesce(p_arcanes, '[]'::jsonb), coalesce(p_shards, '[]'::jsonb),
+          coalesce(p_forma, 0), coalesce(btrim(p_link), ''))
+  returning id into new_id;
+  return new_id;
+end $$;
+
+drop function if exists public.wf_update_post(uuid, text, text, integer, text, text, jsonb, jsonb, jsonb, integer, text);
+create function public.wf_update_post(
+  p_id uuid, p_secret text, p_author text, p_mr integer, p_title text, p_body text default '',
+  p_mods jsonb default '[]'::jsonb, p_arcanes jsonb default '[]'::jsonb, p_shards jsonb default '[]'::jsonb,
+  p_forma integer default 0, p_link text default '')
+returns void
+language plpgsql security definer set search_path = '' as $$
+declare
+  b public.posts%rowtype;
+begin
+  perform public._wf_check_user(p_secret, p_author, p_mr);
+  select * into b from public.posts where id = p_id;
+  if not found or b.author_key <> public._wf_key(p_secret) then
+    raise exception '내가 쓴 글만 고칠 수 있어요' using errcode = 'P0001';
+  end if;
+  perform public._wf_check_post(b.board, b.item_key, b.item_name, b.slot, p_title, p_body,
+                                p_mods, p_arcanes, p_shards, p_forma, p_link);
+  update public.posts set
+    author = btrim(p_author), author_mr = coalesce(p_mr, 0), title = btrim(p_title), body = coalesce(p_body, ''),
+    mods = coalesce(p_mods, '[]'::jsonb), arcanes = coalesce(p_arcanes, '[]'::jsonb),
+    shards = coalesce(p_shards, '[]'::jsonb), forma = coalesce(p_forma, 0), link = coalesce(btrim(p_link), ''),
+    updated_at = now()
+  where id = p_id;
+end $$;
+
+drop function if exists public.wf_delete_post(uuid, text);
+create function public.wf_delete_post(p_id uuid, p_secret text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare
+  k text := public._wf_key(p_secret);
+begin
+  perform public._wf_check_user(p_secret, null);
+  delete from public.posts where id = p_id and (author_key = k or public._wf_is_admin(k));
+  if not found then
+    raise exception '내가 쓴 글만 지울 수 있어요' using errcode = 'P0001';
+  end if;
+end $$;
+
+-- ---------------------------------------------------------------- 이미지 (글쓴이·관리자만, 4장까지, 장당 약 500KB까지)
+drop function if exists public.wf_set_images(uuid, text, jsonb);
+create function public.wf_set_images(p_id uuid, p_secret text, p_images jsonb) returns integer
+language plpgsql security definer set search_path = '' as $$
+declare
+  k text := public._wf_key(p_secret);
+  b public.posts%rowtype;
+  img jsonb;
+  n integer := 0;
+begin
+  perform public._wf_check_user(p_secret, null);
+  select * into b from public.posts where id = p_id;
+  if not found then
+    raise exception '지워진 글이에요' using errcode = 'P0001';
+  end if;
+  if b.author_key <> k and not public._wf_is_admin(k) then
+    raise exception '내가 쓴 글에만 이미지를 넣을 수 있어요' using errcode = 'P0001';
+  end if;
+  if jsonb_typeof(coalesce(p_images, '[]'::jsonb)) <> 'array' or jsonb_array_length(coalesce(p_images, '[]'::jsonb)) > 4 then
+    raise exception '이미지는 4장까지예요' using errcode = 'P0001';
+  end if;
+  for img in select * from jsonb_array_elements(coalesce(p_images, '[]'::jsonb)) loop
+    if coalesce(img->>'mime', '') not in ('image/jpeg', 'image/png', 'image/webp') then
+      raise exception '이미지 형식이 올바르지 않아요' using errcode = 'P0001';
+    end if;
+    if coalesce(length(img->>'data'), 0) not between 100 and 700000 or (img->>'data') !~ '^[A-Za-z0-9+/=]+$' then
+      raise exception '이미지가 너무 크거나 올바르지 않아요' using errcode = 'P0001';
+    end if;
+  end loop;
+  delete from public.post_images where post_id = p_id;
+  for img in select * from jsonb_array_elements(coalesce(p_images, '[]'::jsonb)) loop
+    insert into public.post_images (post_id, idx, mime, data) values (p_id, n, img->>'mime', img->>'data');
+    n := n + 1;
+  end loop;
+  update public.posts set image_count = n where id = p_id;
+  return n;
+end $$;
+
+-- ---------------------------------------------------------------- 파일 (글쓴이·관리자만, 6개까지, 하나에 60만 자·모두 150만 자까지)
+drop function if exists public.wf_set_files(uuid, text, jsonb);
+create function public.wf_set_files(p_id uuid, p_secret text, p_files jsonb) returns integer
+language plpgsql security definer set search_path = '' as $$
+declare
+  k text := public._wf_key(p_secret);
+  b public.posts%rowtype;
+  f jsonb;
+  n integer := 0;
+  total integer := 0;
+begin
+  perform public._wf_check_user(p_secret, null);
+  select * into b from public.posts where id = p_id;
+  if not found then
+    raise exception '지워진 글이에요' using errcode = 'P0001';
+  end if;
+  if b.author_key <> k and not public._wf_is_admin(k) then
+    raise exception '내가 쓴 글에만 파일을 넣을 수 있어요' using errcode = 'P0001';
+  end if;
+  if jsonb_typeof(coalesce(p_files, '[]'::jsonb)) <> 'array' or jsonb_array_length(coalesce(p_files, '[]'::jsonb)) > 6 then
+    raise exception '파일은 6개까지예요' using errcode = 'P0001';
+  end if;
+  for f in select * from jsonb_array_elements(coalesce(p_files, '[]'::jsonb)) loop
+    if coalesce(f->>'name', '') !~ '^[^/\\:*?"<>|]{1,100}$' then
+      raise exception '파일 이름이 올바르지 않아요' using errcode = 'P0001';
+    end if;
+    if coalesce(f->>'mime', '') not in ('text/plain', 'application/json') then
+      raise exception '파일 형식이 올바르지 않아요' using errcode = 'P0001';
+    end if;
+    if coalesce(length(f->>'data'), 0) > 600000 then
+      raise exception '파일이 너무 커요' using errcode = 'P0001';
+    end if;
+    total := total + coalesce(length(f->>'data'), 0);
+  end loop;
+  if total > 1500000 then
+    raise exception '파일이 모두 합쳐 너무 커요' using errcode = 'P0001';
+  end if;
+  delete from public.post_files where post_id = p_id;
+  for f in select * from jsonb_array_elements(coalesce(p_files, '[]'::jsonb)) loop
+    insert into public.post_files (post_id, idx, name, mime, data) values (p_id, n, f->>'name', f->>'mime', coalesce(f->>'data', ''));
+    n := n + 1;
+  end loop;
+  update public.posts set file_count = n where id = p_id;
+  return n;
+end $$;
+
+-- ---------------------------------------------------------------- 계정 비밀번호 확인 (계정 하나에 비밀번호 하나)
+-- 등록이 없으면 지금 열쇠로 등록. 초기화됐거나 다른 비밀번호면 거절
+create or replace function public._wf_account_ok(p_account text, p_key text, p_name text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare
+  a public.wf_accounts%rowtype;
+begin
+  if p_account is null or p_account !~ '^[0-9a-f]{64}$' then
+    raise exception '워프레임 계정 정보가 올바르지 않아요' using errcode = 'P0001';
+  end if;
+  select * into a from public.wf_accounts where account_hash = p_account;
+  if not found then
+    insert into public.wf_accounts (account_hash, owner_key, name) values (p_account, p_key, left(coalesce(p_name, ''), 40))
+      on conflict (account_hash) do nothing;
+    select * into a from public.wf_accounts where account_hash = p_account;
+  end if;
+  if a.owner_key is null then
+    raise exception '관리자가 비밀번호를 초기화했어요. 메뉴의 [여러 PC에서 쓰기]에서 비밀번호를 새로 정해 주세요.' using errcode = 'P0001';
+  end if;
+  if a.owner_key <> p_key then
+    raise exception '이 계정의 비밀번호와 달라요. 메뉴의 [여러 PC에서 쓰기]에서 비밀번호를 다시 넣어 주세요.' using errcode = 'P0001';
+  end if;
+end $$;
+
+-- ---------------------------------------------------------------- 내 체크 읽기·저장 (비밀값 주인만)
+drop function if exists public.wf_load_data(text);
+drop function if exists public.wf_save_data(text, integer, jsonb);
+drop function if exists public.wf_load_data(text, text, text);
+create function public.wf_load_data(p_secret text, p_account text, p_name text) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  r public.user_data%rowtype;
+begin
+  perform public._wf_check_user(p_secret, null);
+  perform public._wf_account_ok(p_account, public._wf_key(p_secret), p_name);
+  select * into r from public.user_data where owner_key = public._wf_key(p_secret);
+  if not found then
+    return jsonb_build_object('rev', 0, 'data', null);
+  end if;
+  return jsonb_build_object('rev', r.rev, 'data', r.data, 'updated_at', r.updated_at);
+end $$;
+
+-- p_rev = 마지막으로 읽은 판. 그 사이 다른 PC가 먼저 저장했으면 저장하지 않고 지금 것을 돌려준다 (프로그램이 합쳐서 다시 저장)
+drop function if exists public.wf_save_data(text, text, integer, jsonb);
+create function public.wf_save_data(p_secret text, p_account text, p_rev integer, p_data jsonb) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  k text := public._wf_key(p_secret);
+  cur public.user_data%rowtype;
+begin
+  perform public._wf_check_user(p_secret, null);
+  perform public._wf_account_ok(p_account, k, null);
+  if p_data is null or jsonb_typeof(p_data) <> 'object' or length(p_data::text) > 500000 then
+    raise exception '저장할 내용이 너무 크거나 올바르지 않아요' using errcode = 'P0001';
+  end if;
+  select * into cur from public.user_data where owner_key = k for update;
+  if not found then
+    if coalesce(p_rev, 0) <> 0 then
+      return jsonb_build_object('ok', false, 'rev', 0, 'data', null);
+    end if;
+    insert into public.user_data (owner_key, rev, data) values (k, 1, p_data)
+      on conflict (owner_key) do nothing;
+    if not found then
+      select * into cur from public.user_data where owner_key = k;
+      return jsonb_build_object('ok', false, 'rev', cur.rev, 'data', cur.data);
+    end if;
+    return jsonb_build_object('ok', true, 'rev', 1);
+  end if;
+  if cur.rev <> coalesce(p_rev, -1) then
+    return jsonb_build_object('ok', false, 'rev', cur.rev, 'data', cur.data);
+  end if;
+  update public.user_data set rev = cur.rev + 1, data = p_data, updated_at = now() where owner_key = k;
+  return jsonb_build_object('ok', true, 'rev', cur.rev + 1);
+end $$;
+
+-- ---------------------------------------------------------------- 휴대폰 로그인 확인 (등록은 하지 않음 — 비밀번호는 PC에서만 정함)
+-- ok / wrong / none(아직 비밀번호를 안 정함) / reset(관리자가 초기화) / locked(10분 안에 10번 틀림) / bad
+create or replace function public.wf_check_login(p_secret text, p_account text) returns text
+language plpgsql security definer set search_path = '' as $$
+declare
+  a public.wf_accounts%rowtype;
+begin
+  if p_secret is null or length(p_secret) < 32 or length(p_secret) > 128 or coalesce(p_account, '') !~ '^[0-9a-f]{64}$' then
+    return 'bad';
+  end if;
+  select * into a from public.wf_accounts where account_hash = p_account for update;
+  if not found then
+    return 'none';
+  end if;
+  if a.owner_key is null then
+    return 'reset';
+  end if;
+  if a.fail_count >= 10 and a.fail_at > now() - interval '10 minutes' then
+    return 'locked';
+  end if;
+  if a.owner_key = public._wf_key(p_secret) then
+    if a.fail_count <> 0 then
+      update public.wf_accounts set fail_count = 0 where account_hash = p_account;
+    end if;
+    return 'ok';
+  end if;
+  update public.wf_accounts
+    set fail_count = case when a.fail_at > now() - interval '10 minutes' then a.fail_count + 1 else 1 end, fail_at = now()
+    where account_hash = p_account;
+  return 'wrong';
+end $$;
+
+-- ---------------------------------------------------------------- 월드 상태 올리기·읽기 (휴대폰용)
+-- 올리기: '여러 PC에서 쓰기'로 비밀번호를 정한 PC만 (등록된 계정 + 맞는 열쇠). 더 새것일 때만 바꾼다
+create or replace function public.wf_put_world(p_secret text, p_account text, p_fetched bigint, p_data jsonb) returns boolean
+language plpgsql security definer set search_path = '' as $$
+declare
+  cur bigint;
+begin
+  perform public._wf_check_user(p_secret, null);
+  if not exists (select 1 from public.wf_accounts a
+                 where a.account_hash = p_account and a.owner_key = public._wf_key(p_secret)) then
+    raise exception '여러 PC에서 쓰기로 비밀번호를 정한 PC만 올릴 수 있어요' using errcode = 'P0001';
+  end if;
+  if p_data is null or jsonb_typeof(p_data) <> 'object' or length(p_data::text) > 300000 then
+    raise exception '월드 정보가 너무 크거나 올바르지 않아요' using errcode = 'P0001';
+  end if;
+  if p_fetched is null or p_fetched > (extract(epoch from now()) * 1000)::bigint + 600000 then
+    raise exception '받은 시각이 올바르지 않아요' using errcode = 'P0001';
+  end if;
+  select fetched_at into cur from public.world_cache where id = 1 for update;
+  if not found then
+    insert into public.world_cache (id, fetched_at, data) values (1, p_fetched, p_data);
+    return true;
+  end if;
+  if p_fetched <= cur then
+    return false;  -- 이미 더 새것이 있음
+  end if;
+  update public.world_cache set fetched_at = p_fetched, data = p_data, updated_at = now() where id = 1;
+  return true;
+end $$;
+
+create or replace function public.wf_get_world() returns jsonb
+language sql stable security definer set search_path = '' as $$
+  select coalesce((select jsonb_build_object('fetched_at', w.fetched_at, 'data', w.data) from public.world_cache w where w.id = 1),
+                  jsonb_build_object('fetched_at', 0, 'data', null))
+$$;
+
+-- ---------------------------------------------------------------- 관리자: 비밀번호 초기화 (잊어버린 친구)
+create or replace function public.wf_list_accounts(p_secret text) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+begin
+  perform public._wf_check_user(p_secret, null);
+  if not public._wf_is_admin(public._wf_key(p_secret)) then
+    raise exception '관리자만 할 수 있어요' using errcode = 'P0001';
+  end if;
+  return coalesce((select jsonb_agg(jsonb_build_object(
+      'account', a.account_hash, 'name', a.name, 'reset', a.owner_key is null, 'updated_at', a.updated_at,
+      'posts', (select count(*) from public.posts p where p.author_key = coalesce(a.owner_key, a.prev_key)))
+    order by a.name) from public.wf_accounts a), '[]'::jsonb);
+end $$;
+
+create or replace function public.wf_reset_account(p_secret text, p_account text) returns boolean
+language plpgsql security definer set search_path = '' as $$
+begin
+  perform public._wf_check_user(p_secret, null);
+  if not public._wf_is_admin(public._wf_key(p_secret)) then
+    raise exception '관리자만 할 수 있어요' using errcode = 'P0001';
+  end if;
+  update public.wf_accounts set prev_key = coalesce(owner_key, prev_key), owner_key = null, updated_at = now()
+    where account_hash = p_account;
+  return found;
+end $$;
+
+-- ---------------------------------------------------------------- 관리자: 공지 고정
+drop function if exists public.wf_set_pinned(uuid, text, boolean);
+create function public.wf_set_pinned(p_id uuid, p_secret text, p_on boolean) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  perform public._wf_check_user(p_secret, null);
+  if not public._wf_is_admin(public._wf_key(p_secret)) then
+    raise exception '관리자만 할 수 있어요' using errcode = 'P0001';
+  end if;
+  update public.posts set pinned = coalesce(p_on, false) where id = p_id;
+  if not found then
+    raise exception '지워진 글이에요' using errcode = 'P0001';
+  end if;
+end $$;
+
+-- ---------------------------------------------------------------- 질문: 해결됨 / 답 채택
+drop function if exists public.wf_set_solved(uuid, text, boolean, uuid);
+create function public.wf_set_solved(p_id uuid, p_secret text, p_on boolean, p_comment_id uuid default null) returns void
+language plpgsql security definer set search_path = '' as $$
+declare
+  k text := public._wf_key(p_secret);
+  b public.posts%rowtype;
+begin
+  perform public._wf_check_user(p_secret, null);
+  select * into b from public.posts where id = p_id;
+  if not found then
+    raise exception '지워진 글이에요' using errcode = 'P0001';
+  end if;
+  if b.author_key <> k and not public._wf_is_admin(k) then
+    raise exception '질문을 쓴 사람만 할 수 있어요' using errcode = 'P0001';
+  end if;
+  if b.board <> 'qna' then
+    raise exception '질문 글에서만 할 수 있어요' using errcode = 'P0001';
+  end if;
+  update public.post_comments set accepted = false where post_id = p_id and accepted;
+  if coalesce(p_on, false) and p_comment_id is not null then
+    update public.post_comments set accepted = true where id = p_comment_id and post_id = p_id;
+  end if;
+  update public.posts set solved = coalesce(p_on, false) where id = p_id;
+end $$;
+
+-- ---------------------------------------------------------------- 댓글
+drop function if exists public.wf_add_comment(uuid, text, text, integer, text);
+create function public.wf_add_comment(p_post_id uuid, p_secret text, p_author text, p_mr integer, p_body text)
+returns uuid
+language plpgsql security definer set search_path = '' as $$
+declare
+  k text := public._wf_key(p_secret);
+  new_id uuid;
+begin
+  perform public._wf_check_user(p_secret, p_author, p_mr);
+  if coalesce(length(btrim(p_body)), 0) not between 1 and 2000 then
+    raise exception '댓글은 1~2000자로 해 주세요' using errcode = 'P0001';
+  end if;
+  if not exists (select 1 from public.posts where id = p_post_id) then
+    raise exception '지워진 글이에요' using errcode = 'P0001';
+  end if;
+  if (select count(*) from public.post_comments c where c.author_key = k and c.created_at > now() - interval '1 day') >= 200 then
+    raise exception '하루에 쓸 수 있는 댓글은 200개까지예요' using errcode = 'P0001';
+  end if;
+  insert into public.post_comments (post_id, author, author_mr, author_id, author_key, is_admin, body)
+  values (p_post_id, btrim(p_author), coalesce(p_mr, 0), left(k, 16), k, public._wf_is_admin(k), btrim(p_body))
+  returning id into new_id;
+  update public.posts set comment_count = comment_count + 1 where id = p_post_id;
+  return new_id;
+end $$;
+
+drop function if exists public.wf_delete_comment(uuid, text);
+create function public.wf_delete_comment(p_id uuid, p_secret text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare
+  k text := public._wf_key(p_secret);
+  pid uuid;
+begin
+  perform public._wf_check_user(p_secret, null);
+  delete from public.post_comments where id = p_id and (author_key = k or public._wf_is_admin(k))
+  returning post_id into pid;
+  if pid is null then
+    raise exception '내가 쓴 댓글만 지울 수 있어요' using errcode = 'P0001';
+  end if;
+  update public.posts set comment_count = greatest(comment_count - 1, 0) where id = pid;
+end $$;
+
+-- ---------------------------------------------------------------- 추천 (누르면 켜고, 다시 누르면 끔)
+drop function if exists public.wf_toggle_like(uuid, text);
+create function public.wf_toggle_like(p_post_id uuid, p_secret text) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  k text := public._wf_key(p_secret);
+  n integer;
+  on_now boolean;
+begin
+  perform public._wf_check_user(p_secret, null);
+  if not exists (select 1 from public.posts where id = p_post_id) then
+    raise exception '지워진 글이에요' using errcode = 'P0001';
+  end if;
+  delete from public.post_likes where post_id = p_post_id and voter_key = k;
+  if found then
+    on_now := false;
+  else
+    insert into public.post_likes (post_id, voter_id, voter_key) values (p_post_id, left(k, 16), k);
+    on_now := true;
+  end if;
+  select count(*) into n from public.post_likes where post_id = p_post_id;
+  update public.posts set likes = n where id = p_post_id;
+  return jsonb_build_object('liked', on_now, 'likes', n);
+end $$;
+
+-- ---------------------------------------------------------------- 여러 PC에서 쓰기 (비밀값 바꾸기)
+-- 열쇠 ko 로 쓴 글·댓글·추천·관리자 권한·체크를 열쇠 kn 으로 옮긴다 (kn 으로 이미 쓴 것은 그대로 두고 합침)
+create or replace function public._wf_move_key(ko text, kn text) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  mp integer := 0; mc integer := 0; ml integer := 0;
+  pids uuid[];
+begin
+  if ko is null or kn is null or ko = kn then
+    return jsonb_build_object('moved_posts', 0, 'moved_comments', 0, 'moved_likes', 0);
+  end if;
+  update public.posts set author_key = kn, author_id = left(kn, 16) where author_key = ko;
+  get diagnostics mp = row_count;
+  update public.post_comments set author_key = kn, author_id = left(kn, 16) where author_key = ko;
+  get diagnostics mc = row_count;
+  select coalesce(array_agg(l.post_id), '{}') into pids from public.post_likes l where l.voter_key = ko;
+  insert into public.post_likes (post_id, voter_id, voter_key, created_at)
+    select l.post_id, left(kn, 16), kn, l.created_at from public.post_likes l where l.voter_key = ko
+    on conflict do nothing;
+  delete from public.post_likes where voter_key = ko;
+  get diagnostics ml = row_count;
+  update public.posts p set likes = (select count(*) from public.post_likes l where l.post_id = p.id)
+    where p.id = any(pids);
+  if public._wf_is_admin(ko) then
+    insert into public.wf_admins (author_key) values (kn) on conflict do nothing;
+    delete from public.wf_admins where author_key = ko;
+  end if;
+  if not exists (select 1 from public.user_data where owner_key = kn) then  -- 체크 (새 쪽에 없을 때만 옮김)
+    update public.user_data set owner_key = kn where owner_key = ko;
+  end if;
+  return jsonb_build_object('moved_posts', mp, 'moved_comments', mc, 'moved_likes', ml);
+end $$;
+
+-- [여러 PC에서 쓰기] p_old = 이 PC의 지금 비밀값, p_new = 계정 + 비밀번호로 만든 비밀값, p_account = 계정 해시
+--  · 처음: 이 비밀번호로 계정 등록
+--  · 같은 비밀번호: 이 PC에서 쓴 것을 합침 (다른 PC에서 쓰던 계정 불러오기)
+--  · 이 PC가 지금 비밀번호를 알고 있으면(p_old = 등록된 열쇠): 비밀번호 바꾸기
+--  · 관리자가 초기화한 계정: 새 비밀번호로 등록하고, 초기화 전 글·체크를 옮겨 옴
+--  · 그 밖의 다른 비밀번호: 거절
+-- 예전 프로그램(2.9 이전)의 비밀번호 정하기: 계정 확인을 못 하므로 새 버전으로 안내
+drop function if exists public.wf_link(text, text);
+create function public.wf_link(p_old text, p_new text) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+begin
+  raise exception '프로그램을 새 버전으로 업데이트한 뒤 비밀번호를 정해 주세요.' using errcode = 'P0001';
+end $$;
+drop function if exists public.wf_link_account(text, text, text, text);
+create function public.wf_link_account(p_old text, p_new text, p_account text, p_name text) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  ko text := public._wf_key(p_old);
+  kn text := public._wf_key(p_new);
+  a public.wf_accounts%rowtype;
+  bp integer; bc integer; bl integer; ba boolean;
+  mv jsonb := '{}'::jsonb;
+  state text;
+  adm boolean;
+begin
+  perform public._wf_check_user(p_old, null);
+  perform public._wf_check_user(p_new, null);
+  if p_account is null or p_account !~ '^[0-9a-f]{64}$' then
+    raise exception '워프레임 계정 정보가 올바르지 않아요' using errcode = 'P0001';
+  end if;
+  select * into a from public.wf_accounts where account_hash = p_account for update;
+  if not found then
+    insert into public.wf_accounts (account_hash, owner_key, name) values (p_account, kn, left(coalesce(p_name, ''), 40));
+    state := 'new';
+  elsif a.owner_key is null then
+    update public.wf_accounts set owner_key = kn, prev_key = null, name = left(coalesce(p_name, a.name), 40), updated_at = now()
+      where account_hash = p_account;
+    perform public._wf_move_key(a.prev_key, kn);
+    state := 'reset';
+  elsif a.owner_key = kn then
+    update public.wf_accounts set name = left(coalesce(p_name, a.name), 40), updated_at = now() where account_hash = p_account;
+    state := 'same';
+  elsif a.owner_key = ko then
+    update public.wf_accounts set owner_key = kn, name = left(coalesce(p_name, a.name), 40), updated_at = now()
+      where account_hash = p_account;
+    state := 'changed';
+  else
+    raise exception '이 워프레임 계정은 이미 다른 비밀번호로 쓰고 있어요. 처음 정한 비밀번호를 넣어 주세요. 잊어버렸다면 관리자에게 비밀번호 초기화를 부탁하세요.'
+      using errcode = 'P0001';
+  end if;
+  select count(*) into bp from public.posts where author_key = kn;
+  select count(*) into bc from public.post_comments where author_key = kn;
+  select count(*) into bl from public.post_likes where voter_key = kn;
+  ba := public._wf_is_admin(kn);
+  mv := public._wf_move_key(ko, kn);
+  adm := public._wf_is_admin(kn);
+  if adm then
+    update public.posts set is_admin = true where author_key = kn and not is_admin;
+    update public.post_comments set is_admin = true where author_key = kn and not is_admin;
+  end if;
+  return jsonb_build_object(
+    'state', state, 'admin', adm, 'moved_posts', mv->'moved_posts', 'moved_comments', mv->'moved_comments',
+    'moved_likes', mv->'moved_likes', 'before_posts', bp, 'before_comments', bc, 'before_likes', bl, 'before_admin', ba,
+    'posts', (select count(*) from public.posts where author_key = kn),
+    'comments', (select count(*) from public.post_comments where author_key = kn));
+end $$;
+
+-- ---------------------------------------------------------------- 관리자 등록 (이 SQL Editor 에서만 실행 가능)
+create or replace function public.wf_make_admin(p_key text) returns text
+language plpgsql security definer set search_path = '' as $$
+begin
+  if p_key !~ '^[0-9a-f]{64}$' then
+    raise exception '관리자 코드가 올바르지 않아요';
+  end if;
+  insert into public.wf_admins (author_key) values (p_key) on conflict do nothing;
+  update public.posts set is_admin = true where author_key = p_key;
+  update public.post_comments set is_admin = true where author_key = p_key;
+  return '관리자로 등록했어요. 프로그램의 관리자 등록 창에서 [확인]을 누르세요.';
+end $$;
+
+-- ---------------------------------------------------------------- 함수 권한
+revoke all on function public._wf_key(text) from public, anon, authenticated;
+revoke all on function public._wf_is_admin(text) from public, anon, authenticated;
+revoke all on function public._wf_check_user(text, text, integer) from public, anon, authenticated;
+revoke all on function public._wf_check_post(text, text, text, text, text, text, jsonb, jsonb, jsonb, integer, text)
+  from public, anon, authenticated;
+revoke all on function public.wf_make_admin(text) from public, anon, authenticated;
+
+revoke all on function public.wf_whoami(text) from public;
+revoke all on function public.wf_create_post(text, text, integer, text, text, text, text, text, text, jsonb, jsonb, jsonb, integer, text) from public;
+revoke all on function public.wf_update_post(uuid, text, text, integer, text, text, jsonb, jsonb, jsonb, integer, text) from public;
+revoke all on function public.wf_delete_post(uuid, text) from public;
+revoke all on function public.wf_set_pinned(uuid, text, boolean) from public;
+revoke all on function public.wf_set_solved(uuid, text, boolean, uuid) from public;
+revoke all on function public.wf_add_comment(uuid, text, text, integer, text) from public;
+revoke all on function public.wf_delete_comment(uuid, text) from public;
+revoke all on function public.wf_toggle_like(uuid, text) from public;
+revoke all on function public.wf_link(text, text) from public;
+revoke all on function public.wf_link_account(text, text, text, text) from public;
+revoke all on function public._wf_account_ok(text, text, text) from public, anon, authenticated;
+revoke all on function public._wf_move_key(text, text) from public, anon, authenticated;
+revoke all on function public.wf_list_accounts(text) from public;
+revoke all on function public.wf_check_login(text, text) from public;
+revoke all on function public.wf_put_world(text, text, bigint, jsonb) from public;
+revoke all on function public.wf_get_world() from public;
+revoke all on function public.wf_reset_account(text, text) from public;
+revoke all on function public.wf_set_images(uuid, text, jsonb) from public;
+revoke all on function public.wf_set_files(uuid, text, jsonb) from public;
+revoke all on function public.wf_load_data(text, text, text) from public;
+revoke all on function public.wf_save_data(text, text, integer, jsonb) from public;
+
+grant execute on function public.wf_whoami(text) to anon, authenticated;
+grant execute on function public.wf_create_post(text, text, integer, text, text, text, text, text, text, jsonb, jsonb, jsonb, integer, text) to anon, authenticated;
+grant execute on function public.wf_update_post(uuid, text, text, integer, text, text, jsonb, jsonb, jsonb, integer, text) to anon, authenticated;
+grant execute on function public.wf_delete_post(uuid, text) to anon, authenticated;
+grant execute on function public.wf_set_pinned(uuid, text, boolean) to anon, authenticated;
+grant execute on function public.wf_set_solved(uuid, text, boolean, uuid) to anon, authenticated;
+grant execute on function public.wf_add_comment(uuid, text, text, integer, text) to anon, authenticated;
+grant execute on function public.wf_delete_comment(uuid, text) to anon, authenticated;
+grant execute on function public.wf_toggle_like(uuid, text) to anon, authenticated;
+grant execute on function public.wf_link(text, text) to anon, authenticated;
+grant execute on function public.wf_link_account(text, text, text, text) to anon, authenticated;
+grant execute on function public.wf_list_accounts(text) to anon, authenticated;
+grant execute on function public.wf_check_login(text, text) to anon, authenticated;
+grant execute on function public.wf_put_world(text, text, bigint, jsonb) to anon, authenticated;
+grant execute on function public.wf_get_world() to anon, authenticated;
+grant execute on function public.wf_reset_account(text, text) to anon, authenticated;
+grant execute on function public.wf_set_images(uuid, text, jsonb) to anon, authenticated;
+grant execute on function public.wf_set_files(uuid, text, jsonb) to anon, authenticated;
+grant execute on function public.wf_load_data(text, text, text) to anon, authenticated;
+grant execute on function public.wf_save_data(text, text, integer, jsonb) to anon, authenticated;
+
+-- 프로그램이 새 함수를 바로 알아보게
+notify pgrst, 'reload schema';
+
+-- 끝! 아래에 "Success. No rows returned" 가 나오면 성공이에요.

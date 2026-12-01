@@ -130,8 +130,34 @@ def available() -> tuple[bool, str]:
     return res
 
 
-def read_screen(mask: list[tuple[int, int, int, int]] | None = None) -> dict:
-    """화면을 찍고 글자를 읽는다. mask 영역(우리 판정 창)은 검게 지운다. 진단용 파일도 남긴다."""
+def enhance(img):
+    """빨간 글자(리벤 마이너스 옵션 등)도 잘 읽히게: 세 색 중 가장 밝은 값으로 흑백을 만들고 대비를 늘린다."""
+    from PIL import ImageChops, ImageOps
+    r, g, b = img.convert("RGB").split()
+    gray = ImageChops.lighter(ImageChops.lighter(r, g), b)
+    return ImageOps.autocontrast(gray, cutoff=1).convert("RGB")
+
+
+def read_box(img, box, scale: float = 2.0, both: bool = True) -> list[list[dict]]:
+    """찍어 둔 화면의 한 영역만 크게 키워서 다시 읽는다 → [밝게 한 쪽 줄, 원본 줄] (원래 화면 좌표)"""
+    x0, y0 = max(0, int(box[0])), max(0, int(box[1]))
+    x1, y1 = min(img.width, int(round(box[2]))), min(img.height, int(round(box[3])))
+    if x1 - x0 < 40 or y1 - y0 < 30:
+        return []
+    crop = img.crop((x0, y0, x1, y1))
+    out = []
+    for src in ([enhance(crop), crop] if both else [enhance(crop)]):
+        lines = recognize(src, scale)
+        for ln in lines:
+            ln["x"] += x0
+            ln["y"] += y0
+        out.append(lines)
+    return out
+
+
+def read_screen(mask: list[tuple[int, int, int, int]] | None = None, both: bool = False, keep: bool = False) -> dict:
+    """화면을 찍고 글자를 읽는다. mask 영역(우리 판정 창)은 검게 지운다. 진단용 파일도 남긴다.
+    keep=True 면 찍은 화면(image)도 돌려준다 (한 영역만 다시 읽을 때)."""
     img = capture()
     if mask:
         from PIL import ImageDraw
@@ -139,14 +165,18 @@ def read_screen(mask: list[tuple[int, int, int, int]] | None = None) -> dict:
         for x, y, w, h in mask:
             dr.rectangle([x - 4, y - 4, x + w + 4, y + h + 4], fill=(0, 0, 0))
     scale = 1.5 if img.width <= 2560 else 1.0  # 작은 글자는 키워서 읽으면 더 잘 읽힌다
-    lines = recognize(img, scale)
+    lines = recognize(enhance(img), scale)
+    alt = recognize(img, scale) if both else None  # 원본 그대로도 한 번 (둘 중 더 잘 읽힌 쪽을 쓴다)
     try:
         d = debug_dir()
         small = img.copy()
         small.thumbnail((1600, 1600))
         small.save(d / "last_capture.jpg", quality=80)
-        (d / "last_ocr.json").write_text(json.dumps({"size": [img.width, img.height], "lines": lines},
+        (d / "last_ocr.json").write_text(json.dumps({"size": [img.width, img.height], "lines": lines, "original": alt},
                                                     ensure_ascii=False, indent=1), encoding="utf-8")
     except OSError:
         pass
-    return {"width": img.width, "height": img.height, "lines": lines}
+    out = {"width": img.width, "height": img.height, "lines": lines, "alt": alt}
+    if keep:
+        out["image"] = img
+    return out

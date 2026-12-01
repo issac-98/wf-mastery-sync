@@ -34,7 +34,7 @@ a = Analysis(
     pathex=[str(ROOT)],
     binaries=[],
     datas=[(str(ROOT / "wf_mastery_sync" / "data"), "wf_mastery_sync/data")],
-    hiddenimports=[],
+    hiddenimports=["truststore", "certifi"],  # 인터넷 인증서 확인 (net.py)
     hookspath=[],
     runtime_hooks=[],
     # tkinter(게임 위 판정 창)·PIL(화면 캡처)·winrt(윈도우 글자 인식)는 v2.2부터 쓴다
