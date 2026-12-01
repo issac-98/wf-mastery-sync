@@ -11,7 +11,7 @@
 - **커뮤니티·동기화**: Supabase(PostgREST) — 공개(publishable) 키만 쓰고, 쓰기는 전부 `supabase/setup.sql`의 `wf_…` 함수(SECURITY DEFINER)로.
 - **휴대폰 웹앱**: `docs/` (GitHub Pages: `main` 브랜치 `/docs`, 주소 https://issac-98.github.io/wf-mastery-sync/).
   PC와 같은 비밀번호로 연결해 컬렉션·체크·숙제·월드·커뮤니티·알림을 쓴다. 빌드 도구 없음(순수 HTML/JS/CSS).
-- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.13.2), Supabase 설정 **v9** (`supabase/setup.sql` 맨 위).
+- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.13.2), Supabase 설정 **v10** (`supabase/setup.sql` 맨 위).
 - UI·주석·커밋 설명은 한국어. 화면 문구는 쉬운 존댓말("~해요"), 컴퓨터를 잘 모르는 친구도 쓰게 선택지는 적게.
 
 ## 명령 (윈도우)
@@ -69,6 +69,12 @@ python tools\build_mobile.py              :: docs\data\*.json (휴대폰용 고�
 - (docs만) 휴대폰 빌드 글쓰기·내 글 고치기: `docs/app.js`의 '빌드 글쓰기' 부분이 PC `builds.js` 칸 규칙(`fits`·`toSlots`·`fromSlots`·
   `drain`)을 그대로 옮긴 것 — 한쪽을 바꾸면 다른 쪽도. 모드 목록은 `docs/data/modset.json`(= PC `data/mods.json`, `build_mobile.py`가 씀).
   화면 읽기(OCR)는 휴대폰에서 안 함. Supabase 설정 변경 없음.
+- (docs만) 휴대폰 사진 자르기(원본 `C.srcs`에서 잘라 JPEG), 버튼 문구 '고치기' → '수정'.
+- (docs + 설정 v10) 관리자가 남의 글 수정 + 수정 기록 + 글쓴이 알림: `post_edits` 표, `posts` 트리거 `_wf_log_edit`
+  (고친 사람은 `wf_edit_post`가 `set_config('wf.editor', …)`로 넘김, 없으면 글쓴이 본인), `wf_edit_post`(본인·관리자).
+  휴대폰은 `wf_edit_post`가 없으면(v9 서버) 내 글만 예전 `wf_update_post`로. 알림 종류 `edited`(by_admin, 내 글, 내가 고친 것 제외).
+  **PC는 아직 안 고침 (할 일)**: `notify.py`에 `edited` 알림·`saw_post`에 수정 시각, `builds.js`에 관리자 수정·수정 기록 보기,
+  `share.py`를 `wf_edit_post`로(+ `FakeRest`·테스트). 그전까지 PC에서는 수정 알림이 안 뜨고, PC에서 글을 열어도 휴대폰의 수정 알림은 안 지워짐.
 
 ## 그다음 작업 순서 (사용자와 정함, 2026-12-01)
 

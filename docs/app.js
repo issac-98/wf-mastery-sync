@@ -58,8 +58,9 @@
     if (!r.ok) {
       let msg = "";
       try { const j = JSON.parse(text); msg = j.message || j.hint || ""; } catch { /* 무시 */ }
-      if (r.status === 404 || /could not find the function/i.test(msg)) msg = "서버 설정이 아직 안 됐어요. 만든 사람이 새 setup.sql(v8)을 실행해야 해요.";
-      throw new Error(msg || `서버 오류 (HTTP ${r.status})`);
+      const missing = r.status === 404 || /could not find the function/i.test(msg);
+      if (missing) msg = "서버 설정이 아직 안 됐어요. 만든 사람이 새 setup.sql(v10)을 실행해야 해요.";
+      throw Object.assign(new Error(msg || `서버 오류 (HTTP ${r.status})`), { missing });
     }
     return text ? JSON.parse(text) : null;
   }
@@ -722,18 +723,21 @@
       rest("post_comments", { select: "id,post_id,accepted", author_id: "eq." + me, order: "created_at.desc", limit: "300" }),
     ]);
     const watch = [...new Set([...mine.map((p) => p.id), ...myc.map((c) => c.post_id)])].slice(0, 150);
-    const [comments, bugs] = await Promise.all([
+    const [comments, bugs, edits] = await Promise.all([
       watch.length ? rest("post_comments", { select: "id,post_id,author,author_id,created_at,body", post_id: `in.(${watch.join(",")})`,
         author_id: "neq." + me, created_at: "gt." + since, order: "created_at.desc", limit: "300" }) : [],
       admin ? rest("posts", { select: "id,title,author,author_id,created_at", board: "eq.bug", author_id: "neq." + me,
         created_at: "gt." + since, order: "created_at.desc", limit: "50" }) : [],
+      // 관리자가 내 글을 고침 (서버 설정 v10 전이면 표가 없어서 빈 목록)
+      mine.length ? rest("post_edits", { select: "id,post_id,created_at,editor,changes", post_id: `in.(${mine.map((p) => p.id).join(",")})`,
+        by_admin: "is.true", editor_id: "neq." + me, created_at: "gt." + since, order: "created_at.desc", limit: "100" }).catch(() => []) : [],
     ]);
     const accepted = myc.filter((c) => c.accepted);
     const posts = Object.fromEntries(mine.map((p) => [p.id, p]));
     const acc = new Set(st.acc || []);
     const need = [...new Set([...comments.map((c) => c.post_id), ...accepted.filter((c) => !acc.has(c.id)).map((c) => c.post_id)])].filter((i) => !posts[i]);
     if (need.length) for (const p of await rest("posts", { select: "id,title,board,created_at", id: `in.(${need.slice(0, 150).join(",")})` })) posts[p.id] = p;
-    return { mine: mine.map((p) => p.id), posts, comments, accepted, bugs };
+    return { mine: mine.map((p) => p.id), posts, comments, accepted, bugs, edits };
   }
   const snip = (t, n = 60) => { t = String(t || "").split(/\s+/).filter(Boolean).join(" "); return t.length <= n ? t : t.slice(0, n - 1) + "…"; };
   function nCompute(raw, st) {
@@ -763,6 +767,16 @@
       if (!(at > Math.max(fl, read[b.id] || 0))) continue;
       items.push({ kind: "bug", post_id: b.id, title: b.title || "", board: "bug", who: [b.author || ""], lastWho: b.author || "", at });
     }
+    const eg = {};  // 관리자가 내 글을 고침: 글마다 하나로 (바뀐 부분은 합쳐서)
+    for (const e of raw.edits || []) {
+      const pid = e.post_id, at = Date.parse(e.created_at), p = raw.posts[pid];
+      if (!p || !(at > Math.max(fl, read[pid] || 0))) continue;
+      const g = eg[pid] ||= { kind: "edited", post_id: pid, title: p.title || "", board: p.board || "", who: [], at: 0, lastWho: "", changes: [] };
+      if (e.editor && !g.who.includes(e.editor)) g.who.push(e.editor);
+      if (at > g.at) Object.assign(g, { at, lastWho: e.editor || "" });
+      for (const c of Array.isArray(e.changes) ? e.changes : []) if (!g.changes.some((x) => x.f === c.f)) g.changes.push(c);
+    }
+    items.push(...Object.values(eg));
     return items.sort((x, y) => y.at - x.at || (x.post_id < y.post_id ? -1 : 1));
   }
   function nRecompute() {
@@ -799,9 +813,10 @@
     }
     nRecompute();
   }
-  function nSaw(p, comments) {  // 글을 열어 봄 → 그 글의 댓글·신고·공지·채택은 읽음
+  function nSaw(p, comments, edits = []) {  // 글을 열어 봄 → 그 글의 댓글·신고·공지·채택·수정은 읽음
     const st = nState();
-    const at = Math.max(Date.parse(p.created_at) || 0, ...comments.map((c) => Date.parse(c.created_at) || 0));
+    const at = Math.max(Date.parse(p.created_at) || 0, ...comments.map((c) => Date.parse(c.created_at) || 0),
+      ...edits.map((e) => Date.parse(e.created_at) || 0));
     let ch = false;
     if (at > (st.read[p.id] || 0)) { st.read[p.id] = at; ch = true; }
     if (p.pinned && !st.nread[p.id]) { st.nread[p.id] = Date.now(); ch = true; }
@@ -824,12 +839,17 @@
     comment: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14v9H9l-4 3z"/></svg>`,
     accepted: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>`,
     bug: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8a4 4 0 0 1 4 4v3a4 4 0 0 1-8 0v-3a4 4 0 0 1 4-4zM9 6l1.5 2M15 6l-1.5 2M4 12h4M16 12h4M5 18l3-1.5M19 18l-3-1.5"/></svg>`,
+    edited: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></svg>`,
   };
   function ntHtml(it) {
     const when = `<time>${ago(it.at)}</time>`;
     let label, sub;
     if (it.kind === "accepted") { label = `<span class="tag ok">채택</span>`; sub = "내 답이 채택됐어요"; }
     else if (it.kind === "bug") { label = `<span class="tag b-bug">버그 신고</span>`; sub = `${esc(it.lastWho)} 님이 올렸어요`; }
+    else if (it.kind === "edited") {
+      label = `<span class="tag pin">내 글 수정됨</span>`;
+      sub = `관리자 <b>${esc(it.lastWho)}</b> 님이 내 글을 수정했어요 · ${esc(editText(it.changes))}`;
+    }
     else {
       label = `<span class="tag ${it.mine ? "pin" : ""}">${it.mine ? "내 글" : "댓글 단 글"}</span>`;
       const others = it.who.length > 1 ? ` 외 ${it.who.length - 1}명` : "";
@@ -850,7 +870,7 @@
     $("#sheetBody").innerHTML = `<div class="sh-row"><h2>알림</h2><button class="close" type="button" data-act="close" aria-label="닫기">×</button></div>
       <div class="nt-list">${n ? N.items.map(ntHtml).join("") : `<div class="empty">${N.error ? esc(N.error) : N.loading && !N.raw ? "확인하는 중…" : "새 알림이 없어요."}</div>`}</div>
       ${n ? `<div class="links"><button class="btn small" type="button" data-act="nt-all">모두 읽음</button></div>` : ""}
-      <p class="fine">알려 주는 것: 내 글·내가 댓글 단 글의 새 댓글, 내 답 채택${C.admin ? ", 새 버그 신고(관리자)" : ""}.
+      <p class="fine">알려 주는 것: 내 글·내가 댓글 단 글의 새 댓글, 내 답 채택, 관리자가 내 글을 수정함${C.admin ? ", 새 버그 신고(관리자)" : ""}.
         앱을 열었을 때 확인해요 (앱을 닫아 두면 휴대폰 알림은 오지 않아요). 공지는 목록에서 안 읽은 것만 표시해요.</p>`;
   }
   function openNotifySheet() {
@@ -867,8 +887,14 @@
   const POST_COLS = "id,created_at,updated_at,board,author,author_mr,author_id,is_admin,title,body,item_key,item_name,slot,"
     + "mods,arcanes,shards,forma,link,likes,comment_count,pinned,solved,image_count,file_count";
   const COMMENT_COLS = "id,post_id,created_at,author,author_mr,author_id,is_admin,body,accepted";
+  const EDIT_COLS = "id,post_id,created_at,editor,editor_mr,editor_id,by_admin,changes";
+  // 수정 기록 한 줄: "샤드 추가, 모드 변경"
+  const EDIT_F = { title: "제목", body: "내용", mods: "모드", arcanes: "아케인", shards: "샤드", forma: "포르마", link: "링크", images: "사진" };
+  const EDIT_OP = { add: "추가", mod: "변경", del: "삭제" };
+  const editText = (changes) => (Array.isArray(changes) ? changes : [])
+    .map((c) => `${EDIT_F[c.f] || esc(c.f)} ${EDIT_OP[c.op] || "변경"}`).join(", ");
   const POL = { mad: "V", vaz: "D", nar: "—", zen: "Z", una: "Ω", pen: "Y", umb: "U", any: "✱", uni: "✱", aur: "✱" };
-  const C = { board: "", q: "", sort: "new", posts: [], more: false, loading: false, myId: "", admin: null, cur: null, mods: null, imgs: [] };
+  const C = { board: "", q: "", sort: "new", posts: [], more: false, loading: false, myId: "", admin: null, cur: null, mods: null, imgs: [], srcs: [] };
   async function rest(path, params) {
     const qs = new URLSearchParams(params).toString().replace(/%2C/g, ",").replace(/%28/g, "(").replace(/%29/g, ")").replace(/%2A/g, "*");
     let r;
@@ -980,19 +1006,20 @@
       if (!rows.length) { $("#sheetBody").innerHTML = `<div class="empty">지워진 글이에요.</div>`; return; }
       const p = rows[0];
       const me = await myId();
-      const [imgs, comments, liked, files] = await Promise.all([
+      const [imgs, comments, liked, files, edits] = await Promise.all([
         p.image_count ? rest("post_images", { select: "idx,mime,data", post_id: "eq." + id, order: "idx.asc" }) : [],
         rest("post_comments", { select: COMMENT_COLS, post_id: "eq." + id, order: "created_at.asc", limit: "500" }),
         me ? rest("post_likes", { select: "post_id", voter_id: "eq." + me, post_id: "eq." + id }) : [],
         p.file_count ? rest("post_files", { select: "idx,name", post_id: "eq." + id, order: "idx.asc" }) : [],
+        rest("post_edits", { select: EDIT_COLS, post_id: "eq." + id, order: "created_at.asc", limit: "50" }).catch(() => []),  // 서버 설정 v10 전이면 없음
+        C.admin === null && LOGIN ? rpc("wf_whoami", { p_secret: LOGIN.secret }).then((r) => { C.admin = !!r?.admin; }).catch(() => {}) : null,
       ]);
       p.images = imgs.map((i) => `data:${i.mime};base64,${i.data}`);
       p.liked = liked.length > 0;
       p.mine = p.author_id === me;
       comments.forEach((c) => { c.mine = c.author_id === me; });
-      C.cur = { post: p, comments, files };
-      nSaw(p, comments);
-      if (C.admin === null && LOGIN) rpc("wf_whoami", { p_secret: LOGIN.secret }).then((r) => { C.admin = !!r?.admin; }).catch(() => {});
+      C.cur = { post: p, comments, files, edits };
+      nSaw(p, comments, edits);
       const md = p.board === "build" ? await modsData().catch(() => null) : null;
       renderPost(md);
     } catch (e) {
@@ -1000,9 +1027,13 @@
     }
   }
   function renderPost(md) {
-    const { post: p, comments, files } = C.cur;
+    const { post: p, comments, files, edits = [] } = C.cur;
     const canDel = p.mine || C.admin;
     const owner = p.board === "qna" && (p.mine || C.admin);
+    const when = (iso) => new Date(iso).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+    const history = edits.length ? `<details class="p-edits"${edits.some((e) => e.by_admin) ? " open" : ""}><summary>수정 기록 ${edits.length}</summary>
+      <ul>${edits.slice().reverse().map((e) => `<li><time>${esc(when(e.created_at))}</time>
+        <b>${esc(e.editor)}</b>${e.by_admin ? ` <span class="tag pin">관리자</span>` : ""} · ${esc(editText(e.changes))}</li>`).join("")}</ul></details>` : "";
     $("#sheetBody").innerHTML = `
       <div class="sh-row"><div class="p-top">${tagsOf(p)}${p.item_name ? `<b class="p-item">${esc(p.item_name)}</b>` : ""}</div>
         <button class="close" type="button" data-act="close" aria-label="닫기">×</button></div>
@@ -1010,13 +1041,14 @@
       <div class="p-foot">${authorLine(p)} · ${isoAgo(p.created_at)}</div>
       <div class="p-acts"><button type="button" class="btn small ${p.liked ? "liked" : ""}" data-act="like">♥ 추천 ${p.likes}</button>
         ${owner ? `<button type="button" class="btn small" data-act="solve">${p.solved ? "해결 안 됨으로" : "해결됨으로"}</button>` : ""}
-        <span class="sp"></span>${p.mine ? `<button type="button" class="btn small" data-act="edit-post">고치기</button>` : ""}
+        <span class="sp"></span>${p.mine || C.admin ? `<button type="button" class="btn small" data-act="edit-post">수정</button>` : ""}
         ${canDel ? `<button type="button" class="btn small danger" data-act="del-post">지우기</button>` : ""}</div>
       ${p.images.length ? `<div class="p-imgs">${p.images.map((src, i) => `<img src="${src}" alt="사진 ${i + 1}" data-zoom loading="lazy">`).join("")}</div>` : ""}
       ${p.board === "build" && md ? buildHtml(p, md) : ""}
       ${p.body ? `<div class="p-body">${esc(p.body)}</div>` : ""}
       ${files.length ? `<h3>첨부 기록 ${files.length}개</h3><div class="dbox fine">${files.map((f) => esc(f.name)).join(" · ")}<br>기록 파일은 PC 프로그램에서 받을 수 있어요.</div>` : ""}
       ${p.link ? `<div class="links"><a class="btn small" href="${esc(p.link)}" target="_blank" rel="noopener">참고 링크 ↗</a></div>` : ""}
+      ${history}
       <h3>${p.board === "qna" ? "답변" : "댓글"} ${comments.length}</h3>
       <div class="cmts">${comments.map((c) => `<div class="cmt ${c.accepted ? "accepted" : ""}" data-cmt="${esc(c.id)}">
           <div class="p-foot">${authorLine(c)} · ${isoAgo(c.created_at)}${c.accepted ? ` <span class="tag ok">채택</span>` : ""}<span class="sp"></span>
@@ -1091,26 +1123,105 @@
       b.disabled = false;
     }
   }
-  // 글쓰기: 사진은 휴대폰에서 줄여서 (가로 1600, JPEG)
+  // 글쓰기: 사진은 휴대폰에서 줄여서 (가로 1600, JPEG). 자를 때는 줄이기 전 원본(C.srcs)에서 잘라 흐려지지 않게
+  const loadImg = (src) => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
+  function encodeJpeg(img, sx = 0, sy = 0, sw = img.naturalWidth, sh = img.naturalHeight) {
+    for (const [w, q] of [[1600, 0.82], [1600, 0.7], [1280, 0.7], [1024, 0.65]]) {
+      const sc = Math.min(1, w / sw);
+      const c = document.createElement("canvas");
+      c.width = Math.max(1, Math.round(sw * sc));
+      c.height = Math.max(1, Math.round(sh * sc));
+      c.getContext("2d").drawImage(img, sx, sy, sw, sh, 0, 0, c.width, c.height);
+      const d = c.toDataURL("image/jpeg", q);
+      if (d.length - d.indexOf(",") - 1 <= 680000) return d;
+    }
+    return null;
+  }
   async function shrink(file) {
     const url = URL.createObjectURL(file);
     try {
-      const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
-      for (const [w, q] of [[1600, 0.82], [1600, 0.7], [1280, 0.7], [1024, 0.65]]) {
-        const sc = Math.min(1, w / img.naturalWidth);
-        const c = document.createElement("canvas");
-        c.width = Math.round(img.naturalWidth * sc);
-        c.height = Math.round(img.naturalHeight * sc);
-        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
-        const d = c.toDataURL("image/jpeg", q);
-        if (d.length - d.indexOf(",") - 1 <= 680000) return d;
-      }
-      return null;
+      return encodeJpeg(await loadImg(url));
     } catch { return null; } finally { URL.revokeObjectURL(url); }
   }
   function renderWriterImgs() {
     $("#writeImgN").textContent = `${C.imgs.length}/4`;
-    $("#writeImgs").innerHTML = C.imgs.map((src, i) => `<div class="w-img"><img src="${src}" alt=""><button type="button" data-rmimg="${i}" aria-label="빼기">×</button></div>`).join("");
+    $("#writeImgs").innerHTML = C.imgs.map((src, i) => `<div class="w-img"><img src="${src}" alt="사진 ${i + 1}" data-crop-i="${i}">
+      <button type="button" data-rmimg="${i}" aria-label="빼기">×</button><button type="button" class="w-crop" data-crop-i="${i}">자르기</button></div>`).join("");
+  }
+
+  // ------------------------------------------------------------------ 사진 자르기 (글쓰기 사진의 [자르기])
+  // 자를 영역은 사진 크기에 대한 비율 {x, y, w, h} (0~1). 모서리·변을 끌면 크기, 안쪽을 끌면 위치.
+  const CR = { i: -1, box: null, drag: null, url: "" };
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  async function openCrop(i) {
+    if (!C.imgs[i]) return;
+    const file = C.srcs[i];
+    CR.url = file ? URL.createObjectURL(file) : "";
+    CR.i = i;
+    CR.box = { x: 0, y: 0, w: 1, h: 1 };
+    try {
+      await loadImg($("#cropImg").src = CR.url || C.imgs[i]);
+    } catch {
+      toast("사진을 읽지 못했어요.", "warn");
+      closeCrop();
+      return;
+    }
+    $("#cropper").hidden = false;
+    renderCrop();
+  }
+  function renderCrop() {
+    const b = CR.box;
+    const pos = { left: `${b.x * 100}%`, top: `${b.y * 100}%`, width: `${b.w * 100}%`, height: `${b.h * 100}%` };
+    Object.assign($("#cropBox").style, pos);  // 바깥 어둡게 (사진 안에서만)
+    Object.assign($("#cropFrame").style, pos);  // 테두리·손잡이 (사진 밖으로 나와도 잡히게)
+    const img = $("#cropImg");
+    $("#cropSize").textContent = img.naturalWidth ? `${Math.round(b.w * img.naturalWidth)} × ${Math.round(b.h * img.naturalHeight)}` : "";
+  }
+  function closeCrop() {
+    $("#cropper").hidden = true;
+    if (CR.url) URL.revokeObjectURL(CR.url);
+    Object.assign(CR, { i: -1, drag: null, url: "" });
+  }
+  function applyCrop() {
+    const img = $("#cropImg"), b = CR.box, W = img.naturalWidth, H = img.naturalHeight;
+    if (CR.i < 0 || !W) return closeCrop();
+    if (b.x <= 0.001 && b.y <= 0.001 && b.w >= 0.999 && b.h >= 0.999) return closeCrop();  // 안 자름
+    const sx = Math.round(b.x * W), sy = Math.round(b.y * H);
+    const d = encodeJpeg(img, sx, sy, Math.max(1, Math.min(W - sx, Math.round(b.w * W))), Math.max(1, Math.min(H - sy, Math.round(b.h * H))));
+    if (!d) toast("사진을 자르지 못했어요.", "warn");
+    else {
+      C.imgs[CR.i] = d;
+      C.srcs[CR.i] = null;  // 다시 자르면 자른 사진에서
+      WR.imgsChanged = true;
+      renderWriterImgs();
+    }
+    return closeCrop();
+  }
+  function cropDown(e) {
+    const h = e.target.closest("[data-h]")?.dataset.h || (e.target.closest("#cropFrame") ? "move" : null);
+    if (!h || CR.i < 0) return;
+    e.preventDefault();
+    const r = $("#cropImg").getBoundingClientRect();
+    CR.drag = { h, x0: e.clientX, y0: e.clientY, b0: { ...CR.box }, rw: r.width, rh: r.height };
+    $("#cropStage").setPointerCapture?.(e.pointerId);
+  }
+  function cropMove(e) {
+    const d = CR.drag;
+    if (!d) return;
+    e.preventDefault();
+    const dx = (e.clientX - d.x0) / d.rw, dy = (e.clientY - d.y0) / d.rh, b0 = d.b0, MIN = 0.06;
+    let { x, y, w, h } = b0;
+    if (d.h === "move") {
+      x = clamp(b0.x + dx, 0, 1 - b0.w);
+      y = clamp(b0.y + dy, 0, 1 - b0.h);
+    } else {
+      if (d.h.includes("w")) { x = clamp(b0.x + dx, 0, b0.x + b0.w - MIN); w = b0.x + b0.w - x; }
+      if (d.h.includes("e")) w = clamp(b0.w + dx, MIN, 1 - b0.x);
+      if (d.h.includes("n")) { y = clamp(b0.y + dy, 0, b0.y + b0.h - MIN); h = b0.y + b0.h - y; }
+      if (d.h.includes("s")) h = clamp(b0.h + dy, MIN, 1 - b0.y);
+    }
+    CR.box = { x, y, w, h };
+    renderCrop();
   }
   // ------------------------------------------------------------------ 빌드 글쓰기 (PC builds.js 와 같은 칸 규칙, 같은 저장 모양)
   // 글의 mods = [{n: 영문 이름, s: 칸("aura"|"stance"|"exilus"|0~7), r: 랭크, sp: 칸 극성}], arcanes = [{n}], shards = [{c, s, t}]
@@ -1391,16 +1502,21 @@
     const f = $("#writeForm");
     f.reset();
     Object.assign(WR, { id: edit ? post.id : null, item: null, reactor: true, imgsChanged: false, link: edit ? post.link || "" : "",
-      board: edit ? post.board : ["build", "tips", "bug"].includes(C.board) ? C.board : "qna" });
+      board: edit ? post.board : ["build", "tips", "bug"].includes(C.board) ? C.board : "qna",
+      others: edit && !post.mine });  // 관리자가 남의 글을 고침
+    const note = $("#wAdminNote");
+    note.hidden = !WR.others;
+    if (WR.others) note.textContent = `관리자로 ${post.author} 님의 글을 수정해요. 글쓴이는 그대로이고, 수정 기록이 남고 글쓴이에게 알림이 가요.`;
     clearBuild();
     C.imgs = edit ? [...(post.images || [])] : [];
+    C.srcs = C.imgs.map(() => null);
     if (edit) {
       f.title.value = post.title || "";
       f.body.value = post.body || "";
       f.forma.value = post.forma || 0;
       f.link.value = post.link || "";
     }
-    $("#writerTitle").textContent = edit ? "글 고치기" : "글쓰기";
+    $("#writerTitle").textContent = edit ? "글 수정" : "글쓰기";
     $("#writeGo").textContent = edit ? "저장" : "올리기";
     $("#wItemQ").value = "";
     $("#wItemList").hidden = true;
@@ -1431,6 +1547,7 @@
     if (WR.board === "build" && !$("#writer").hidden) renderWriter();
   }
   function closeWriter() {
+    if (!$("#cropper").hidden) closeCrop();
     $("#wPick").hidden = true;
     WR.active = null;
     $("#writer").hidden = true;
@@ -1464,19 +1581,25 @@
       let id = WR.id;
       const common = { p_secret: LOGIN.secret, p_author: a.name, p_mr: a.mr, p_title: title, p_body: body,
         p_mods: b.mods, p_arcanes: b.arcanes, p_shards: b.shards, p_forma: b.forma, p_link: b.link };
-      if (edit) await rpc("wf_update_post", { p_id: id, ...common });
-      else {
+      if (edit) {
+        try {  // 서버 설정 v10: 관리자도 고칠 수 있고 기록이 남음
+          await rpc("wf_edit_post", { p_id: id, ...common, p_images: WR.imgsChanged });
+        } catch (err) {
+          if (!err.missing || WR.others) throw err;
+          await rpc("wf_update_post", { p_id: id, ...common });  // 아직 v9 서버: 예전 방식 (내 글만)
+        }
+      } else {
         id = await rpc("wf_create_post", { ...common, p_board: WR.board, p_item_key: isBuild ? WR.item.key : "",
           p_item_name: isBuild ? WR.item.name.slice(0, 80) : "", p_slot: isBuild ? WR.item.slot : "" });
       }
       if (edit ? WR.imgsChanged : C.imgs.length) {
         try {
           await rpc("wf_set_images", { p_id: id, p_secret: LOGIN.secret, p_images: C.imgs.map(imgPart) });
-        } catch (err) { toast(`글은 ${edit ? "고쳤" : "올렸"}지만 사진을 못 넣었어요: ${esc(err.message)}`, "warn", 6000); }
+        } catch (err) { toast(`글은 ${edit ? "수정했" : "올렸"}지만 사진을 못 넣었어요: ${esc(err.message)}`, "warn", 6000); }
       }
       if (!edit) C.board = WR.board;
       closeWriter();
-      toast(edit ? "글을 고쳤어요." : "글을 올렸어요!", "ok");
+      toast(edit ? "글을 수정했어요." : "글을 올렸어요!", "ok");
       await loadPosts(true);
       openPost(id);
     } catch (err) {
@@ -1508,12 +1631,26 @@
       for (const file of [...e.target.files]) {
         if (C.imgs.length >= 4) { toast("사진은 4장까지예요.", "warn"); break; }
         const d = await shrink(file);
-        if (d) { C.imgs.push(d); WR.imgsChanged = true; } else toast("사진을 읽지 못했어요.", "warn");
+        if (d) { C.imgs.push(d); C.srcs.push(file); WR.imgsChanged = true; } else toast("사진을 읽지 못했어요.", "warn");
       }
       e.target.value = "";
       renderWriterImgs();
     });
-    $("#writeImgs").addEventListener("click", (e) => { const b = e.target.closest("[data-rmimg]"); if (b) { C.imgs.splice(Number(b.dataset.rmimg), 1); WR.imgsChanged = true; renderWriterImgs(); } });
+    $("#writeImgs").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-rmimg]");
+      if (b) { const i = Number(b.dataset.rmimg); C.imgs.splice(i, 1); C.srcs.splice(i, 1); WR.imgsChanged = true; renderWriterImgs(); return; }
+      const cr = e.target.closest("[data-crop-i]");
+      if (cr) openCrop(Number(cr.dataset.cropI));
+    });
+    $("#cropStage").addEventListener("pointerdown", cropDown);
+    $("#cropStage").addEventListener("pointermove", cropMove);
+    for (const ev of ["pointerup", "pointercancel"]) $("#cropStage").addEventListener(ev, () => { CR.drag = null; });
+    $("#cropper").addEventListener("click", (e) => {
+      const a = e.target.closest("[data-crop]")?.dataset.crop;
+      if (a === "cancel") closeCrop();
+      else if (a === "apply") applyCrop();
+      else if (a === "reset") { CR.box = { x: 0, y: 0, w: 1, h: 1 }; renderCrop(); }
+    });
     // 빌드: 워프레임·무기 고르기, 칸 누르기, 수용량·샤드
     $("#wItemQ").addEventListener("input", (e) => searchItems(e.target.value));
     $("#wBuild").addEventListener("click", (e) => {
@@ -1707,6 +1844,7 @@
     document.addEventListener("keydown", (e) => {
       if (e.key !== "Escape") return;
       if (!$("#lightbox").hidden) $("#lightbox").hidden = true;
+      else if (!$("#cropper").hidden) closeCrop();
       else if (!$("#wPick").hidden) closePick();
       else if (!$("#writer").hidden) closeWriter();
       else showSheet(false);

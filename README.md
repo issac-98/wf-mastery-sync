@@ -165,6 +165,9 @@ wf_mastery_sync/
   - 표: `posts`(board = build / qna / tips), `post_comments`, `post_likes`, `wf_admins`, `wf_meta` — 행 수준 보안, 읽기는 누구나, 비밀 열(`*_key`)은 못 읽음
   - 쓰기: `wf_create_post`, `wf_update_post`, `wf_delete_post`, `wf_add_comment`, `wf_delete_comment`, `wf_toggle_like`,
     `wf_set_solved`(질문 해결·채택), `wf_set_pinned`(관리자), `wf_whoami`, `wf_link`(여러 PC에서 쓰기), `wf_set_images`(글 이미지)
+  - 글 수정 기록 (설정 v10): `post_edits` 표(누가·언제·어느 부분을 추가/변경/삭제). `posts`의 트리거가 내용이 바뀔 때 남겨서
+    예전 프로그램의 `wf_update_post`로 고쳐도 기록됨. `wf_edit_post`는 글쓴이 또는 **관리자**가 고칠 수 있고(관리자가 고치면
+    글쓴이 이름은 그대로, `by_admin`), 글쓴이에게 알림. 지금은 휴대폰 웹앱만 씀 (PC는 다음 버전에서)
   - 계정 하나에 비밀번호 하나 (설정 v7): `wf_accounts`(계정 해시 → 지금 열쇠). `wf_link_account`가 다른 비밀번호를 거절,
     체크 저장 함수도 등록된 열쇠만 받음. 비밀번호를 잊으면 관리자가 ⋯ → 커뮤니티 관리자 → 비밀번호 초기화 (`wf_list_accounts`·`wf_reset_account`).
     초기화 뒤 처음 정하는 비밀번호로 예전 글·체크가 이어짐. 예전 프로그램의 `wf_link`는 '업데이트해 주세요' 안내.

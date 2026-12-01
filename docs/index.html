@@ -103,7 +103,7 @@
   <div id="sheetBody"></div>
 </section>
 
-<!-- 글쓰기·고치기 (빌드 · 질문 · 팁 · 버그 신고) -->
+<!-- 글쓰기·수정 (빌드 · 질문 · 팁 · 버그 신고) -->
 <section class="sheet writer" id="writer" hidden role="dialog" aria-modal="true" aria-labelledby="writerTitle">
   <div class="sheet-grip"></div>
   <form id="writeForm" autocomplete="off">
@@ -114,6 +114,7 @@
       <button type="button" data-b="tips">공략·팁</button>
       <button type="button" data-b="bug">버그</button>
     </div>
+    <p class="msg" id="wAdminNote" hidden></p>
     <div id="wBuild" hidden>
       <div class="field"><span>워프레임·무기</span>
         <div id="wItem"></div>
@@ -146,6 +147,25 @@
   <input id="wPickQ" type="search" placeholder="모드 이름으로 찾기" autocomplete="off" enterkeyhint="search">
   <div class="w-list" id="wPickList"></div>
 </section>
+
+<!-- 사진 자르기 (글쓰기 사진의 [자르기]) -->
+<div class="cropper" id="cropper" hidden role="dialog" aria-modal="true" aria-labelledby="cropTitle">
+  <div class="cr-top">
+    <button class="btn" type="button" data-crop="cancel">취소</button>
+    <div class="cr-title"><b id="cropTitle">사진 자르기</b><span id="cropSize"></span></div>
+    <button class="btn primary" type="button" data-crop="apply">자르기</button>
+  </div>
+  <div class="cr-stage" id="cropStage">
+    <div class="cr-outer">
+      <div class="cr-wrap"><img id="cropImg" alt="자를 사진" draggable="false"><div class="cr-box" id="cropBox"></div></div>
+      <div class="cr-frame" id="cropFrame">
+        <i class="cr-h nw" data-h="nw"></i><i class="cr-h n" data-h="n"></i><i class="cr-h ne" data-h="ne"></i><i class="cr-h e" data-h="e"></i>
+        <i class="cr-h se" data-h="se"></i><i class="cr-h s" data-h="s"></i><i class="cr-h sw" data-h="sw"></i><i class="cr-h w" data-h="w"></i>
+      </div></div>
+  </div>
+  <div class="cr-foot"><span>모서리를 끌어서 남길 부분을 고르고, 안쪽을 끌어서 옮겨요.</span>
+    <button class="btn small" type="button" data-crop="reset">처음대로</button></div>
+</div>
 
 <div class="lightbox" id="lightbox" hidden><img alt=""></div>
 

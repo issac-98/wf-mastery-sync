@@ -1,5 +1,5 @@
 -- =====================================================================
--- 워프레임 도우미: 커뮤니티 (빌드 · 질문·답변 · 공략·팁 · 버그 신고) + 댓글 + 추천 + 관리자 + 내 체크 저장 + 휴대폰(월드·커뮤니티)     [설정 v9]
+-- 워프레임 도우미: 커뮤니티 (빌드 · 질문·답변 · 공략·팁 · 버그 신고) + 댓글 + 추천 + 관리자 + 내 체크 저장 + 휴대폰(월드·커뮤니티) + 글 수정 기록     [설정 v10]
 -- Supabase → SQL Editor → New query → 이 파일 내용을 전부 붙여 넣기 → Run
 -- 여러 번 실행해도 괜찮아요. 예전(v1) 빌드·댓글·추천이 있으면 새 표로 옮겨 줘요.
 --
@@ -10,7 +10,7 @@
 --      - [여러 PC에서 쓰기]를 하면 워프레임 계정 + 커뮤니티 비밀번호로 만든 비밀값으로 바뀌고,
 --        그 PC에서 쓴 글·댓글·추천·관리자 권한이 함께 옮겨짐 (wf_link_account). 다른 PC에서도 같은 비밀번호면 같은 사람
 --      - 워프레임 계정 하나에 비밀번호는 하나 (wf_accounts). 다른 비밀번호는 거절. 잊어버리면 관리자만 초기화
---  · 관리자: wf_admins 에 등록된 사람은 아무 글·댓글이나 지우고, 공지로 고정할 수 있음
+--  · 관리자: wf_admins 에 등록된 사람은 아무 글·댓글이나 지우고, 공지로 고정하고, 남의 글도 고칠 수 있음 (v10, 기록이 남음)
 --    (등록은 프로그램 메뉴 → 커뮤니티 관리자 등록 에서 나오는 한 줄을 이 SQL Editor 에서 실행)
 -- =====================================================================
 
@@ -99,6 +99,21 @@ create table if not exists public.post_files (
 create index if not exists post_files_post_idx on public.post_files (post_id, idx);
 alter table public.posts add column if not exists file_count integer not null default 0;
 
+-- 글 수정 기록 (v10): 누가·언제·어느 부분을 바꿨는지. 글을 고치면 posts 의 트리거가 알아서 남긴다 (예전 프로그램이 고쳐도)
+--  changes = [{"f": "title"|"body"|"mods"|"arcanes"|"shards"|"forma"|"link"|"images", "op": "add"|"mod"|"del"}]
+--  by_admin = 관리자가 남의 글을 고침 (글쓴이에게 알림)
+create table if not exists public.post_edits (
+  id          bigint generated always as identity primary key,
+  post_id     uuid not null references public.posts (id) on delete cascade,
+  created_at  timestamptz not null default now(),
+  editor      text not null default '',     -- 고친 사람 워프레임 닉네임
+  editor_mr   integer not null default 0,
+  editor_id   text not null default '',     -- 공개용 짧은 ID (author_id 와 같은 방식)
+  by_admin    boolean not null default false,
+  changes     jsonb not null default '[]'::jsonb
+);
+create index if not exists post_edits_post_idx on public.post_edits (post_id, created_at);
+
 -- 워프레임 계정마다 비밀번호 하나. 계정 번호는 저장하지 않고 프로그램이 만든 해시만. 비밀번호를 잊으면 관리자가 초기화
 create table if not exists public.wf_accounts (
   account_hash  text primary key,          -- sha256('wf-mastery-sync/account/v1/' + 계정 번호)
@@ -183,6 +198,7 @@ alter table public.post_comments enable row level security;
 alter table public.post_likes enable row level security;
 alter table public.post_images enable row level security;
 alter table public.post_files enable row level security;
+alter table public.post_edits enable row level security;
 alter table public.user_data enable row level security;  -- 정책 없음 = 직접은 아무도 못 읽음 (아래 함수로만)
 alter table public.wf_accounts enable row level security;
 alter table public.world_cache enable row level security;
@@ -197,9 +213,12 @@ drop policy if exists wf_read on public.post_images;
 create policy wf_read on public.post_images for select to anon, authenticated using (true);
 drop policy if exists wf_read on public.post_files;
 create policy wf_read on public.post_files for select to anon, authenticated using (true);
+drop policy if exists wf_read on public.post_edits;
+create policy wf_read on public.post_edits for select to anon, authenticated using (true);
 
 revoke all on public.wf_admins, public.posts, public.post_comments, public.post_likes, public.post_images, public.post_files,
-  public.user_data, public.wf_accounts, public.world_cache from anon, authenticated;
+  public.post_edits, public.user_data, public.wf_accounts, public.world_cache from anon, authenticated;
+grant select (id, post_id, created_at, editor, editor_mr, editor_id, by_admin, changes) on public.post_edits to anon, authenticated;
 grant select (id, created_at, updated_at, board, author, author_mr, author_id, is_admin, title, body, item_key, item_name,
               slot, mods, arcanes, shards, forma, link, likes, comment_count, pinned, solved, image_count, file_count)
   on public.posts to anon, authenticated;
@@ -342,6 +361,94 @@ begin
     shards = coalesce(p_shards, '[]'::jsonb), forma = coalesce(p_forma, 0), link = coalesce(btrim(p_link), ''),
     updated_at = now()
   where id = p_id;
+end $$;
+
+-- ---------------------------------------------------------------- 글 수정 기록 (v10)
+-- 두 값 비교 → null(같음) / 'add'(비어 있다가 생김) / 'del'(있다가 비움) / 'mod'(바뀜)
+create or replace function public._wf_diff(a jsonb, b jsonb) returns text
+language sql immutable set search_path = '' as $$
+  select case
+    when a is not distinct from b then null
+    when a is null or a in ('null'::jsonb, '[]'::jsonb, '""'::jsonb, '0'::jsonb) then 'add'
+    when b is null or b in ('null'::jsonb, '[]'::jsonb, '""'::jsonb, '0'::jsonb) then 'del'
+    else 'mod' end
+$$;
+
+-- posts 가 바뀔 때: 내용(제목·내용·모드·아케인·샤드·포르마·링크)이 바뀌었으면 기록. 추천 수·댓글 수·공지 등은 기록 안 함
+-- 고친 사람은 wf_edit_post 가 wf.editor 로 알려 줌. 없으면(예전 wf_update_post) 글쓴이 본인이 고친 것
+create or replace function public._wf_log_edit() returns trigger
+language plpgsql security definer set search_path = '' as $$
+declare
+  ch jsonb := '[]'::jsonb;
+  ed jsonb;
+  f record;
+begin
+  for f in
+    select x.name, public._wf_diff(x.a, x.b) as op from (values
+      ('title', to_jsonb(old.title), to_jsonb(new.title)), ('body', to_jsonb(old.body), to_jsonb(new.body)),
+      ('mods', old.mods, new.mods), ('arcanes', old.arcanes, new.arcanes), ('shards', old.shards, new.shards),
+      ('forma', to_jsonb(old.forma), to_jsonb(new.forma)), ('link', to_jsonb(old.link), to_jsonb(new.link))
+    ) as x(name, a, b)
+  loop
+    if f.op is not null then
+      ch := ch || jsonb_build_array(jsonb_build_object('f', f.name, 'op', f.op));
+    end if;
+  end loop;
+  if coalesce(current_setting('wf.edit_images', true), '') = '1' then
+    ch := ch || jsonb_build_array(jsonb_build_object('f', 'images', 'op', 'mod'));
+  end if;
+  if jsonb_array_length(ch) = 0 then
+    return new;
+  end if;
+  ed := nullif(coalesce(current_setting('wf.editor', true), ''), '')::jsonb;
+  insert into public.post_edits (post_id, editor, editor_mr, editor_id, by_admin, changes)
+  values (new.id, coalesce(ed->>'name', new.author), coalesce((ed->>'mr')::integer, new.author_mr),
+          coalesce(ed->>'id', new.author_id), coalesce((ed->>'admin')::boolean, false), ch);
+  return new;
+end $$;
+drop trigger if exists wf_log_edit on public.posts;
+create trigger wf_log_edit after update on public.posts for each row execute function public._wf_log_edit();
+
+-- 글 고치기 (v10): 글쓴이 본인 또는 관리자. 관리자가 남의 글을 고치면 글쓴이 이름·MR은 그대로 두고, 기록에 '관리자'로 남김
+--  p_images = 이번에 사진도 바꿈 (사진은 이어서 wf_set_images 로 올림) → 기록에 '사진' 추가
+--  예전 wf_update_post 는 그대로 둠 (예전 프로그램용, 본인만)
+drop function if exists public.wf_edit_post(uuid, text, text, integer, text, text, jsonb, jsonb, jsonb, integer, text, boolean);
+create function public.wf_edit_post(
+  p_id uuid, p_secret text, p_author text, p_mr integer, p_title text, p_body text default '',
+  p_mods jsonb default '[]'::jsonb, p_arcanes jsonb default '[]'::jsonb, p_shards jsonb default '[]'::jsonb,
+  p_forma integer default 0, p_link text default '', p_images boolean default false)
+returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  k text := public._wf_key(p_secret);
+  b public.posts%rowtype;
+  is_mine boolean;
+begin
+  perform public._wf_check_user(p_secret, p_author, p_mr);
+  select * into b from public.posts where id = p_id;
+  if not found then
+    raise exception '지워진 글이에요' using errcode = 'P0001';
+  end if;
+  is_mine := b.author_key = k;
+  if not is_mine and not public._wf_is_admin(k) then
+    raise exception '내가 쓴 글만 수정할 수 있어요' using errcode = 'P0001';
+  end if;
+  perform public._wf_check_post(b.board, b.item_key, b.item_name, b.slot, p_title, p_body,
+                                p_mods, p_arcanes, p_shards, p_forma, p_link);
+  perform pg_catalog.set_config('wf.editor', jsonb_build_object('name', btrim(p_author), 'mr', coalesce(p_mr, 0),
+                                'id', left(k, 16), 'admin', not is_mine)::text, true);
+  perform pg_catalog.set_config('wf.edit_images', case when coalesce(p_images, false) then '1' else '' end, true);
+  update public.posts set
+    author = case when is_mine then btrim(p_author) else b.author end,
+    author_mr = case when is_mine then coalesce(p_mr, 0) else b.author_mr end,
+    title = btrim(p_title), body = coalesce(p_body, ''),
+    mods = coalesce(p_mods, '[]'::jsonb), arcanes = coalesce(p_arcanes, '[]'::jsonb),
+    shards = coalesce(p_shards, '[]'::jsonb), forma = coalesce(p_forma, 0), link = coalesce(btrim(p_link), ''),
+    updated_at = now()
+  where id = p_id;
+  perform pg_catalog.set_config('wf.editor', '', true);
+  perform pg_catalog.set_config('wf.edit_images', '', true);
+  return jsonb_build_object('ok', true, 'by_admin', not is_mine);
 end $$;
 
 drop function if exists public.wf_delete_post(uuid, text);
@@ -733,6 +840,7 @@ begin
   get diagnostics mp = row_count;
   update public.post_comments set author_key = kn, author_id = left(kn, 16) where author_key = ko;
   get diagnostics mc = row_count;
+  update public.post_edits set editor_id = left(kn, 16) where editor_id = left(ko, 16);  -- 수정 기록도 같은 사람으로
   select coalesce(array_agg(l.post_id), '{}') into pids from public.post_likes l where l.voter_key = ko;
   insert into public.post_likes (post_id, voter_id, voter_key, created_at)
     select l.post_id, left(kn, 16), kn, l.created_at from public.post_likes l where l.voter_key = ko
@@ -842,6 +950,9 @@ revoke all on function public.wf_make_admin(text) from public, anon, authenticat
 revoke all on function public.wf_whoami(text) from public;
 revoke all on function public.wf_create_post(text, text, integer, text, text, text, text, text, text, jsonb, jsonb, jsonb, integer, text) from public;
 revoke all on function public.wf_update_post(uuid, text, text, integer, text, text, jsonb, jsonb, jsonb, integer, text) from public;
+revoke all on function public.wf_edit_post(uuid, text, text, integer, text, text, jsonb, jsonb, jsonb, integer, text, boolean) from public;
+revoke all on function public._wf_diff(jsonb, jsonb) from public, anon, authenticated;
+revoke all on function public._wf_log_edit() from public, anon, authenticated;
 revoke all on function public.wf_delete_post(uuid, text) from public;
 revoke all on function public.wf_set_pinned(uuid, text, boolean) from public;
 revoke all on function public.wf_set_solved(uuid, text, boolean, uuid) from public;
@@ -865,6 +976,7 @@ revoke all on function public.wf_save_data(text, text, integer, jsonb) from publ
 grant execute on function public.wf_whoami(text) to anon, authenticated;
 grant execute on function public.wf_create_post(text, text, integer, text, text, text, text, text, text, jsonb, jsonb, jsonb, integer, text) to anon, authenticated;
 grant execute on function public.wf_update_post(uuid, text, text, integer, text, text, jsonb, jsonb, jsonb, integer, text) to anon, authenticated;
+grant execute on function public.wf_edit_post(uuid, text, text, integer, text, text, jsonb, jsonb, jsonb, integer, text, boolean) to anon, authenticated;
 grant execute on function public.wf_delete_post(uuid, text) to anon, authenticated;
 grant execute on function public.wf_set_pinned(uuid, text, boolean) to anon, authenticated;
 grant execute on function public.wf_set_solved(uuid, text, boolean, uuid) to anon, authenticated;
