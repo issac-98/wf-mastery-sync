@@ -66,6 +66,18 @@ python tools\build_mobile.py              :: docs\data\*.json (휴대폰용 고�
 - 2.13.1: 자동 업데이트 고침(PowerShell 대신 새 exe가 자기를 덮어쓰고 켬)
 - 2.13.2: 중재 티어(S~F, browse.wf `supplemental-data/arbyTiers.js` = Arbitration Goons/arbi.guide 기준, 내장 `data/arby_tiers.json`)
   + 다음 S·A 티어 시간
+- (docs만) 휴대폰 빌드 글쓰기·내 글 고치기: `docs/app.js`의 '빌드 글쓰기' 부분이 PC `builds.js` 칸 규칙(`fits`·`toSlots`·`fromSlots`·
+  `drain`)을 그대로 옮긴 것 — 한쪽을 바꾸면 다른 쪽도. 모드 목록은 `docs/data/modset.json`(= PC `data/mods.json`, `build_mobile.py`가 씀).
+  화면 읽기(OCR)는 휴대폰에서 안 함. Supabase 설정 변경 없음.
+
+## 그다음 작업 순서 (사용자와 정함, 2026-12-01)
+
+1. ~~휴대폰 빌드 올리기~~ (위)
+2. 안드로이드 앱 (아래)
+3. 디스코드 봇 — 디스코드 앱 ID `1577176576003539066`(공개 ID). Message Content Intent 켬, 공개 봇 켬(꺼면 서버 주인 친구가 못 넣음),
+   설치 링크 '없음'. 초대 링크 권한 `117760`(채널 보기·메시지 기록 보기·메시지 보내기·링크 첨부·파일 첨부) + `applications.commands`.
+   3-1 예전 `~빌드` 글 가져오기 도구(PC에서 한 번, 봇 토큰은 실행할 때만 입력) / 3-2 `/빌드` 명령어(Supabase Edge Function, 디스코드 Interactions).
+   **봇 토큰은 저장소·채팅에 넣지 않는다.**
 
 ## 다음 작업: 안드로이드 앱 (하기로 함)
 

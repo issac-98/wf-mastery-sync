@@ -103,24 +103,48 @@
   <div id="sheetBody"></div>
 </section>
 
-<!-- 글쓰기 (질문·팁·버그 신고. 빌드 글은 모드 칸 편집이 필요해서 PC에서) -->
+<!-- 글쓰기·고치기 (빌드 · 질문 · 팁 · 버그 신고) -->
 <section class="sheet writer" id="writer" hidden role="dialog" aria-modal="true" aria-labelledby="writerTitle">
   <div class="sheet-grip"></div>
   <form id="writeForm" autocomplete="off">
     <div class="sh-row"><h2 id="writerTitle">글쓰기</h2><button class="close" type="button" data-act="write-close" aria-label="닫기">×</button></div>
     <div class="seg" id="writeBoard" role="group" aria-label="게시판">
+      <button type="button" data-b="build">빌드</button>
       <button type="button" data-b="qna" class="on">질문·답변</button>
       <button type="button" data-b="tips">공략·팁</button>
-      <button type="button" data-b="bug">버그 신고</button>
+      <button type="button" data-b="bug">버그</button>
+    </div>
+    <div id="wBuild" hidden>
+      <div class="field"><span>워프레임·무기</span>
+        <div id="wItem"></div>
+        <div class="w-find" id="wItemFind"><input id="wItemQ" type="search" placeholder="이름으로 찾기 (예: 스포어, 쿠바)" enterkeyhint="search">
+          <div class="w-list" id="wItemList" hidden></div></div></div>
+      <div class="field" id="wModsField" hidden><span>모드 <span class="fine" id="wModN"></span></span>
+        <div class="ms-grid" id="wSlots"></div>
+        <div id="wCap"></div>
+        <p class="fine" id="wHowto">칸을 누르면 그 칸에 맞는 모드만 보여요. 극성(포르마)·랭크도 거기서 바꿔요.</p></div>
+      <div class="field" id="wShardField" hidden><span>집정관 샤드</span><div id="wShards"></div></div>
+      <div class="w-two">
+        <label class="field">포르마<input name="forma" type="number" inputmode="numeric" min="0" max="99" value="0"></label>
+        <label class="field">참고 링크 (선택)<input name="link" type="url" inputmode="url" placeholder="https://"></label>
+      </div>
     </div>
     <label class="field">제목<input name="title" maxlength="80" required></label>
-    <label class="field">내용<textarea name="body" rows="6" maxlength="5000"></textarea></label>
+    <label class="field"><span id="wBodyLabel">내용</span><textarea name="body" rows="6" maxlength="5000"></textarea></label>
     <div class="field"><span>사진 <span class="fine" id="writeImgN">0/4</span></span>
       <div class="w-imgs" id="writeImgs"></div>
       <label class="btn small img-pick">사진 넣기<input type="file" id="writeFile" accept="image/*" multiple hidden></label></div>
-    <p class="fine">빌드 글(모드 칸)은 PC 프로그램에서 써요. 여기서 쓴 글은 PC 커뮤니티에도 그대로 보여요.</p>
+    <p class="fine" id="wNote">여기서 쓴 글은 PC 커뮤니티에도 그대로 보여요.</p>
     <button class="btn primary wide" type="submit" id="writeGo">올리기</button>
   </form>
+</section>
+
+<!-- 빌드 칸 고르기 (글쓰기 위에 뜨는 창) -->
+<section class="sheet w-pick" id="wPick" hidden role="dialog" aria-modal="true" aria-labelledby="wPickTitle">
+  <div class="sh-row"><h2 id="wPickTitle">모드 고르기</h2><button class="close" type="button" data-pick="close" aria-label="닫기">×</button></div>
+  <div id="wPickCur"></div>
+  <input id="wPickQ" type="search" placeholder="모드 이름으로 찾기" autocomplete="off" enterkeyhint="search">
+  <div class="w-list" id="wPickList"></div>
 </section>
 
 <div class="lightbox" id="lightbox" hidden><img alt=""></div>

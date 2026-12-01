@@ -5,6 +5,7 @@
         docs/data/detail.json (얻는 법·제작 재료·부품 드롭)
         docs/data/meta.json   (버전, Supabase 주소·공개 키, 숙제 기본 목록)
         docs/data/mods.json   (커뮤니티 빌드 글 보기용: 모드·아케인 한국어 이름, 극성, 샤드)
+        docs/data/modset.json (빌드 글쓰기용: PC 편집 화면과 같은 모드 목록 — 종류·칸·소모량·전용 무기, 리벤 포함)
 휴대폰은 마스터리를 직접 받지 않고, PC가 게임 동기화한 결과(snapshot)를 서버에서 읽어 와 이 목록 위에 보여 준다.
 """
 from __future__ import annotations
@@ -86,10 +87,13 @@ def main() -> None:
     mods = {"mods": {m["n"]: [m["k"], m.get("p") or "", m.get("s") or ""] for m in md["mods"]},
             "arcanes": {a["n"]: [a["k"], a.get("s") or ""] for a in md["arcanes"]},
             "shards": md["shards"]}
+    modset = {"mods": md["mods"], "arcanes": md["arcanes"], "shards": md["shards"]}
     OUT.mkdir(parents=True, exist_ok=True)
-    for name, obj in (("items.json", {"items": items}), ("detail.json", detail), ("meta.json", meta), ("mods.json", mods)):
+    files = (("items.json", {"items": items}), ("detail.json", detail), ("meta.json", meta), ("mods.json", mods),
+             ("modset.json", modset))
+    for name, obj in files:
         (OUT / name).write_text(json.dumps(obj, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    print({n: (OUT / n).stat().st_size // 1024 for n in ("items.json", "detail.json", "meta.json", "mods.json")}, "KB,", len(items), "items")
+    print({n: (OUT / n).stat().st_size // 1024 for n, _ in files}, "KB,", len(items), "items")
 
 
 if __name__ == "__main__":

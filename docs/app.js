@@ -868,7 +868,7 @@
     + "mods,arcanes,shards,forma,link,likes,comment_count,pinned,solved,image_count,file_count";
   const COMMENT_COLS = "id,post_id,created_at,author,author_mr,author_id,is_admin,body,accepted";
   const POL = { mad: "V", vaz: "D", nar: "—", zen: "Z", una: "Ω", pen: "Y", umb: "U", any: "✱", uni: "✱", aur: "✱" };
-  const C = { board: "", q: "", sort: "new", posts: [], more: false, loading: false, myId: "", admin: null, cur: null, mods: null, imgs: [], writeBoard: "qna" };
+  const C = { board: "", q: "", sort: "new", posts: [], more: false, loading: false, myId: "", admin: null, cur: null, mods: null, imgs: [] };
   async function rest(path, params) {
     const qs = new URLSearchParams(params).toString().replace(/%2C/g, ",").replace(/%28/g, "(").replace(/%29/g, ")").replace(/%2A/g, "*");
     let r;
@@ -1010,7 +1010,8 @@
       <div class="p-foot">${authorLine(p)} · ${isoAgo(p.created_at)}</div>
       <div class="p-acts"><button type="button" class="btn small ${p.liked ? "liked" : ""}" data-act="like">♥ 추천 ${p.likes}</button>
         ${owner ? `<button type="button" class="btn small" data-act="solve">${p.solved ? "해결 안 됨으로" : "해결됨으로"}</button>` : ""}
-        <span class="sp"></span>${canDel ? `<button type="button" class="btn small danger" data-act="del-post">지우기</button>` : ""}</div>
+        <span class="sp"></span>${p.mine ? `<button type="button" class="btn small" data-act="edit-post">고치기</button>` : ""}
+        ${canDel ? `<button type="button" class="btn small danger" data-act="del-post">지우기</button>` : ""}</div>
       ${p.images.length ? `<div class="p-imgs">${p.images.map((src, i) => `<img src="${src}" alt="사진 ${i + 1}" data-zoom loading="lazy">`).join("")}</div>` : ""}
       ${p.board === "build" && md ? buildHtml(p, md) : ""}
       ${p.body ? `<div class="p-body">${esc(p.body)}</div>` : ""}
@@ -1111,45 +1112,371 @@
     $("#writeImgN").textContent = `${C.imgs.length}/4`;
     $("#writeImgs").innerHTML = C.imgs.map((src, i) => `<div class="w-img"><img src="${src}" alt=""><button type="button" data-rmimg="${i}" aria-label="빼기">×</button></div>`).join("");
   }
-  function openWriter() {
+  // ------------------------------------------------------------------ 빌드 글쓰기 (PC builds.js 와 같은 칸 규칙, 같은 저장 모양)
+  // 글의 mods = [{n: 영문 이름, s: 칸("aura"|"stance"|"exilus"|0~7), r: 랭크, sp: 칸 극성}], arcanes = [{n}], shards = [{c, s, t}]
+  const BSLOT_KO = { warframe: "워프레임", primary: "주무기", secondary: "보조무기", melee: "근접무기" };
+  const POL_KO = { "": "극성 없음", mad: "마두라이 (V)", vaz: "바자린 (D)", nar: "나라몬 (—)", zen: "제누릭 (Z)", una: "우나이루 (Ω)",
+    pen: "펜자가 (Y)", umb: "움브라 (U)", any: "만능 (✱)" };
+  const SLOT_POLS = ["", "mad", "vaz", "nar", "zen", "una", "pen", "umb", "any"];
+  const NORMAL = ["0", "1", "2", "3", "4", "5", "6", "7"];
+  const SLOT_NAME = { aura: "오라", stance: "스탠스", exilus: "엑실러스" };
+  const WR = { id: null, board: "qna", item: null, slots: {}, pol: {}, extra: [], arcs: [], shards: [], reactor: true, active: null,
+    imgsChanged: false, link: "" };
+  let MS = null;  // 빌드 글쓰기용 모드 목록 {mods, arcanes, shards, byN, arcN}
+  async function modSet() {
+    if (!MS) {
+      const r = await fetch("data/modset.json");
+      if (!r.ok) throw new Error("모드 목록을 불러오지 못했어요. 인터넷 연결을 확인해 주세요.");
+      const d = await r.json();
+      // 리벤 모드: 무기마다 옵션·수용량이 달라서 하나로 (PC share.mod_data 와 같음)
+      if (!d.mods.some((m) => m.n === "Riven Mod")) {
+        d.mods.push({ n: "Riven Mod", k: "리벤 모드", g: "riven", r: "riven", p: "", m: 8, d: 10, s: "무기마다 옵션이 다른 리벤 모드 (수용량은 대략 18로 계산해요)" });
+      }
+      MS = { ...d, byN: new Map(d.mods.map((m) => [m.n, m])), arcN: new Map(d.arcanes.map((a) => [a.n, a])) };
+    }
+    return MS;
+  }
+  const modBy = (n) => MS?.byN.get(n);
+  const arcBy = (n) => MS?.arcN.get(n);
+  const topKind = (sl) => (sl === "warframe" ? "aura" : sl === "melee" ? "stance" : null);
+  const arcCount = (sl) => (sl === "warframe" ? 2 : 1);
+  const slotKeys = (sl) => [...(topKind(sl) ? [topKind(sl)] : []), "exilus", ...NORMAL];
+  const slotLabel = (k) => (k.startsWith("arc") ? "아케인" : SLOT_NAME[k] || `${Number(k) + 1}번 칸`);
+  function fits(k, d) {  // 이 칸에 이 모드를 넣을 수 있나
+    if (!d) return false;
+    const isTop = !!d.a || d.g === "stance";
+    if (k === "aura") return !!d.a;
+    if (k === "stance") return d.g === "stance";
+    if (k === "exilus") return !!d.x && !isTop;
+    return !isTop;
+  }
+  function toSlots(mods, sl) {  // 글의 mods → 칸. 예전 글(칸 정보 없음)은 오라·스탠스는 맨 위, 나머지는 차례대로
+    const keys = slotKeys(sl), top = topKind(sl);
+    const slots = {}, pol = {}, extra = [], rest = [];
+    for (const m of mods || []) {
+      const k = m.s === undefined || m.s === null ? null : String(m.s);
+      if (k !== null && keys.includes(k) && !slots[k]) {
+        slots[k] = { n: m.n, r: m.r };
+        if (m.sp) pol[k] = m.sp;
+      } else rest.push(m);
+    }
+    for (const m of rest) {
+      const d = modBy(m.n);
+      let k = null;
+      if (top && d && fits(top, d) && !slots[top]) k = top;
+      else if (!(d?.a || d?.g === "stance")) k = NORMAL.find((x) => !slots[x]) || (!slots.exilus && d?.x ? "exilus" : null);
+      if (k) { slots[k] = { n: m.n, r: m.r }; if (m.sp) pol[k] = m.sp; } else extra.push(m);
+    }
+    return { slots, pol, extra };
+  }
+  function fromSlots(slots, pol, sl) {
+    return slotKeys(sl).filter((k) => slots[k]).map((k) => {
+      const e = { n: slots[k].n, s: /^\d$/.test(k) ? Number(k) : k };
+      if (slots[k].r !== undefined && slots[k].r !== null) e.r = Math.max(0, Math.min(10, Math.floor(Number(slots[k].r) || 0)));
+      if (pol[k]) e.sp = pol[k];
+      return e;
+    });
+  }
+  // 모드 하나의 소모량 (+ 칸 극성). 오라·스탠스는 수용량을 늘려 줌 (gain)
+  //  극성이 맞으면 소모 절반(올림)·늘려 주는 양 2배, 안 맞으면 소모 +25%·늘려 주는 양 −25% (반올림)
+  function drain(entry, slotPol) {
+    const d = modBy(entry.n);
+    if (!d || typeof d.d !== "number") return null;
+    const r = entry.r ?? d.m ?? 0;
+    const gain = d.d < 0;
+    const v = gain ? -d.d + r : d.d + r;
+    const mp = d.p;
+    const state = !slotPol ? "" : slotPol === "any" || slotPol === mp || mp === "uni" || mp === "aur" ? "match" : "mis";
+    const q = Math.floor(v / 4 + 0.5);
+    if (gain) return { gain: state === "match" ? v * 2 : state === "mis" ? v - q : v, state };
+    return { cost: state === "match" ? Math.ceil(v / 2) : state === "mis" ? v + q : v, state };
+  }
+  function capacity(slots, pol, sl, reactor, maxRank) {  // 수용량 = 최대 랭크 × (리액터·카탈리스트면 2)
+    let total = (reactor ? 2 : 1) * (maxRank || 30), used = 0, known = true;
+    for (const k of slotKeys(sl)) {
+      if (!slots[k]) continue;
+      const x = drain(slots[k], pol[k]);
+      if (!x) { known = false; continue; }
+      if (x.gain !== undefined) total += x.gain; else used += x.cost;
+    }
+    return { total, used, left: total - used, known };
+  }
+  const itemInfo = (it) => ({ key: it.k, name: it.ko || it.en, slot: it.s, en: it.en, wtype: it.w || "",
+    maxRank: (it.s === "warframe" ? it.b?.mx : it.mx) || 30 });
+  function modGroups(it) {
+    if (it.slot === "warframe") return ["warframe"];
+    if (it.slot === "secondary") return ["secondary", "riven"];
+    if (it.slot === "melee") return ["melee", "stance", "riven"];
+    if (/산탄/.test(it.wtype)) return ["shotgun", "riven"];
+    if (it.wtype) return ["primary", "riven"];
+    return ["primary", "shotgun", "riven"];
+  }
+  function clearBuild() {
+    Object.assign(WR, { slots: {}, pol: {}, extra: [], arcs: [], shards: [], active: null });
+  }
+
+  function renderWriter() {
+    const isBuild = WR.board === "build";
+    $$("#writeBoard button").forEach((b) => {
+      b.classList.toggle("on", b.dataset.b === WR.board);
+      b.disabled = !!WR.id && b.dataset.b !== WR.board;  // 올린 뒤에는 게시판을 못 바꿈
+    });
+    $("#wBuild").hidden = !isBuild;
+    $("#wBodyLabel").textContent = isBuild ? "설명" : "내용";
+    const f = $("#writeForm");
+    f.title.placeholder = isBuild ? "예: 스포어 강철의 길 빌드" : WR.board === "qna" ? "예: 쿠바 빨리 모으는 법?"
+      : WR.board === "bug" ? "예: 휴대폰에서 숙제 체크가 안 맞아요" : "예: 집정관 사냥 빠르게 도는 법";
+    f.body.placeholder = isBuild ? "어떻게 쓰는지, 어디서 쓰기 좋은지, 대체 모드 등"
+      : WR.board === "qna" ? "궁금한 걸 자세히 적어 주세요. 답이 달리면 '채택'할 수 있어요."
+      : WR.board === "bug" ? "무엇을 하다가 어떻게 이상했는지 적어 주세요. 화면 캡처도 넣어 주면 좋아요." : "파밍 루트, 공략 순서, 알아 두면 좋은 것";
+    $("#wNote").textContent = isBuild ? "게임 화면에서 모드 읽기는 PC 프로그램에서만 돼요. 여기서 쓴 글은 PC 커뮤니티에도 그대로 보여요."
+      : "여기서 쓴 글은 PC 커뮤니티에도 그대로 보여요.";
+    if (isBuild) renderBuild();
+  }
+  function msCell(k) {
+    const e = WR.slots[k], p = WR.pol[k] || "", d = e ? modBy(e.n) : null;
+    const isTop = k === "aura" || k === "stance";
+    const cls = `ms${isTop ? " top" : ""}${k === "exilus" ? " exi" : ""} ${e ? "filled" : "empty"}`;
+    const pol = `<span class="ms-pol ${p ? "on" : ""}">${POL[p] || ""}</span>`;
+    if (!e) return `<button type="button" class="${cls}" data-ms="${k}">${pol}<span class="ms-n">+ ${slotLabel(k)}</span></button>`;
+    const x = drain(e, p);
+    const num = x ? (x.gain !== undefined ? `+${x.gain}` : `${x.cost}`) : "";
+    const r = e.r ?? d?.m;
+    return `<button type="button" class="${cls}" data-ms="${k}">${pol}<span class="ms-c ${x?.state || ""}">${num}</span>
+      <span class="ms-n">${esc(d ? d.k : e.n)}</span><span class="ms-s">${isTop || k === "exilus" ? `${slotLabel(k)} · ` : ""}랭크 ${r ?? "?"}</span></button>`;
+  }
+  function arcCell(i) {
+    const a = WR.arcs[i], d = a ? arcBy(a.n) : null;
+    return `<button type="button" class="ms arc ${a ? "filled" : "empty"}" data-ms="arc${i}">${a
+      ? `<span class="ms-n">${esc(d ? d.k : a.n)}</span><span class="ms-s">아케인</span>` : `<span class="ms-n">+ 아케인</span>`}</button>`;
+  }
+  function renderBuild() {
+    const it = WR.item;
+    $("#wItem").innerHTML = it ? `<div class="w-item"><span class="tag">${BSLOT_KO[it.slot] || ""}</span><b>${esc(it.name)}</b>
+      ${WR.id ? "" : `<button type="button" class="linkish" data-w="item-clear">바꾸기</button>`}</div>` : "";
+    $("#wItemFind").hidden = !!it;
+    $("#wModsField").hidden = !it;
+    $("#wShardField").hidden = it?.slot !== "warframe";
+    if (!it) return;
+    if (!MS) { $("#wSlots").innerHTML = `<div class="fine">모드 목록을 불러오는 중…</div>`; $("#wCap").innerHTML = ""; return; }
+    const keys = slotKeys(it.slot);
+    $("#wModN").textContent = `${keys.filter((k) => WR.slots[k]).length}/${keys.length}`;
+    const top = topKind(it.slot), n = arcCount(it.slot);
+    const spacer = `<div class="ms spacer" aria-hidden="true"></div>`;
+    $("#wSlots").innerHTML = [top ? msCell(top) : spacer, msCell("exilus"), ...[0, 1].map((i) => (i < n ? arcCell(i) : spacer)),
+      ...NORMAL.map(msCell)].join("");
+    const cap = capacity(WR.slots, WR.pol, it.slot, WR.reactor, it.maxRank);
+    const over = cap.left < 0;
+    $("#wCap").innerHTML = `<div class="w-cap"><span>수용량 <b class="${over ? "over" : ""}">${cap.left}</b> / ${cap.total}
+        ${over ? `<b class="over">${-cap.left} 넘침</b>` : "남음"}${cap.known ? "" : ` <span class="fine">(소모량 모르는 모드 있음)</span>`}</span>
+      <label class="w-check"><input type="checkbox" id="wReactor" ${WR.reactor ? "checked" : ""}> 리액터·카탈리스트</label></div>
+      <div class="bar ${over ? "over" : ""}"><i style="width:${Math.max(0, Math.min(100, (cap.used / Math.max(cap.total, 1)) * 100))}%"></i></div>`;
+    $("#wHowto").innerHTML = WR.extra.length
+      ? `<span class="warn-t">예전에 올린 모드 중 ${WR.extra.map((m) => esc(modBy(m.n)?.k || m.n)).join(", ")}: 칸이 모자라 저장할 때 빠져요.</span>`
+      : "칸을 누르면 그 칸에 맞는 모드만 보여요. 극성(포르마)·랭크도 거기서 바꿔요.";
+    if (it.slot === "warframe") renderShards();
+  }
+  function renderShards() {
+    const colors = MS.shards.colors;
+    $("#wShards").innerHTML = [0, 1, 2, 3, 4].map((i) => {
+      const s = WR.shards[i] || {};
+      const stats = MS.shards.stats[s.c] || [];
+      const hex = colors.find((c) => c.id === s.c)?.hex;
+      return `<div class="w-shard"><i class="sdot" style="--c:${hex ? esc(hex) : "transparent"}"></i>
+        <select data-sc="${i}" aria-label="샤드 ${i + 1} 색"><option value="">비어 있음</option>${colors.map((c) => `<option value="${esc(c.id)}" ${c.id === s.c ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select>
+        <label class="w-check"><input type="checkbox" data-st="${i}" ${s.t ? "checked" : ""} ${s.c ? "" : "disabled"}> 타우포지드</label>
+        <select class="w-stat" data-ss="${i}" aria-label="샤드 ${i + 1} 효과" ${s.c ? "" : "disabled hidden"}>${stats.map((x) => `<option value="${esc(x.id)}" ${x.id === s.s ? "selected" : ""}>${esc(x.name)} ${esc(x.v[s.t ? 1 : 0])}</option>`).join("")}</select></div>`;
+    }).join("");
+  }
+  function searchItems(text) {
+    const q = norm(text);
+    const list = $("#wItemList");
+    list.hidden = !q;
+    if (!q) return;
+    const rows = ITEMS.filter((it) => BSLOT_KO[it.s] && (norm(it.ko).includes(q) || norm(it.en).includes(q))).slice(0, 30);
+    list.innerHTML = rows.map((it) => `<button type="button" class="w-row" data-witem="${esc(it.k)}"><b>${esc(it.ko || it.en)}</b>
+      <span>${esc(it.en)} · ${BSLOT_KO[it.s]}</span></button>`).join("") || `<div class="fine w-empty">찾는 것이 없어요</div>`;
+  }
+  // 칸 고르기 창: 위에는 지금 칸(랭크·극성·빼기), 아래에는 이 칸에 맞는 모드 목록
+  function openPick(k) {
+    if (!WR.item || !MS) return;
+    WR.active = k;
+    $("#wPickQ").value = "";
+    renderPick();
+    $("#wPick").hidden = false;
+    $("#wPickList").scrollTop = 0;
+  }
+  function closePick() {
+    WR.active = null;
+    $("#wPick").hidden = true;
+    renderBuild();
+  }
+  function renderPick() {
+    const k = WR.active;
+    if (!k) return;
+    const isArc = k.startsWith("arc");
+    const e = isArc ? WR.arcs[Number(k.slice(3))] : WR.slots[k];
+    $("#wPickTitle").textContent = isArc ? (e ? "아케인 바꾸기" : "아케인 고르기") : `${slotLabel(k)}${e ? " 바꾸기" : "에 넣을 모드"}`;
+    let cur = "";
+    if (!isArc) {
+      const d = e ? modBy(e.n) : null, max = d?.m ?? 10;
+      cur = `${e ? `<div class="pk-row"><b class="pk-name">${esc(d ? d.k : e.n)}</b>
+          <span class="pk-rank"><button type="button" data-pick="rk-" aria-label="랭크 내리기">−</button><span>랭크 ${e.r ?? max}/${max}</span>
+          <button type="button" data-pick="rk+" aria-label="랭크 올리기">+</button></span>
+          <button type="button" class="btn small danger" data-pick="remove">빼기</button></div>` : ""}
+        <label class="pk-row">칸 극성 (포르마)<select id="wPickPol">${SLOT_POLS.map((v) => `<option value="${v}" ${v === (WR.pol[k] || "") ? "selected" : ""}>${esc(POL_KO[v])}</option>`).join("")}</select></label>`;
+    } else if (e) {
+      cur = `<div class="pk-row"><b class="pk-name">${esc(arcBy(e.n)?.k || e.n)}</b><button type="button" class="btn small danger" data-pick="remove">빼기</button></div>`;
+    }
+    $("#wPickCur").innerHTML = cur;
+    $("#wPickQ").placeholder = isArc ? "아케인 이름으로 찾기" : "모드 이름으로 찾기";
+    searchPick();
+  }
+  function searchPick() {
+    const k = WR.active;
+    if (!k) return;
+    const q = norm($("#wPickQ").value);
+    const list = $("#wPickList");
+    const none = `<div class="fine w-empty">찾는 것이 없어요</div>`;
+    if (k.startsWith("arc")) {
+      const have = new Set(WR.arcs.filter(Boolean).map((a) => a.n));
+      const rows = MS.arcanes.filter((a) => a.g === WR.item.slot && !have.has(a.n) && (!q || norm(a.k).includes(q) || norm(a.n).includes(q))).slice(0, 80);
+      list.innerHTML = rows.map((a) => `<button type="button" class="w-row" data-parc="${esc(a.n)}"><b>${esc(a.k)}</b><span>${esc(a.s || a.n)}</span></button>`).join("") || none;
+      return;
+    }
+    const groups = modGroups(WR.item);
+    const en = norm(WR.item.en);
+    const have = new Set(Object.values(WR.slots).map((m) => m.n));
+    const rows = MS.mods.filter((m) => groups.includes(m.g) && fits(k, m) && !have.has(m.n) && (!q || norm(m.k).includes(q) || norm(m.n).includes(q)));
+    const score = (m) => (m.c ? (en && en.includes(norm(m.c)) ? 0 : 2) : 1);  // 이 무기 전용 → 일반 → 다른 무기 전용
+    rows.sort((a, b) => score(a) - score(b));
+    const cost = (m) => (typeof m.d !== "number" ? "" : m.d < 0 ? `수용량 +${-m.d + m.m} · ` : `소모 ${m.d + m.m} · `);
+    list.innerHTML = rows.slice(0, 80).map((m) => `<button type="button" class="w-row" data-pmod="${esc(m.n)}"><b><span class="pol">${esc(POL[m.p] || "")}</span> ${esc(m.k)}${m.x && k !== "exilus" ? ` <span class="tag">엑실러스 가능</span>` : ""}</b>
+      <span>${cost(m)}${esc(m.s || m.n)}${m.c ? ` · ${esc(m.c)} 전용` : ""}</span></button>`).join("") || none;
+  }
+  function placeMod(n) {
+    const k = WR.active, d = modBy(n);
+    if (!k || !fits(k, d)) return;
+    WR.slots[k] = { n, r: d?.m };
+    const next = NORMAL.includes(k) ? NORMAL.find((x) => !WR.slots[x]) : null;
+    if (next) {  // 일반 칸이면 다음 빈 칸으로 이어서 (그만 넣으려면 ×)
+      renderBuild();
+      WR.active = next;
+      $("#wPickQ").value = "";
+      renderPick();
+      $("#wPickList").scrollTop = 0;
+      toast(`${esc(d.k)} 넣었어요 → ${slotLabel(next)}`, "ok", 1500);
+    } else closePick();
+  }
+  function pickAct(act) {
+    const k = WR.active;
+    if (!k) return;
+    if (act === "close") return closePick();
+    if (act === "remove") {
+      if (k.startsWith("arc")) WR.arcs[Number(k.slice(3))] = null; else delete WR.slots[k];
+      return closePick();
+    }
+    if ((act === "rk+" || act === "rk-") && WR.slots[k]) {
+      const m = WR.slots[k], max = modBy(m.n)?.m ?? 10;
+      m.r = Math.max(0, Math.min(max, (m.r ?? max) + (act === "rk+" ? 1 : -1)));
+      renderPick();
+      renderBuild();
+    }
+    return undefined;
+  }
+
+  async function openWriter(post) {
     if (!author()) return;
+    const edit = !!post?.id;
     const f = $("#writeForm");
     f.reset();
-    C.imgs = [];
-    C.writeBoard = C.board === "tips" || C.board === "bug" ? C.board : "qna";
-    $$("#writeBoard button").forEach((b) => b.classList.toggle("on", b.dataset.b === C.writeBoard));
+    Object.assign(WR, { id: edit ? post.id : null, item: null, reactor: true, imgsChanged: false, link: edit ? post.link || "" : "",
+      board: edit ? post.board : ["build", "tips", "bug"].includes(C.board) ? C.board : "qna" });
+    clearBuild();
+    C.imgs = edit ? [...(post.images || [])] : [];
+    if (edit) {
+      f.title.value = post.title || "";
+      f.body.value = post.body || "";
+      f.forma.value = post.forma || 0;
+      f.link.value = post.link || "";
+    }
+    $("#writerTitle").textContent = edit ? "글 고치기" : "글쓰기";
+    $("#writeGo").textContent = edit ? "저장" : "올리기";
+    $("#wItemQ").value = "";
+    $("#wItemList").hidden = true;
+    $("#wPick").hidden = true;
     renderWriterImgs();
+    renderWriter();
     $("#writer").hidden = false;
+    $("#writer").scrollTop = 0;
     $("#sheetBack").hidden = false;
     document.body.style.overflow = "hidden";
+    if (WR.board === "build") await loadModSet();
+    if (edit && post.board === "build" && post.item_key) {
+      const it = BYKEY[post.item_key];
+      WR.item = it ? itemInfo(it) : { key: post.item_key, name: post.item_name || post.item_key, slot: post.slot, en: post.item_key, wtype: "", maxRank: 30 };
+      WR.item.slot = post.slot || WR.item.slot;
+      const b = toSlots(post.mods, WR.item.slot);
+      Object.assign(WR, { slots: b.slots, pol: b.pol, extra: b.extra, arcs: (post.arcanes || []).slice(0, 2).map((a) => ({ n: a.n })),
+        shards: (post.shards || []).map((s) => ({ ...s })) });
+      renderWriter();
+    }
+  }
+  async function loadModSet() {
+    try {
+      await modSet();
+    } catch (e) {
+      toast(esc(e.message), "warn", 5000);
+    }
+    if (WR.board === "build" && !$("#writer").hidden) renderWriter();
   }
   function closeWriter() {
+    $("#wPick").hidden = true;
+    WR.active = null;
     $("#writer").hidden = true;
     $("#sheetBack").hidden = !!$("#sheet").hidden;
     if ($("#sheet").hidden) document.body.style.overflow = "";
   }
+  const imgPart = (d) => ({ mime: (/^data:([^;,]+)/.exec(d) || [])[1] || "image/jpeg", data: d.slice(d.indexOf(",") + 1) });
   async function submitPost(e) {
     e.preventDefault();
     const a = author();
     if (!a) return;
     const f = $("#writeForm");
-    const title = f.title.value.trim(), body = f.body.value.trim();
-    if (!title) return;
+    const title = f.title.value.split(/\s+/).filter(Boolean).join(" ").slice(0, 80), body = f.body.value.trim().slice(0, 5000);
+    if (!title) { toast("제목을 넣어 주세요.", "warn"); return; }
+    const isBuild = WR.board === "build";
+    let b = { mods: [], arcanes: [], shards: [], forma: 0, link: WR.link };  // 다른 게시판 글을 고칠 때 링크는 그대로
+    if (isBuild) {
+      if (!WR.item) { toast("워프레임이나 무기를 골라 주세요.", "warn"); return; }
+      if (!MS) { toast("모드 목록을 아직 못 불러왔어요. 잠시 뒤 다시 해 주세요.", "warn"); loadModSet(); return; }
+      const link = f.link.value.trim();
+      if (link && !/^https:\/\//.test(link)) { toast("링크는 https:// 로 시작하는 주소만 넣을 수 있어요.", "warn"); return; }
+      const sl = WR.item.slot;
+      b = { mods: fromSlots(WR.slots, WR.pol, sl), arcanes: WR.arcs.filter(Boolean).slice(0, arcCount(sl)).map((x) => ({ n: x.n })),
+        shards: sl === "warframe" ? WR.shards.filter((s) => s && s.c && s.s).slice(0, 5).map((s) => ({ c: s.c, s: s.s, t: !!s.t })) : [],
+        forma: Math.max(0, Math.min(99, Math.floor(Number(f.forma.value) || 0))), link: link.slice(0, 300) };
+    }
     const btn = $("#writeGo");
     btn.disabled = true;
+    const edit = !!WR.id;
     try {
-      const id = await rpc("wf_create_post", { p_secret: LOGIN.secret, p_author: a.name, p_mr: a.mr, p_board: C.writeBoard,
-        p_title: title.slice(0, 80), p_body: body.slice(0, 5000), p_item_key: "", p_item_name: "", p_slot: "",
-        p_mods: [], p_arcanes: [], p_shards: [], p_forma: 0, p_link: "" });
-      if (C.imgs.length) {
-        try {
-          await rpc("wf_set_images", { p_id: id, p_secret: LOGIN.secret,
-            p_images: C.imgs.map((d) => ({ mime: "image/jpeg", data: d.slice(d.indexOf(",") + 1) })) });
-        } catch (err) { toast(`글은 올렸지만 사진을 못 올렸어요: ${esc(err.message)}`, "warn", 6000); }
+      let id = WR.id;
+      const common = { p_secret: LOGIN.secret, p_author: a.name, p_mr: a.mr, p_title: title, p_body: body,
+        p_mods: b.mods, p_arcanes: b.arcanes, p_shards: b.shards, p_forma: b.forma, p_link: b.link };
+      if (edit) await rpc("wf_update_post", { p_id: id, ...common });
+      else {
+        id = await rpc("wf_create_post", { ...common, p_board: WR.board, p_item_key: isBuild ? WR.item.key : "",
+          p_item_name: isBuild ? WR.item.name.slice(0, 80) : "", p_slot: isBuild ? WR.item.slot : "" });
       }
+      if (edit ? WR.imgsChanged : C.imgs.length) {
+        try {
+          await rpc("wf_set_images", { p_id: id, p_secret: LOGIN.secret, p_images: C.imgs.map(imgPart) });
+        } catch (err) { toast(`글은 ${edit ? "고쳤" : "올렸"}지만 사진을 못 넣었어요: ${esc(err.message)}`, "warn", 6000); }
+      }
+      if (!edit) C.board = WR.board;
       closeWriter();
-      toast("글을 올렸어요!", "ok");
-      C.board = C.writeBoard;
+      toast(edit ? "글을 고쳤어요." : "글을 올렸어요!", "ok");
       await loadPosts(true);
       openPost(id);
     } catch (err) {
@@ -1168,19 +1495,71 @@
       const card = e.target.closest("[data-post]");
       if (card) openPost(card.dataset.post);
     });
-    $("#writeBtn").addEventListener("click", openWriter);
+    $("#writeBtn").addEventListener("click", () => openWriter());
     $("#writeForm").addEventListener("submit", submitPost);
-    $("#writeBoard").addEventListener("click", (e) => { const b = e.target.closest("[data-b]"); if (b) { C.writeBoard = b.dataset.b; $$("#writeBoard button").forEach((x) => x.classList.toggle("on", x === b)); } });
+    $("#writeBoard").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-b]");
+      if (!b || b.disabled || WR.id) return;
+      WR.board = b.dataset.b;
+      renderWriter();
+      if (WR.board === "build" && !MS) loadModSet();
+    });
     $("#writeFile").addEventListener("change", async (e) => {
       for (const file of [...e.target.files]) {
         if (C.imgs.length >= 4) { toast("사진은 4장까지예요.", "warn"); break; }
         const d = await shrink(file);
-        if (d) C.imgs.push(d); else toast("사진을 읽지 못했어요.", "warn");
+        if (d) { C.imgs.push(d); WR.imgsChanged = true; } else toast("사진을 읽지 못했어요.", "warn");
       }
       e.target.value = "";
       renderWriterImgs();
     });
-    $("#writeImgs").addEventListener("click", (e) => { const b = e.target.closest("[data-rmimg]"); if (b) { C.imgs.splice(Number(b.dataset.rmimg), 1); renderWriterImgs(); } });
+    $("#writeImgs").addEventListener("click", (e) => { const b = e.target.closest("[data-rmimg]"); if (b) { C.imgs.splice(Number(b.dataset.rmimg), 1); WR.imgsChanged = true; renderWriterImgs(); } });
+    // 빌드: 워프레임·무기 고르기, 칸 누르기, 수용량·샤드
+    $("#wItemQ").addEventListener("input", (e) => searchItems(e.target.value));
+    $("#wBuild").addEventListener("click", (e) => {
+      const pick = e.target.closest("[data-witem]");
+      if (pick) {
+        const it = BYKEY[pick.dataset.witem];
+        if (!it) return;
+        WR.item = itemInfo(it);
+        clearBuild();
+        $("#wItemQ").value = "";
+        $("#wItemList").hidden = true;
+        renderBuild();
+        if (!MS) loadModSet();
+        return;
+      }
+      if (e.target.closest('[data-w="item-clear"]')) { WR.item = null; clearBuild(); renderBuild(); $("#wItemQ").focus(); return; }
+      const cell = e.target.closest("[data-ms]");
+      if (cell) openPick(cell.dataset.ms);
+    });
+    $("#wBuild").addEventListener("change", (e) => {
+      const t = e.target;
+      if (t.id === "wReactor") { WR.reactor = t.checked; renderBuild(); return; }
+      if (t.dataset.sc !== undefined) {
+        const i = Number(t.dataset.sc);
+        WR.shards[i] = t.value ? { c: t.value, s: MS.shards.stats[t.value]?.[0]?.id || "", t: false } : null;
+      } else if (t.dataset.ss !== undefined && WR.shards[Number(t.dataset.ss)]) {
+        WR.shards[Number(t.dataset.ss)].s = t.value;
+      } else if (t.dataset.st !== undefined && WR.shards[Number(t.dataset.st)]) {
+        WR.shards[Number(t.dataset.st)].t = t.checked;
+      } else return;
+      renderShards();
+    });
+    $("#wPick").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-pick]");
+      if (b) { pickAct(b.dataset.pick); return; }
+      const m = e.target.closest("[data-pmod]");
+      if (m) { placeMod(m.dataset.pmod); return; }
+      const a = e.target.closest("[data-parc]");
+      if (a && WR.active?.startsWith("arc")) { WR.arcs[Number(WR.active.slice(3))] = { n: a.dataset.parc }; closePick(); }
+    });
+    $("#wPick").addEventListener("change", (e) => {
+      if (e.target.id !== "wPickPol" || !WR.active) return;
+      if (e.target.value) WR.pol[WR.active] = e.target.value; else delete WR.pol[WR.active];
+      renderBuild();
+    });
+    $("#wPickQ").addEventListener("input", searchPick);
     $("#sheetBody").addEventListener("submit", (e) => { if (e.target.id === "cmtForm") addComment(e); });
     $("#lightbox").addEventListener("click", () => { $("#lightbox").hidden = true; });
   }
@@ -1298,6 +1677,7 @@
       const a = e.target.closest("[data-act]");
       if (a) {
         const act = a.dataset.act;
+        if (act === "edit-post") { if (C.cur?.post) openWriter(C.cur.post); return; }
         if (["like", "del-post", "solve", "accept", "del-cmt"].includes(act)) { postAct(act, a); return; }
         if (act === "nt-all") { nReadAll(); return; }
         if (act === "write-close") { closeWriter(); return; }
@@ -1319,10 +1699,15 @@
       const card = e.target.closest(".item[data-key]");
       if (card) { $("#sheet").dataset.key = card.dataset.key; delete $("#sheet").dataset.tab; openDetail(card.dataset.key); }
     });
-    $("#sheetBack").addEventListener("click", () => { if (!$("#writer").hidden) closeWriter(); else showSheet(false); });
+    $("#sheetBack").addEventListener("click", () => {
+      if (!$("#wPick").hidden) closePick();
+      else if (!$("#writer").hidden) closeWriter();
+      else showSheet(false);
+    });
     document.addEventListener("keydown", (e) => {
       if (e.key !== "Escape") return;
       if (!$("#lightbox").hidden) $("#lightbox").hidden = true;
+      else if (!$("#wPick").hidden) closePick();
       else if (!$("#writer").hidden) closeWriter();
       else showSheet(false);
     });
