@@ -567,7 +567,7 @@ def make_handler(app: AppState, token: str):
                 if action == "post":
                     res = share.get_post(one("id"))
                     try:
-                        app.notifier.saw_post(res["post"], res["comments"])  # 열어 본 글은 알림에서 읽음으로
+                        app.notifier.saw_post(res["post"], res["comments"], res.get("edits") or [])  # 열어 본 글은 알림에서 읽음으로
                     except Exception as e:  # noqa: BLE001 - 알림 기록 실패가 글 보기를 막으면 안 됨
                         _log_error(e)
                     return {"ok": True, **res}
@@ -583,7 +583,7 @@ def make_handler(app: AppState, token: str):
                     if images is not None:
                         share.clean_images(images)  # 글을 올리기 전에 이미지부터 확인
                     if body.get("id"):
-                        share.update(str(body["id"]), body, board, body.get("slot"))
+                        share.update(str(body["id"]), body, board, body.get("slot"), images=images is not None)
                         post_id = str(body["id"])
                     else:
                         post_id = share.create(board, body, str(body.get("item_key") or ""), str(body.get("item_name") or ""),

@@ -182,6 +182,15 @@ def fetch(st: dict, me: str, admin: bool) -> dict:
         bugs = req("GET", "posts", {"select": "id,title,author,author_id,created_at", "board": "eq.bug",
                                     "author_id": "neq." + me, "created_at": "gt." + since,
                                     "order": "created_at.desc", "limit": "50"}) or []
+    edits = []  # 관리자가 내 글을 고침 (서버 설정 v10 전이면 표가 없어서 빈 목록)
+    if mine:
+        try:
+            edits = req("GET", "post_edits", {"select": "id,post_id,created_at,editor,changes",
+                                              "post_id": f"in.({','.join(p['id'] for p in mine)})", "by_admin": "is.true",
+                                              "editor_id": "neq." + me, "created_at": "gt." + since,
+                                              "order": "created_at.desc", "limit": "100"}) or []
+        except share.ShareError:
+            edits = []
     accepted = [c for c in myc if c.get("accepted")]
     posts = {p["id"]: p for p in mine}
     acc = set(st["acc"] or [])
@@ -190,7 +199,8 @@ def fetch(st: dict, me: str, admin: bool) -> dict:
     if miss:
         for p in req("GET", "posts", {"select": "id,title,board,created_at", "id": f"in.({','.join(miss[:150])})"}) or []:
             posts[p["id"]] = p
-    return {"mine": [p["id"] for p in mine], "posts": posts, "comments": comments, "accepted": accepted, "bugs": bugs}
+    return {"mine": [p["id"] for p in mine], "posts": posts, "comments": comments, "accepted": accepted, "bugs": bugs,
+            "edits": edits}
 
 
 def compute(raw: dict, st: dict, acc_seen: dict, now: int | None = None) -> list[dict]:
@@ -227,12 +237,41 @@ def compute(raw: dict, st: dict, acc_seen: dict, now: int | None = None) -> list
             continue
         items.append({"kind": "bug", "post_id": b["id"], "title": b.get("title", ""), "board": "bug",
                       "who": [b.get("author") or ""], "lastWho": b.get("author") or "", "at": at})
+    eg: dict[str, dict] = {}  # 관리자가 내 글을 고침: 글마다 하나로 (바뀐 부분은 합쳐서)
+    for e in raw.get("edits") or []:
+        pid, at = e["post_id"], to_ms(e.get("created_at"))
+        p = posts.get(pid)
+        if not p or at <= max(fl, read.get(pid, 0)):
+            continue
+        g = eg.setdefault(pid, {"kind": "edited", "post_id": pid, "title": p.get("title", ""), "board": p.get("board", ""),
+                                "who": [], "at": 0, "lastWho": "", "changes": []})
+        if e.get("editor") and e["editor"] not in g["who"]:
+            g["who"].append(e["editor"])
+        if at > g["at"]:
+            g.update(at=at, lastWho=e.get("editor") or "")
+        for c in e.get("changes") or []:
+            if isinstance(c, dict) and not any(x.get("f") == c.get("f") for x in g["changes"]):
+                g["changes"].append(c)
+    items.extend(eg.values())
     items.sort(key=lambda x: (-x["at"], x["post_id"]))
     return items
 
 
+EDIT_F = {"title": "제목", "body": "내용", "mods": "모드", "arcanes": "아케인", "shards": "샤드", "forma": "포르마",
+          "link": "링크", "images": "사진"}
+EDIT_OP = {"add": "추가", "mod": "변경", "del": "삭제"}
+
+
+def edit_text(changes) -> str:
+    """수정 기록 한 줄: '샤드 추가, 모드 변경'"""
+    return ", ".join(f"{EDIT_F.get(c.get('f'), c.get('f'))} {EDIT_OP.get(c.get('op'), '변경')}"
+                     for c in (changes or []) if isinstance(c, dict))
+
+
 def line(it: dict) -> str:
     """알림 한 줄 (윈도우 알림·목록 공통)"""
+    if it["kind"] == "edited":
+        return f"관리자가 내 글을 수정했어요 · {it['title']}"
     if it["kind"] == "accepted":
         return f"내 답이 채택됐어요 · {it['title']}"
     if it["kind"] == "bug":
@@ -252,6 +291,9 @@ def popup_text(new: list[dict]) -> tuple[str, str]:
             text = f"{it['title']}\n{it['lastWho']}: {it['last']}"
         elif it["kind"] == "accepted":
             title, text = "내 답이 채택됐어요", it["title"]
+        elif it["kind"] == "edited":
+            title = "관리자가 내 글을 수정했어요"
+            text = f"{it['title']}\n{it['lastWho']}: {edit_text(it.get('changes'))}"
         else:
             title, text = "새 버그 신고", f"{it['lastWho']}: {it['title']}"
     else:
@@ -335,12 +377,13 @@ class Notifier:
             self.items = items
             self.seq += 1
 
-    def saw_post(self, post: dict, comments: list[dict]) -> None:
-        """글을 열어 봤다 → 그 글의 댓글·신고·공지·채택을 읽음으로"""
+    def saw_post(self, post: dict, comments: list[dict], edits: list[dict] | None = None) -> None:
+        """글을 열어 봤다 → 그 글의 댓글·신고·공지·채택·수정을 읽음으로"""
         pid = str(post.get("id") or "")
         if not pid:
             return
-        at = max([to_ms(post.get("created_at"))] + [to_ms(c.get("created_at")) for c in comments])
+        at = max([to_ms(post.get("created_at"))] + [to_ms(c.get("created_at")) for c in comments]
+                 + [to_ms(e.get("created_at")) for e in (edits or [])])
         with _lock:
             st = load()
             changed = False

@@ -289,7 +289,12 @@
     comment: bubble,
     accepted: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>`,
     bug: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8a4 4 0 0 1 4 4v3a4 4 0 0 1-8 0v-3a4 4 0 0 1 4-4zM9 6l1.5 2M15 6l-1.5 2M4 12h4M16 12h4M5 18l3-1.5M19 18l-3-1.5"/></svg>`,
+    edited: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></svg>`,
   };
+  // 수정 기록 한 줄: "샤드 추가, 모드 변경" (notify.py 의 edit_text 와 같게)
+  const EDIT_F = { title: "제목", body: "내용", mods: "모드", arcanes: "아케인", shards: "샤드", forma: "포르마", link: "링크", images: "사진" };
+  const EDIT_OP = { add: "추가", mod: "변경", del: "삭제" };
+  const editText = (changes) => (Array.isArray(changes) ? changes : []).map((c) => `${EDIT_F[c.f] || esc(c.f)} ${EDIT_OP[c.op] || "변경"}`).join(", ");
   async function loadNotify(fresh = false) {
     let r;
     try { r = await api(`/api/notify${fresh ? "?fresh=1" : ""}`); } catch { return; }
@@ -307,6 +312,9 @@
     } else if (it.kind === "bug") {
       label = `<span class="tag b-bug">버그 신고</span>`;
       sub = `${esc(it.lastWho)} 님이 올렸어요`;
+    } else if (it.kind === "edited") {
+      label = `<span class="tag hot">내 글 수정됨</span>`;
+      sub = `관리자 <b>${esc(it.lastWho)}</b> 님이 내 글을 수정했어요 · ${esc(editText(it.changes))}`;
     } else {
       label = `<span class="tag ${it.mine ? "hot" : ""}">${it.mine ? "내 글" : "댓글 단 글"}</span>`;
       const others = it.who.length > 1 ? ` 외 ${it.who.length - 1}명` : "";
@@ -383,7 +391,7 @@
         ${qnaOwner ? `<button type="button" class="btn small" data-act="solve">${p.solved ? "해결 안 됨으로" : "해결됨으로 표시"}</button>` : ""}
         <span class="spacer"></span>
         ${admin ? `<button type="button" class="btn small" data-act="pin">${p.pinned ? "공지 해제" : "공지로 고정"}</button>` : ""}
-        ${p.mine ? `<button type="button" class="btn small" data-act="edit">고치기</button>` : ""}
+        ${p.mine || admin ? `<button type="button" class="btn small" data-act="edit">수정</button>` : ""}
         ${p.mine || admin ? `<button type="button" class="btn small ghost danger" data-act="del">${p.mine ? "지우기" : "관리자 삭제"}</button>` : ""}
       </div>
       ${(p.files || []).length ? `<div class="d-sec"><h3>첨부 기록 ${p.files.length}개</h3><div class="d-box bd-files">
@@ -394,6 +402,9 @@
       ${board}
       ${shards ? `<div class="d-sec"><h3>집정관 샤드</h3><div class="shard-list">${shards}</div></div>` : ""}
       ${p.body && p.board === "build" ? `<div class="d-sec"><h3>설명</h3><div class="d-box bd-desc">${esc(p.body)}</div></div>` : ""}
+      ${(current.edits || []).length ? `<details class="d-sec bd-edits" ${current.edits.some((e) => e.by_admin) ? "open" : ""}><summary>수정 기록 ${current.edits.length}</summary>
+        <ul>${current.edits.slice().reverse().map((e) => `<li><time>${esc(new Date(e.created_at).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }))}</time>
+          <b>${esc(e.editor)}</b>${e.by_admin ? ` <span class="tag hot">관리자</span>` : ""} · ${esc(editText(e.changes))}</li>`).join("")}</ul></details>` : ""}
       <div class="d-sec"><h3>${p.board === "qna" ? "답변" : "댓글"} ${current.comments.length}</h3>
         <div class="cmts">${comments || `<div class="fine">아직 ${p.board === "qna" ? "답변" : "댓글"}이 없어요.</div>`}</div>
         <form class="cmt-form" id="cmtForm"><textarea name="body" rows="2" maxlength="2000" placeholder="${p.board === "qna" ? "답변 남기기" : "댓글 남기기"}"></textarea><button class="btn primary" type="submit">달기</button></form>
@@ -566,7 +577,10 @@
     $("#beSlotPick").hidden = true;
     $("#bePolPop").hidden = true;
     stopScanPoll();
-    $("#beTitle").textContent = post ? "글 고치기" : "글쓰기";
+    $("#beTitle").textContent = post ? "글 수정" : "글쓰기";
+    const others = !!post && !post.mine;  // 관리자가 남의 글을 고침
+    $("#beAdminNote").hidden = !others;
+    if (others) $("#beAdminNote").textContent = `관리자로 ${post.author} 님의 글을 수정해요. 글쓴이는 그대로이고, 수정 기록이 남고 글쓴이에게 알림이 가요.`;
     $("#beSave").textContent = post ? "저장" : "올리기";
     $("#beAs").innerHTML = `글쓴이: ${who({ author: ST.me.author.name, author_mr: ST.me.author.mr, is_admin: ST.admin })}`;
     renderEditor();
@@ -772,7 +786,7 @@
     $("#beSave").disabled = false;
     if (!r.ok) return toast(esc(r.message), "warn");
     hideModals();
-    toast(edit.id ? "글을 고쳤어요." : "글을 올렸어요!", "ok");
+    toast(edit.id ? "글을 수정했어요." : "글을 올렸어요!", "ok");
     if (r.imageError) toast(esc(r.imageError), "warn", 7000);
     refreshAll();
     openPost(r.id);

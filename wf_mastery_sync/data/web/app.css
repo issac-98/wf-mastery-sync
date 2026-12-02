@@ -922,3 +922,11 @@ button.s-pol:hover { border-color: var(--accent); }
 .be-item-filter { display: flex; gap: 6px; margin-bottom: 6px; }
 .be-item-filter select { flex: 1; min-width: 0; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); }
 .be-item-filter select:disabled { opacity: .5; }
+
+/* 글 수정 기록 · 관리자 수정 안내 */
+.bd-edits summary { cursor: pointer; font-weight: 600; color: var(--muted); font-size: 13px; padding: 2px 0; }
+.bd-edits ul { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 3px; font-size: 13px; color: var(--muted); }
+.bd-edits time { color: var(--faint); margin-right: 6px; }
+.bd-edits b { color: var(--text); font-weight: 600; }
+.admin-note { margin: 0 0 10px; color: var(--warn, #b8650a); }
+.np-item.edited .np-ico { color: var(--accent); }

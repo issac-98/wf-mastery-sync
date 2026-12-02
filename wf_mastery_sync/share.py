@@ -42,6 +42,7 @@ MAX_IMAGES, MAX_IMAGE_CHARS = 4, 700_000
 _DATA_URL = re.compile(r"^data:(image/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$")
 _v4 = {"ok": True, "v5": True}  # 서버가 아직 v4·v5 가 아니면 이미지·파일 없이 동작
 COMMENT_COLS = "id,post_id,created_at,author,author_mr,author_id,is_admin,body,accepted"
+EDIT_COLS = "id,post_id,created_at,editor,editor_mr,editor_id,by_admin,changes"  # 서버 설정 v10 (글 수정 기록)
 _lock = threading.Lock()
 _admin_cache: dict = {"at": 0.0, "admin": False, "secret": ""}
 
@@ -525,7 +526,12 @@ def get_post(post_id: str) -> dict:
     comments = _req("GET", "post_comments", {"select": COMMENT_COLS, "post_id": "eq." + post_id,
                                               "order": "created_at.asc", "limit": "500"}) or []
     _mark(comments)
-    return {"post": p, "comments": comments}
+    try:  # 수정 기록 (서버 설정 v10 전이면 없음)
+        edits = _req("GET", "post_edits", {"select": EDIT_COLS, "post_id": "eq." + post_id,
+                                           "order": "created_at.asc", "limit": "50"}) or []
+    except ShareError:
+        edits = []
+    return {"post": p, "comments": comments, "edits": edits}
 
 
 # ---------------------------------------------------------------- 쓰기
@@ -548,15 +554,22 @@ def create(board: str, payload: dict, item_key: str = "", item_name: str = "", s
         "p_shards": p["shards"], "p_forma": p["forma"], "p_link": p["link"]})
 
 
-def update(post_id: str, payload: dict, board: str = "build", slot: str | None = None) -> None:
+def update(post_id: str, payload: dict, board: str = "build", slot: str | None = None, images: bool = False) -> None:
+    """글 고치기. 서버 설정 v10의 wf_edit_post: 글쓴이 또는 관리자(남의 글이면 글쓴이 이름은 그대로, 수정 기록·알림).
+    v10 전 서버면 예전 wf_update_post (내 글만). images = 이번에 사진도 바꿈 (수정 기록에 '사진')."""
     p = clean_payload(payload, board)
     if slot != "warframe":
         p["shards"] = []
     a = _author()
-    _rpc("wf_update_post", {"p_id": _uuid(post_id), "p_secret": _identity()["secret"], "p_author": a["name"],
-                            "p_mr": a["mr"], "p_title": p["title"], "p_body": p["body"], "p_mods": p["mods"],
-                            "p_arcanes": p["arcanes"], "p_shards": p["shards"], "p_forma": p["forma"],
-                            "p_link": p["link"]})
+    args = {"p_id": _uuid(post_id), "p_secret": _identity()["secret"], "p_author": a["name"],
+            "p_mr": a["mr"], "p_title": p["title"], "p_body": p["body"], "p_mods": p["mods"],
+            "p_arcanes": p["arcanes"], "p_shards": p["shards"], "p_forma": p["forma"], "p_link": p["link"]}
+    try:
+        _rpc("wf_edit_post", {**args, "p_images": bool(images)})
+    except ShareError as e:
+        if "설정이 아직" not in str(e) and "wf_edit_post" not in str(e):
+            raise
+        _rpc("wf_update_post", args)
 
 
 def delete(post_id: str) -> None:

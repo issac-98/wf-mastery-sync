@@ -11,7 +11,7 @@
 - **커뮤니티·동기화**: Supabase(PostgREST) — 공개(publishable) 키만 쓰고, 쓰기는 전부 `supabase/setup.sql`의 `wf_…` 함수(SECURITY DEFINER)로.
 - **휴대폰 웹앱**: `docs/` (GitHub Pages: `main` 브랜치 `/docs`, 주소 https://issac-98.github.io/wf-mastery-sync/).
   PC와 같은 비밀번호로 연결해 컬렉션·체크·숙제·월드·커뮤니티·알림을 쓴다. 빌드 도구 없음(순수 HTML/JS/CSS).
-- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.13.2), Supabase 설정 **v10** (`supabase/setup.sql` 맨 위).
+- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.14.1), Supabase 설정 **v10** (`supabase/setup.sql` 맨 위).
 - UI·주석·커밋 설명은 한국어. 화면 문구는 쉬운 존댓말("~해요"), 컴퓨터를 잘 모르는 친구도 쓰게 선택지는 적게.
 
 ## 명령 (윈도우)
@@ -22,7 +22,7 @@ build_exe.bat
 
 :: 따로 할 때
 python -m pip install -r requirements.txt pyinstaller pytest
-python -m pytest -q tests                 :: 전부 통과해야 함 (지금 43개)
+python -m pytest -q tests                 :: 전부 통과해야 함 (지금 44개)
 python -m PyInstaller --noconfirm --clean wf-mastery-sync.spec
 python tools\make_release.py              :: release\wf-mastery-sync-v<버전>-windows.zip + SHA256SUMS.txt
 python tools\build_mobile.py              :: docs\data\*.json (휴대폰용 고정 데이터) — 버전 올릴 때마다
@@ -78,15 +78,15 @@ python tools\build_exalted.py <export-plus 폴더> <WFCD json 폴더>  :: data\e
 - (docs + 설정 v10) 관리자가 남의 글 수정 + 수정 기록 + 글쓴이 알림: `post_edits` 표, `posts` 트리거 `_wf_log_edit`
   (고친 사람은 `wf_edit_post`가 `set_config('wf.editor', …)`로 넘김, 없으면 글쓴이 본인), `wf_edit_post`(본인·관리자).
   휴대폰은 `wf_edit_post`가 없으면(v9 서버) 내 글만 예전 `wf_update_post`로. 알림 종류 `edited`(by_admin, 내 글, 내가 고친 것 제외).
-  **PC는 아직 안 고침 (할 일)**: `notify.py`에 `edited` 알림·`saw_post`에 수정 시각, `builds.js`에 관리자 수정·수정 기록 보기,
-  `share.py`를 `wf_edit_post`로(+ `FakeRest`·테스트). 그전까지 PC에서는 수정 알림이 안 뜨고, PC에서 글을 열어도 휴대폰의 수정 알림은 안 지워짐.
+  PC는 2.14.1에서 같게: `share.update`가 `wf_edit_post`(v10 전 서버면 `wf_update_post`), `get_post`가 `edits`도,
+  `notify.py`에 `edited`·`saw_post(…, edits)`, `builds.js`에 관리자 [수정]·수정 기록·안내. 테스트 `test_admin_edit_and_history`.
 
-- (PC + docs, PC는 아직 릴리스 전) 익절 무기: `data/exalted.json`(tools/build_exalted.py, WFCD `exalted` + 공식 한국어).
+- 2.14.0 익절 무기: `data/exalted.json`(tools/build_exalted.py, WFCD `exalted` + 공식 한국어).
   `library.add_exalted`가 slot `exalted` 행(status `nomastery`, 마스터리 합계에 안 셈)을 만들고 워프레임 행 `exalted` ↔ 무기 행 `frame`으로 서로 링크.
   가루다 탈론즈처럼 숙련도가 있는 보통 무기는 그 행에 링크만. 컬렉션·빌드 검색은 워프레임 이름으로도 됨.
   빌드: 익절 무기 글의 slot = 모드 종류(`group`: melee·primary·secondary), 칸 모양 `kindOf` = 스탠스 없는 근접은 `melee-x`,
   리벤 없음, 수용량 30랭크. 모드를 못 끼는 것(윕클로 등 `POWER_WEAPON_LITE`)·네크라메크 무기는 빌드 대상에서 뺌.
-  빌드 글쓰기 '워프레임·무기' 고르기에 종류·유형 드롭다운. **다음 PC 릴리스(2.14.0)에 함께.**
+  빌드 글쓰기 '워프레임·무기' 고르기에 종류·유형 드롭다운.
 
 ## 그다음 작업 순서 (사용자와 정함, 2026-12-01)
 

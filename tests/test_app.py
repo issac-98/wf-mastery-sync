@@ -1004,6 +1004,7 @@ class FakeRest:
         self.userdata, self.v6 = {}, True  # v6 = 내 체크 저장 판인지 (열쇠 → {rev, data})
         self.accounts = {}                 # v7: 계정 해시 → {owner, prev, name} (계정 하나에 비밀번호 하나)
         self.world = None                  # v9: (받은 시각, 월드) 휴대폰용 공용 칸
+        self.edits, self.v10 = [], True    # v10: 글 수정 기록 (posts 트리거 _wf_log_edit) + wf_edit_post
         self.tick = 0                      # 글·댓글 시각: 지금 + 부를 때마다 1ms (순서가 정해지게)
         self.later = 0                     # 테스트에서 시간을 앞으로 (ms)
 
@@ -1028,6 +1029,9 @@ class FakeRest:
                 self.likes.append({"post_id": x["post_id"], "voter_id": kn[:16], "voter_key": kn})
         for po in self.posts:
             po["likes"] = sum(1 for x in self.likes if x["post_id"] == po["id"])
+        for e in self.edits:  # 수정 기록도 같은 사람으로
+            if e["editor_id"] == ko[:16]:
+                e["editor_id"] = kn[:16]
         if ko in self.admins:
             self.admins.discard(ko)
             self.admins.add(kn)
@@ -1046,7 +1050,9 @@ class FakeRest:
                 raise share.ShareError("column posts.image_count does not exist")
             if not self.v5 and ("file_count" in params.get("select", "") or path == "post_files"):
                 raise share.ShareError("column posts.file_count does not exist")
-            rows = {"posts": self.posts, "post_comments": self.comments, "post_likes": self.likes,
+            if path == "post_edits" and not self.v10:
+                raise share.ShareError("커뮤니티 서버 설정이 아직 안 됐어요 (만든 사람이 setup.sql을 실행해야 해요).")
+            rows = {"posts": self.posts, "post_comments": self.comments, "post_likes": self.likes, "post_edits": self.edits,
                     "post_images": sorted(self.images, key=lambda x: x["idx"]),
                     "post_files": sorted(self.files, key=lambda x: x["idx"])}[path]
             out = []
@@ -1059,6 +1065,8 @@ class FakeRest:
                         ok &= str(r.get(k)) == v[3:]
                     elif v.startswith("neq."):
                         ok &= str(r.get(k)) != v[4:]
+                    elif v.startswith("is."):
+                        ok &= str(r.get(k)).lower() == v[3:]
                     elif v.startswith("in."):
                         ok &= str(r.get(k)) in v[4:-1].split(",")
                     elif v.startswith("gt."):  # 시각 비교
@@ -1165,12 +1173,28 @@ class FakeRest:
             self.posts.remove(p)
             self.images = [x for x in self.images if x["post_id"] != p["id"]]
             return None
-        if name == "wf_update_post":
-            if not p or (p["author_key"] != k and not admin):
-                raise share.ShareError("내가 쓴 글만 고칠 수 있어요")
-            p.update(title=a["p_title"], body=a["p_body"], mods=a["p_mods"], arcanes=a["p_arcanes"], shards=a["p_shards"],
-                     forma=a["p_forma"], link=a["p_link"], updated_at=now)
-            return None
+        if name in ("wf_update_post", "wf_edit_post"):
+            if name == "wf_edit_post" and not self.v10:
+                raise share.ShareError("커뮤니티 서버 설정이 아직 안 됐어요 (만든 사람이 setup.sql을 실행해야 해요).")
+            mine_p = bool(p) and p["author_key"] == k
+            if not p or (not mine_p and (name == "wf_update_post" or not admin)):
+                raise share.ShareError("내가 쓴 글만 수정할 수 있어요")
+            new = {"title": a["p_title"], "body": a["p_body"], "mods": a["p_mods"], "arcanes": a["p_arcanes"],
+                   "shards": a["p_shards"], "forma": a["p_forma"], "link": a["p_link"]}
+            empty = (None, "", 0, [])
+            ch = [{"f": f, "op": "add" if p[f] in empty else "del" if v in empty else "mod"}  # setup.sql 의 _wf_diff
+                  for f, v in new.items() if p[f] != v]
+            if name == "wf_edit_post" and a.get("p_images"):
+                ch.append({"f": "images", "op": "mod"})
+            if ch and self.v10:  # setup.sql 의 _wf_log_edit (예전 wf_update_post 는 글쓴이 본인으로)
+                by_admin = name == "wf_edit_post" and not mine_p
+                self.edits.append({"id": len(self.edits) + 1, "post_id": p["id"], "created_at": now,
+                                   "editor": a["p_author"] if name == "wf_edit_post" else p["author"],
+                                   "editor_mr": a["p_mr"], "editor_id": k[:16], "by_admin": by_admin, "changes": ch})
+            p.update(new, updated_at=now)
+            if mine_p:
+                p.update(author=a["p_author"], author_mr=a["p_mr"])
+            return {"ok": True, "by_admin": not mine_p} if name == "wf_edit_post" else None
         if name == "wf_set_images":  # setup.sql 의 wf_set_images 와 같은 확인
             if not p or (p["author_key"] != k and not admin):
                 raise share.ShareError("내가 쓴 글에만 이미지를 넣을 수 있어요")
@@ -1832,6 +1856,69 @@ def test_exalted_weapons():
     assert s["count"] == len(ex) and s["total"] == 0  # 마스터리 합계에 안 들어감
     assert "본위도우" in library.detail(CAT, by["ironbride"])["base"]["how"][0] and not by["ironbride"]["frame"]["key"]
     assert "exalted" in library.SLOTS
+
+
+def test_admin_edit_and_history():
+    """설정 v10: 관리자가 남의 글 수정(글쓴이 그대로) + 수정 기록 + 글쓴이 알림(edited), 글을 열면 읽음, v9 서버면 예전 방식"""
+    from wf_mastery_sync import notify, share
+    fake = FakeRest()
+    old = share._req
+    share._req = fake
+    os.environ["WFMS_SHARE_REST"] = "http://fake"
+    admin_secret = "a" * 64
+    try:
+        with TempAppData() as d:
+            _synced(d, "Yundol")
+            n = notify.Notifier()
+            pops = []
+            n.popup = lambda t, x: pops.append((t, x))
+            fake.later = -5000
+            pid = share.create("build", {"title": "세바고스 모드만", "mods": [{"n": "Intensify", "s": 0, "r": 5}]},
+                               "sevagoth", "세바고스", "warframe")
+            fake.later = 0
+            assert n.poll(force=True)["count"] == 0
+            # 관리자(다른 사람)가 샤드만 추가
+            fake.admins.add(fake.key(admin_secret))
+            r = fake("POST", "rpc/wf_edit_post", body={"p_id": pid, "p_secret": admin_secret, "p_author": "관리자", "p_mr": 30,
+                                                       "p_title": "세바고스 모드만", "p_body": "", "p_mods": [{"n": "Intensify", "s": 0, "r": 5}],
+                                                       "p_arcanes": [], "p_shards": [{"c": "red", "s": "strength", "t": False}],
+                                                       "p_forma": 0, "p_link": "", "p_images": False})
+            assert r["by_admin"]
+            g = share.get_post(pid)
+            assert g["post"]["author"] == "Yundol"  # 글쓴이 그대로
+            assert [(e["editor"], e["by_admin"], e["changes"]) for e in g["edits"]] == [("관리자", True, [{"f": "shards", "op": "add"}])]
+            st = n.poll(force=True)
+            assert [i["kind"] for i in st["items"]] == ["edited"] and st["items"][0]["lastWho"] == "관리자"
+            assert pops[-1][0] == "관리자가 내 글을 수정했어요" and "샤드 추가" in pops[-1][1]
+            assert notify.edit_text(st["items"][0]["changes"]) == "샤드 추가"
+            n.saw_post(g["post"], g["comments"], g["edits"])  # 글을 열어 보면 읽음
+            assert n.state()["count"] == 0
+            # 내가 고치면 기록은 남지만(관리자 아님) 알림은 없음, 사진만 바꿔도 기록
+            share.update(pid, {"title": "세바고스 빌드", "mods": [{"n": "Intensify", "s": 0, "r": 5}],
+                               "shards": [{"c": "red", "s": "strength"}]}, "build", "warframe", images=True)
+            g = share.get_post(pid)
+            last = g["edits"][-1]
+            assert not last["by_admin"] and last["editor"] == "Yundol" and {"f": "title", "op": "mod"} in last["changes"]
+            assert {"f": "images", "op": "mod"} in last["changes"]
+            assert n.poll(force=True)["count"] == 0
+            # 관리자 아닌 사람은 남의 글을 못 고침
+            fake.admins.clear()
+            try:
+                fake("POST", "rpc/wf_edit_post", body={"p_id": pid, "p_secret": admin_secret, "p_author": "관리자", "p_mr": 30,
+                                                       "p_title": "x", "p_body": "", "p_mods": [], "p_arcanes": [], "p_shards": [],
+                                                       "p_forma": 0, "p_link": ""})
+                raise AssertionError("남의 글을 고쳤어요")
+            except share.ShareError:
+                pass
+            # v9 서버: 내 글은 예전 wf_update_post 로, 수정 기록은 없어도 글은 열림
+            fake.v10 = False
+            share.update(pid, {"title": "예전 서버에서 고침"}, "build", "warframe")
+            g = share.get_post(pid)
+            assert g["post"]["title"] == "예전 서버에서 고침" and g["edits"] == []
+            assert n.poll(force=True)["count"] == 0
+    finally:
+        share._req = old
+        os.environ.pop("WFMS_SHARE_REST", None)
 
 
 def test_recipes():
