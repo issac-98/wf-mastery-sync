@@ -1773,6 +1773,7 @@
       <div class="set-row"><span>버전</span><span>${esc(META.version)} (${esc(META.built)})</span></div>
       <p class="fine">마스터리는 PC 프로그램에서 [동기화]를 누를 때 새로 받아요. 여기서는 PC가 마지막으로 받은 결과를 보여 줘요.
         월드는 켜져 있는 PC(누구 것이든)가 10분마다 올려요.</p>
+      <div class="links"><button class="btn ${newsNew() ? "primary" : ""}" type="button" data-act="news">업데이트 소식${newsNew() ? " (새 소식)" : ""}</button></div>
       <div class="links"><button class="btn" type="button" data-act="refresh">지금 새로 받기</button><button class="btn" type="button" data-act="logout">이 휴대폰에서 연결 끊기</button></div>`;
   }
 
@@ -1880,6 +1881,7 @@
         if (act === "edit-post") { if (C.cur?.post) openWriter(C.cur.post); return; }
         if (["like", "del-post", "solve", "accept", "del-cmt"].includes(act)) { postAct(act, a); return; }
         if (act === "nt-all") { nReadAll(); return; }
+        if (act === "news") { openNews(); return; }
         if (act === "write-close") { closeWriter(); return; }
         if (act === "more") { ui.limit += 120; renderCollection(); }
         if (act === "close") showSheet(false);
@@ -1937,6 +1939,23 @@
     else showLogin();
     if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
   }
+  // ------------------------------------------------------------------ 업데이트 소식 (data/changelog.json = PC 와 같은 내용)
+  let NEWS = null;
+  const newsNew = () => !!NEWS?.length && store.get("wfm.newsSeen") !== NEWS[0].version;
+  function newsBadge() { $("#newsN").hidden = !newsNew(); }
+  fetch("data/changelog.json").then((r) => r.json()).then((d) => { NEWS = d.items || []; newsBadge(); }).catch(() => {});
+  function openNews() {
+    if (!NEWS) return;
+    delete $("#sheet").dataset.post; delete $("#sheet").dataset.key; delete $("#sheet").dataset.notify;
+    $("#sheetBody").innerHTML = `<div class="sh-row"><h2>업데이트 소식</h2><button class="close" type="button" data-act="close" aria-label="닫기">×</button></div>
+      ${NEWS.map((it, i) => `<section class="news-item ${i === 0 ? "now" : ""}"><h3>${/^\d/.test(it.version) ? `v${esc(it.version)}` : esc(it.version)}
+        <span class="fine">${esc(it.date || "")}</span></h3><ul>${(it.notes || []).map((n) => `<li>${esc(n)}</li>`).join("")}</ul></section>`).join("")}`;
+    showSheet(true);
+    if (NEWS.length) store.set("wfm.newsSeen", NEWS[0].version);
+    newsBadge();
+    if (ui.view === "settings") renderSettings();
+  }
+
   // 안드로이드 앱: 뒤로 가기 버튼 → 열린 창부터 닫기 (닫은 게 있으면 true, 없으면 앱이 끝냄)
   window.wfmBack = () => {
     if (!$("#lightbox").hidden) { $("#lightbox").hidden = true; return true; }

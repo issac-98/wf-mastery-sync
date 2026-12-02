@@ -356,6 +356,12 @@ def make_handler(app: AppState, token: str):
                     return self._json({"ok": False, "message": "접근 권한이 없어요."}, 403)
                 if url.path == "/api/state":
                     return self._json(app.state())
+                if url.path == "/api/changelog":  # 업데이트 소식 (data/changelog.json)
+                    try:
+                        items = json.loads((paths.DATA_DIR / "changelog.json").read_text(encoding="utf-8"))["items"]
+                    except (OSError, ValueError, KeyError):
+                        items = []
+                    return self._json({"ok": True, "items": items, "version": __version__})
                 if url.path == "/api/items":
                     rows = app.rows()
                     return self._json({"items": rows, "summary": library.summary(rows)})

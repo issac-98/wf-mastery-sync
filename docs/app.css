@@ -393,3 +393,9 @@ textarea { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px sol
 .w-filter { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 6px; }
 .w-filter select { min-width: 0; padding: 9px 8px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font-size: 14px; }
 .w-filter select:disabled { opacity: .5; }
+
+/* 업데이트 소식 */
+.news-item { margin-top: 14px; }
+.news-item h3 { display: flex; gap: 8px; align-items: baseline; margin: 0 0 4px; color: var(--text); font-size: 15px; }
+.news-item ul { margin: 0; padding-left: 18px; display: grid; gap: 3px; font-size: 14px; }
+.news-item:not(.now) { opacity: .8; }

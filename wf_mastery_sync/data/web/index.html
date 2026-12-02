@@ -38,6 +38,7 @@
         <button type="button" data-act="market">워프레임 마켓 열기 ↗</button>
         <button type="button" data-act="catalog">무기 목록·얻는 법 업데이트</button>
         <button type="button" data-act="folder">설정 폴더 열기</button>
+        <button type="button" data-act="news">업데이트 소식</button>
         <button type="button" data-act="report">버그 신고</button>
         <button type="button" data-act="acct" id="menuAcct">여러 PC에서 쓰기 (체크·커뮤니티)</button>
         <div class="menu-sync" id="menuSync" hidden></div>
@@ -241,6 +242,14 @@
 </div>
 
 <!-- 브라우저로 받기 -->
+<div class="modal" id="newsModal" hidden role="dialog" aria-modal="true" aria-labelledby="newsTitle">
+  <div class="modal-card news-card">
+    <h2 id="newsTitle">업데이트 소식</h2>
+    <div id="newsBody"></div>
+    <div class="modal-actions"><button class="btn primary" type="button" data-close>확인</button></div>
+  </div>
+</div>
+
 <div class="modal" id="browserModal" hidden role="dialog" aria-modal="true" aria-labelledby="browserTitle">
   <div class="modal-card">
     <h2 id="browserTitle">브라우저로 내 정보 받기</h2>

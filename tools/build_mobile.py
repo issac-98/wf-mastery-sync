@@ -102,7 +102,8 @@ def main() -> None:
             "shards": md["shards"]}
     modset = {"mods": md["mods"], "arcanes": md["arcanes"], "shards": md["shards"]}
     OUT.mkdir(parents=True, exist_ok=True)
-    files = (("items.json", {"items": items}), ("detail.json", detail), ("meta.json", meta), ("mods.json", mods),
+    changelog = json.loads((paths.DATA_DIR / "changelog.json").read_text(encoding="utf-8"))
+    files = (("items.json", {"items": items}), ("changelog.json", {"items": changelog["items"]}), ("detail.json", detail), ("meta.json", meta), ("mods.json", mods),
              ("modset.json", modset))
     for name, obj in files:
         (OUT / name).write_text(json.dumps(obj, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")

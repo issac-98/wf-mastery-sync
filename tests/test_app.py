@@ -1611,6 +1611,16 @@ def test_theme_setting():
             with urllib.request.urlopen(base + "/?t=tok", timeout=5) as resp:
                 assert '<html lang="ko" data-theme="dark">' in resp.read().decode()
             assert _call(base, "tok", "/api/settings", {"theme": "purple"})["ok"] is False
+            # 업데이트 소식: 맨 위가 지금 버전, 본 버전은 설정에 (업데이트 뒤 처음 켤 때 한 번만 띄우게)
+            from wf_mastery_sync import __version__
+            news = _call(base, "tok", "/api/changelog")
+            assert news["ok"] and news["items"][0]["version"] == __version__ == news["version"]
+            assert all(it["notes"] for it in news["items"])
+            assert _call(base, "tok", "/api/state")["settings"]["newsSeen"] == ""
+            assert _call(base, "tok", "/api/settings", {"newsSeen": __version__})["settings"]["newsSeen"] == __version__
+            assert settings.load()["theme"] == "dark"  # 다른 설정은 그대로
+            docs_news = json.loads((Path(__file__).parent.parent / "docs" / "data" / "changelog.json").read_text(encoding="utf-8"))
+            assert docs_news["items"] == news["items"]  # 휴대폰도 같은 내용 (build_mobile.py)
         finally:
             os.environ.pop("WFMS_UPDATE_REPO", None)
             httpd.shutdown()

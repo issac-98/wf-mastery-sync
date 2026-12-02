@@ -930,3 +930,11 @@ button.s-pol:hover { border-color: var(--accent); }
 .bd-edits b { color: var(--text); font-weight: 600; }
 .admin-note { margin: 0 0 10px; color: var(--warn, #b8650a); }
 .np-item.edited .np-ico { color: var(--accent); }
+
+/* 업데이트 소식 */
+.news-card { max-width: 560px; }
+#newsBody { max-height: 60vh; overflow: auto; display: grid; gap: 12px; margin: 6px 0 4px; }
+.news-item h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font-size: 15px; }
+.news-item h3 span:not(.tag) { color: var(--faint); font-size: 12.5px; font-weight: 400; }
+.news-item ul { margin: 0; padding-left: 18px; display: grid; gap: 3px; font-size: 13.5px; }
+.news-item:not(.now) { opacity: .8; }

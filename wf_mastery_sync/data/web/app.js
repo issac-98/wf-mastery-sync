@@ -609,6 +609,7 @@
     if (act === "folder") api("/api/open-folder", {});
     if (act === "market") openMarket("home", "");
     if (act === "report") openReport();
+    if (act === "news") openNews();
     if (act === "import") $("#importFile").click();
     if (act === "catalog") {
       toast("최신 목록을 받는 중… (몇 초 걸려요)", "", 3000);
@@ -812,5 +813,25 @@
   ping();
   setInterval(ping, 5000);
   setInterval(() => STATE && renderHeader(), 60000);
-  reloadAll().then(() => { if (!STATE.account.connected) openConnect(); });
+  // ------------------------------------------------------------------ 업데이트 소식 (data/changelog.json). 새 버전이면 한 번 띄움
+  async function openNews(auto = false) {
+    let r;
+    try { r = await api("/api/changelog"); } catch { return; }
+    if (!r?.ok || !r.items.length) return;
+    const seen = STATE?.settings?.newsSeen || "";
+    $("#newsBody").innerHTML = r.items.map((it) => `<section class="news-item ${it.version === r.version ? "now" : ""}">
+      <h3>${/^\d/.test(it.version) ? `v${esc(it.version)}` : esc(it.version)}<span>${esc(it.date || "")}</span>${it.version === r.version ? `<span class="tag hot">지금 버전</span>` : ""}</h3>
+      <ul>${(it.notes || []).map((n) => `<li>${esc(n)}</li>`).join("")}</ul></section>`).join("");
+    if (auto && seen === r.version) return;
+    showModal("#newsModal");
+    if (seen !== r.version) {
+      await api("/api/settings", { newsSeen: r.version });
+      if (STATE?.settings) STATE.settings.newsSeen = r.version;
+    }
+  }
+
+  reloadAll().then(() => {
+    if (!STATE.account.connected) openConnect();
+    else if ((STATE.settings?.newsSeen || "") !== STATE.version) openNews(true);  // 업데이트한 뒤 처음 켤 때
+  });
 })();
