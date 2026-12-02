@@ -6,3 +6,10 @@ release/
 .venv/
 venv/
 *.spec.bak
+
+# 안드로이드 빌드 결과
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.apk

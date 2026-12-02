@@ -1,0 +1,205 @@
+package io.github.issac98.wfhelper
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import java.security.MessageDigest
+import java.time.Instant
+import java.time.OffsetDateTime
+
+/**
+ * 커뮤니티 알림 계산 — 휴대폰 웹앱 docs/app.js 의 nMerge · nFetch · nCompute (= PC notify.py) 와 같은 규칙.
+ * 한쪽 규칙을 바꾸면 여기도 똑같이 바꿔야 한다.
+ *  - 내 글·내가 댓글 단 글의 새 댓글 (글마다 하나로 묶음)
+ *  - 내 답 채택 (읽음 기록 acc 에 없는 것)
+ *  - (관리자) 새 버그 신고
+ *  - 관리자가 내 글을 고침 (post_edits.by_admin, 서버 설정 v10)
+ * 읽음 기록 {base, read, nread, acc} 은 내 저장 공간(wf_load_data 의 notify)과 이 휴대폰 웹앱이 넘겨준 것을 합친다.
+ * 이미 휴대폰 알림을 띄운 것은 alerted 에 적어 두고 다시 안 띄운다 (읽음 처리는 웹 화면에서만).
+ */
+object Notify {
+    private const val WINDOW = 30L * 86400000L
+    private const val PREFS = "wfm.notify"
+
+    data class Item(val kind: String, val postId: String, val title: String, val board: String, val at: Long,
+                    val who: String, val text: String, val count: Int, val key: String)
+
+    // ---------------------------------------------------------------- 읽음 기록 (nClean · nMerge)
+    class State(var base: Long = 0, val read: MutableMap<String, Long> = mutableMapOf(),
+                val nread: MutableMap<String, Long> = mutableMapOf(), var acc: MutableSet<String>? = null)
+
+    private fun toLong(v: Any?): Long = when (v) {
+        is Number -> maxOf(0L, Math.floor(v.toDouble()).toLong())
+        is String -> v.toDoubleOrNull()?.let { maxOf(0L, Math.floor(it).toLong()) } ?: 0L
+        else -> 0L
+    }
+
+    fun clean(o: JSONObject?): State {
+        val s = State()
+        if (o == null) return s
+        s.base = toLong(o.opt("base"))
+        for (k in listOf("read", "nread")) {
+            val m = o.optJSONObject(k) ?: continue
+            val dst = if (k == "read") s.read else s.nread
+            m.keys().forEach { if (it.isNotEmpty()) dst[it] = toLong(m.opt(it)) }
+        }
+        o.optJSONArray("acc")?.let { a -> s.acc = (0 until a.length()).map { a.opt(it).toString() }.filter { it.isNotEmpty() }.toMutableSet() }
+        return s
+    }
+
+    fun merge(a: State, b: State): State {
+        val bases = listOf(a.base, b.base).filter { it > 0 }
+        val out = State(if (bases.isEmpty()) 0 else bases.min(), a.read.toMutableMap(), a.nread.toMutableMap())
+        b.read.forEach { (k, v) -> out.read[k] = maxOf(out.read[k] ?: 0, v) }
+        b.nread.forEach { (k, v) -> out.nread[k] = maxOf(out.nread[k] ?: 0, v) }
+        if (a.acc != null || b.acc != null) out.acc = ((a.acc ?: emptySet()) + (b.acc ?: emptySet())).toMutableSet()
+        return out
+    }
+
+    // ---------------------------------------------------------------- 서버
+    private fun sha256(t: String): String =
+        MessageDigest.getInstance("SHA-256").digest(t.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+
+    /** PostgREST 시각 → ms (1ms 아래 버림, JS Date.parse 와 같게) */
+    fun ms(iso: String?): Long = try { OffsetDateTime.parse(iso).toInstant().toEpochMilli() } catch (e: Exception) { 0L }
+
+    class Api(private val rest: String, private val key: String) {
+        private val h = mapOf("apikey" to key)
+        fun rest(path: String, params: List<Pair<String, String>>): JSONArray = JSONArray(Net.get("$rest/$path?" + Net.query(params), h))
+        fun rpc(name: String, args: JSONObject): String = Net.post("$rest/rpc/$name", h, args.toString())
+    }
+
+    /** 사이트의 data/meta.json 에서 Supabase 주소·공개 키 (하루에 한 번만 새로 받음) */
+    private fun api(ctx: Context): Api {
+        val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        var meta = p.getString("meta", null)
+        if (meta == null || System.currentTimeMillis() - p.getLong("metaAt", 0) > 86400000L) {
+            try {
+                meta = Net.get(Net.SITE + "data/meta.json")
+                p.edit().putString("meta", meta).putLong("metaAt", System.currentTimeMillis()).apply()
+            } catch (e: Exception) {
+                if (meta == null) throw e
+            }
+        }
+        val sb = JSONObject(meta!!).getJSONObject("supabase")
+        val rest = sb.optString("rest").ifEmpty { sb.getString("url").trimEnd('/') + "/rest/v1" }
+        return Api(rest, sb.getString("key"))
+    }
+
+    private fun ids(a: JSONArray, field: String = "id"): List<String> = (0 until a.length()).map { a.getJSONObject(it).getString(field) }
+    private fun objs(a: JSONArray): List<JSONObject> = (0 until a.length()).map { a.getJSONObject(it) }
+
+    // ---------------------------------------------------------------- 확인 → 새로 띄울 알림
+    fun check(ctx: Context): List<Item> {
+        val login = SecureStore.get(ctx, "login")?.let { JSONObject(it) } ?: return emptyList()
+        val secret = login.optString("secret")
+        if (secret.length < 32) return emptyList()
+        val api = api(ctx)
+        val me = sha256(secret).take(16)
+        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+        // 읽음 기록: 이 휴대폰(웹앱이 넘겨줌) + 내 저장 공간
+        var st = clean(prefs.getString("local", null)?.let { JSONObject(it) })
+        try {
+            val r = JSONObject(api.rpc("wf_load_data", JSONObject().put("p_secret", secret).put("p_account", login.optString("acct")).put("p_name", "")))
+            st = merge(st, clean(r.optJSONObject("data")?.optJSONObject("notify")))
+        } catch (e: Exception) { /* 못 받으면 이 휴대폰 것만 */ }
+        if (st.base == 0L) return emptyList()  // 아직 앱(웹 화면)에서 알림을 한 번도 안 봄 → 기준 시각이 없음
+
+        val admin = try {
+            if (System.currentTimeMillis() - prefs.getLong("adminAt", 0) > 86400000L) {
+                val a = JSONObject(api.rpc("wf_whoami", JSONObject().put("p_secret", secret))).optBoolean("admin")
+                prefs.edit().putBoolean("admin", a).putLong("adminAt", System.currentTimeMillis()).apply()
+            }
+            prefs.getBoolean("admin", false)
+        } catch (e: Exception) { prefs.getBoolean("admin", false) }
+
+        val now = System.currentTimeMillis()
+        val floor = maxOf(st.base, now - WINDOW)
+        val since = Instant.ofEpochMilli(floor).toString()
+        val mine = api.rest("posts", listOf("select" to "id,title,board,created_at", "author_id" to "eq.$me", "order" to "created_at.desc", "limit" to "100"))
+        val myc = api.rest("post_comments", listOf("select" to "id,post_id,accepted", "author_id" to "eq.$me", "order" to "created_at.desc", "limit" to "300"))
+        val mineIds = ids(mine)
+        val watch = (mineIds + ids(myc, "post_id")).distinct().take(150)
+        val comments = if (watch.isEmpty()) JSONArray() else api.rest("post_comments", listOf(
+            "select" to "id,post_id,author,author_id,created_at,body", "post_id" to "in.(${watch.joinToString(",")})",
+            "author_id" to "neq.$me", "created_at" to "gt.$since", "order" to "created_at.desc", "limit" to "300"))
+        val bugs = if (!admin) JSONArray() else api.rest("posts", listOf(
+            "select" to "id,title,author,author_id,created_at", "board" to "eq.bug", "author_id" to "neq.$me",
+            "created_at" to "gt.$since", "order" to "created_at.desc", "limit" to "50"))
+        val edits = if (mineIds.isEmpty()) JSONArray() else try {
+            api.rest("post_edits", listOf("select" to "id,post_id,created_at,editor,changes", "post_id" to "in.(${mineIds.joinToString(",")})",
+                "by_admin" to "is.true", "editor_id" to "neq.$me", "created_at" to "gt.$since", "order" to "created_at.desc", "limit" to "100"))
+        } catch (e: Exception) { JSONArray() }  // 서버 설정 v10 전
+        val accepted = objs(myc).filter { it.optBoolean("accepted") }
+        val posts = objs(mine).associateBy { it.getString("id") }.toMutableMap()
+        val acc = st.acc ?: emptySet()
+        val need = (objs(comments).map { it.getString("post_id") } + accepted.filter { it.getString("id") !in acc }.map { it.getString("post_id") })
+            .distinct().filter { it !in posts }
+        if (need.isNotEmpty()) objs(api.rest("posts", listOf("select" to "id,title,board,created_at", "id" to "in.(${need.take(150).joinToString(",")})")))
+            .forEach { posts[it.getString("id")] = it }
+
+        // nCompute
+        val items = mutableListOf<Item>()
+        val mineSet = mineIds.toSet()
+        objs(comments).groupBy { it.getString("post_id") }.forEach { (pid, cs) ->
+            val p = posts[pid] ?: return@forEach
+            val fresh = cs.filter { ms(it.optString("created_at")) > maxOf(floor, st.read[pid] ?: 0) }
+            if (fresh.isEmpty()) return@forEach
+            val last = fresh.maxBy { ms(it.optString("created_at")) }
+            val board = p.optString("board")
+            val word = if (board == "qna") "답변" else "댓글"
+            val body = last.optString("body").split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ").let { if (it.length > 60) it.take(59) + "…" else it }
+            items += Item("comment", pid, p.optString("title"), board, ms(last.optString("created_at")), last.optString("author"),
+                "${if (pid in mineSet) "내 글" else "댓글 단 글"}에 새 $word${if (fresh.size > 1) " ${fresh.size}개" else ""} · ${last.optString("author")}: $body",
+                fresh.size, "comment:$pid")
+        }
+        if (st.acc != null) for (c in accepted) {
+            val cid = c.getString("id")
+            val p = posts[c.getString("post_id")] ?: continue
+            if (cid in acc) continue
+            items += Item("accepted", p.getString("id"), p.optString("title"), p.optString("board"), 1, "", "내 답이 채택됐어요", 1, "acc:$cid")
+        }
+        for (b in objs(bugs)) {
+            val at = ms(b.optString("created_at"))
+            if (at <= maxOf(floor, st.read[b.getString("id")] ?: 0)) continue
+            items += Item("bug", b.getString("id"), b.optString("title"), "bug", at, b.optString("author"),
+                "새 버그 신고 · ${b.optString("author")} 님", 1, "bug:${b.getString("id")}")
+        }
+        objs(edits).groupBy { it.getString("post_id") }.forEach { (pid, es) ->
+            val p = posts[pid] ?: return@forEach
+            val fresh = es.filter { ms(it.optString("created_at")) > maxOf(floor, st.read[pid] ?: 0) }
+            if (fresh.isEmpty()) return@forEach
+            val last = fresh.maxBy { ms(it.optString("created_at")) }
+            val parts = fresh.flatMap { e -> e.optJSONArray("changes")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } } ?: emptyList() }
+                .distinctBy { it.optString("f") }.joinToString(", ") { "${EDIT_F[it.optString("f")] ?: it.optString("f")} ${EDIT_OP[it.optString("op")] ?: "변경"}" }
+            items += Item("edited", pid, p.optString("title"), p.optString("board"), ms(last.optString("created_at")), last.optString("editor"),
+                "관리자 ${last.optString("editor")} 님이 내 글을 수정했어요${if (parts.isNotEmpty()) " · $parts" else ""}", 1, "edit:$pid")
+        }
+
+        // 이미 띄운 것 빼기
+        val alerted = prefs.getString("alerted", null)?.let { JSONObject(it) } ?: JSONObject()
+        val out = items.filter { it.at > alerted.optLong(it.key, 0) }
+        out.forEach { alerted.put(it.key, it.at) }
+        if (alerted.length() > 500) {  // 오래된 것 정리
+            val keep = items.map { it.key }.toSet()
+            val keys = alerted.keys().asSequence().toList()
+            keys.filter { it !in keep }.take(alerted.length() - 300).forEach { alerted.remove(it) }
+        }
+        prefs.edit().putString("alerted", alerted.toString()).apply()
+        return out.sortedByDescending { it.at }
+    }
+
+    private val EDIT_F = mapOf("title" to "제목", "body" to "내용", "mods" to "모드", "arcanes" to "아케인", "shards" to "샤드",
+        "forma" to "포르마", "link" to "링크", "images" to "사진")
+    private val EDIT_OP = mapOf("add" to "추가", "mod" to "변경", "del" to "삭제")
+
+    /** 웹앱이 넘겨준 이 휴대폰의 읽음 기록 */
+    fun setLocal(ctx: Context, json: String?) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("local", json).apply()
+    }
+
+    fun clearAll(ctx: Context) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply()
+    }
+}

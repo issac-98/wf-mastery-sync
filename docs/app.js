@@ -9,9 +9,15 @@
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const num = (n) => Number(n).toLocaleString("ko-KR");
+  // 안드로이드 앱(WebView)에서 열렸을 때만 있는 연결. 앱을 닫아도 알림을 보내려고 로그인 열쇠·읽음 기록을 앱에 넘긴다
+  //  (브라우저에서는 window.WfmAndroid 가 없어서 아무것도 안 함)
+  const appCall = (name, ...args) => { try { const a = window.WfmAndroid; if (a && typeof a[name] === "function") return a[name](...args); } catch { /* 무시 */ } return undefined; };
   const store = {
     get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
-    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* 저장 안 돼도 화면은 동작 */ } },
+    set(k, v) {
+      try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* 저장 안 돼도 화면은 동작 */ }
+      if (k === "wfm.notify") appCall("setNotify", JSON.stringify(v));  // 이 휴대폰에서 읽은 것 → 앱의 알림도 맞춤
+    },
     del(k) { try { localStorage.removeItem(k); } catch { /* 무시 */ } },
   };
   const FIELDS = ["owned", "primeOwned", "helminth", "rank40"];
@@ -1810,6 +1816,7 @@
       if (r !== "ok") return say(why || "연결하지 못했어요.");
       LOGIN = { id, secret, acct };
       store.set("wfm.login", LOGIN);
+      appCall("setLogin", JSON.stringify(LOGIN));
       f.pw.value = "";
       if (location.hash) history.replaceState(null, "", location.pathname + location.search);
       start();
@@ -1822,6 +1829,7 @@
   function logout() {
     LOGIN = null;
     store.del("wfm.login");
+    appCall("clearLogin");
     store.del("wfm.cache");
     S.data = null; S.rev = 0; S.dirty = false;
     C.myId = ""; C.admin = null; C.posts = [];
@@ -1925,9 +1933,28 @@
     }
     bind();
     const linkId = findId(new URLSearchParams(location.hash.slice(1)).get("a"));
-    if (LOGIN && (!linkId || linkId === LOGIN.id)) start();
+    if (LOGIN && (!linkId || linkId === LOGIN.id)) { appCall("setLogin", JSON.stringify(LOGIN)); start(); }
     else showLogin();
     if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
   }
+  // 안드로이드 앱: 뒤로 가기 버튼 → 열린 창부터 닫기 (닫은 게 있으면 true, 없으면 앱이 끝냄)
+  window.wfmBack = () => {
+    if (!$("#lightbox").hidden) { $("#lightbox").hidden = true; return true; }
+    if (!$("#cropper").hidden) { closeCrop(); return true; }
+    if (!$("#wPick").hidden) { closePick(); return true; }
+    if (!$("#writer").hidden) { closeWriter(); return true; }
+    if (!$("#sheet").hidden) { showSheet(false); return true; }
+    if (LOGIN && ui.view !== "collection") { setView("collection"); return true; }
+    return false;
+  };
+  // 안드로이드 앱: 알림을 누르면 그 글을 연다
+  let appPost = null;  // 화면이 다 뜨기 전에 알림을 눌렀으면 뜬 다음에 연다
+  window.wfmOpenPost = (id) => {
+    if (!id) return;
+    if (!META || !LOGIN || !S.data) { appPost = String(id); return; }
+    setView("community");
+    openPost(String(id));
+  };
+  setInterval(() => { if (appPost && META && LOGIN && S.data) { const id = appPost; appPost = null; window.wfmOpenPost(id); } }, 500);
   boot();
 })();

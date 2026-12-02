@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">WF 도우미</string>
+    <string name="channel_name">커뮤니티 알림</string>
+    <string name="channel_desc">내 글의 새 댓글, 답 채택, 관리자 수정, (관리자) 새 버그 신고</string>
+</resources>
