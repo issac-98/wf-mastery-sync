@@ -176,6 +176,8 @@ class AppState:
         code = self.STATUS_CODE
         items = {}
         for r in library.build(self.catalog, self.profile, {}):
+            if r["slot"] == "exalted":  # 익절 무기는 숙련도가 없음
+                continue
             if r["slot"] == "warframe":
                 part = lambda m: [code.get(m["status"], "u"), m.get("rank")] if m else None  # noqa: E731
                 items[r["key"]] = [part(r["base"]), part(r.get("prime"))]

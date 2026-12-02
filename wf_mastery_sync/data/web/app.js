@@ -10,7 +10,9 @@
     { id: "companion_weapon", name: "동반자 무기" },
     { id: "archwing", name: "아크윙" },
     { id: "archweapon", name: "아크윙 무기" },
+    { id: "exalted", name: "익절 무기" },  // 워프레임 고유 무기 (숙련도 없음)
   ];
+  const GROUP_KO = { melee: "근접 모드", primary: "주무기 모드", secondary: "보조무기(권총) 모드" };
   const MAIN_SLOTS = new Set(["warframe", "primary", "secondary", "melee"]);
   const CATS = ["프라임", "인카논", "쿠바", "코다", "일반", "신규"];
   const TIER_ORDER = { "S+": 0, S: 1, A: 2, B: 3, C: 4, D: 5 };
@@ -85,6 +87,11 @@
     const sum = STATE.summary;
     $("#stats").innerHTML = SLOTS.map(({ id, name }) => {
       const s = sum[id] || { total: 0, mastered: 0, owned: 0 };
+      if (id === "exalted") {
+        return `<button type="button" class="stat ${ui.slot === id ? "on" : ""}" data-slot="${id}">
+          <div class="stat-top"><span class="stat-name">${name}</span><span class="stat-pct">${s.count || 0}개</span></div>
+          <div class="stat-sub">워프레임 고유 무기 · 숙련도 없음</div><div class="bar"><i style="width:0%"></i></div></button>`;
+      }
       const pct = s.total ? Math.round((s.mastered / s.total) * 100) : 0;
       return `<button type="button" class="stat ${ui.slot === id ? "on" : ""}" data-slot="${id}">
         <div class="stat-top"><span class="stat-name">${name}</span><span class="stat-pct">${STATE.synced ? pct + "%" : "–"}</span></div>
@@ -123,7 +130,7 @@
     if (r.slot === "warframe") return frameDone(r) ? "done" : "todo";
     if (r.status === "mastered") return "done";
     if (r.status === "check40") return "check";
-    if (r.status === "excluded" || r.status === "unknown") return "other";
+    if (r.status === "excluded" || r.status === "unknown" || r.status === "nomastery") return "other";
     return "todo";
   }
   function progressOf(r) {
@@ -133,13 +140,18 @@
     return Math.min(1, (m.rank || 0) / m.maxRank);
   }
 
-  // 검색어가 있으면 모든 탭에서 찾는다
+  // 검색어가 있으면 모든 탭에서 찾는다. 익절 무기는 워프레임 이름으로도 (예: '발키르' → 발키르 탈론즈)
   function baseRows() {
     const q = ui.q.trim().toLowerCase();
     if (!q) return ITEMS.filter((r) => r.slot === ui.slot);
     return ITEMS.filter((r) => (r.ko || "").toLowerCase().includes(q) || r.en.toLowerCase().includes(q)
-      || (r.alias || []).some((a) => a.toLowerCase().includes(q)));
+      || (r.alias || []).some((a) => a.toLowerCase().includes(q))
+      || (r.frame && ((r.frame.ko || "").toLowerCase().includes(q) || (r.frame.en || "").toLowerCase().includes(q))));
   }
+  // 워프레임 ↔ 고유 무기 바로 가기
+  const frameLink = (r) => (r.frame?.key
+    ? `<button type="button" class="linklike" data-goto="${esc(r.frame.key)}">${esc(r.frame.ko)}${r.frame.variant && r.frame.variant !== "기본" ? ` ${esc(r.frame.variant)}` : ""}</button>`
+    : esc(r.frame?.ko || ""));
 
   function filtered() {
     let rows = baseRows();
@@ -211,6 +223,7 @@
       case "check40": return `<span class="pill check">30랭크 이상 · 40?</span>`;
       case "progress": return `<span class="pill prog">랭크 ${m.rank}/${m.maxRank}</span>`;
       case "excluded": return `<span class="pill none">대상 아님</span>`;
+      case "nomastery": return `<span class="pill none">숙련도 없음</span>`;
       case "unknown": return `<span class="pill none">정보 없음</span>`;
       default: return `<span class="pill none">경험치 없음</span>`;
     }
@@ -250,6 +263,17 @@
           <div class="c-sub">${ui.q.trim() ? "워프레임 · " : ""}${esc(r.en)}${r.desc ? " · " + esc(r.desc) : ""}</div>
           <div class="frame-rows">${row("기본", r.base)}${row("프라임", r.prime)}</div>
           <div class="c-foot"><div class="toggles">${tog(r.key, "owned", r.owned, "보유")}${r.prime ? tog(r.key, "primeOwned", r.primeOwned, "프라임") : ""}${tog(r.key, "helminth", r.helminth, "헬민스")}</div></div>
+        </div>
+      </article>`;
+    }
+    if (r.slot === "exalted") {
+      return `<article class="card" tabindex="0" data-key="${esc(r.key)}">
+        ${thumb(r.image, r.ko || r.en)}
+        <div>
+          <div class="c-title"><span class="ko">${esc(r.ko || r.en)}</span></div>
+          <div class="c-sub">${ui.q.trim() ? "익절 무기 · " : ""}${esc(r.en)} · ${esc(r.wtype || "")}</div>
+          <div class="c-foot"><span class="pill none">${r.group ? esc(GROUP_KO[r.group]) : esc(r.note || "모드 없음")}</span>
+            <div class="toggles">${r.frame?.key ? `<span class="fine-inline">워프레임</span> ${frameLink(r)}` : esc(r.frame?.ko || "")}</div></div>
         </div>
       </article>`;
     }
@@ -349,7 +373,7 @@
       ${recipeHTML(d.recipe, d.parts)}
       ${parts || direct ? `<div class="d-sec"><h3>부품별 드롭 위치·확률</h3>${direct}${parts}</div>` : ""}
       <div class="wiki-row">${d.wiki ? `<a class="btn" href="${esc(d.wiki)}" target="_blank" rel="noopener">위키에서 자세히 보기 ↗</a>` : ""}
-        <button class="btn" type="button" data-market="${esc(d.en)}">워프레임 마켓 ↗</button></div>`;
+        ${d.market === false ? "" : `<button class="btn" type="button" data-market="${esc(d.en)}">워프레임 마켓 ↗</button>`}</div>`;
   }
 
   async function openDetail(key, keepTab) {
@@ -369,9 +393,18 @@
           <div class="d-tags">${statusPill(m, synced)}${m.vaulted ? `<span class="tag">볼트됨</span>` : ""}</div></div></div>
         ${r.desc ? `<div class="d-box d-desc">${esc(r.desc)}</div>` : ""}
         <div class="d-sec"><h3>내 체크</h3><div class="toggles">${tog(r.key, "owned", r.owned, "워프레임 보유")}${r.prime ? tog(r.key, "primeOwned", r.primeOwned, "프라임 보유") : ""}${tog(r.key, "helminth", r.helminth, "헬민스 흡수")}</div></div>
+        ${r.exalted?.length ? `<div class="d-sec"><h3>고유 무기 (익절)</h3><div class="d-box">${r.exalted.map((x) => `<button type="button" class="linklike" data-goto="${esc(x.key)}">${esc(x.ko)}</button>`).join(", ")}</div></div>` : ""}
         ${d.prime ? `<div class="d-sec"><div class="tabs"><button type="button" data-tab="base" class="${tab === "base" ? "on" : ""}">기본</button><button type="button" data-tab="prime" class="${tab === "prime" ? "on" : ""}">프라임</button></div></div>` : ""}
         ${acqHTML(cur)}`;
       $("#drawer").dataset.tab = tab;
+    } else if (r.slot === "exalted") {
+      const kv = [["워프레임", frameLink(r)], ["무기 유형", esc(r.wtype)], ["모드", r.group ? esc(GROUP_KO[r.group]) : esc(r.note || "모드 없음")],
+        ["숙련도", "없음 (워프레임 랭크를 따라가요)"]];
+      body = `<div class="d-head">${thumb(r.image, r.ko || r.en)}
+          <div><div class="d-title">${esc(r.ko || r.en)}</div><div class="d-en">${esc(r.en)}</div>
+          <div class="d-tags">${statusPill(r, synced)}<span class="tag">익절 무기</span></div></div></div>
+        <div class="d-sec"><h3>정보</h3><dl class="kv">${kv.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl></div>
+        ${acqHTML(d.base)}`;
     } else {
       const kv = [
         ["분류", [r.category, r.family && r.family !== r.category ? r.family : ""].filter(Boolean).join(" · ")],
@@ -385,6 +418,7 @@
           ${r40Tog(r)}</div>
           ${r.maxRank === 40 ? `<p class="fine">프로필의 경험치는 최대 랭크를 찍은 뒤에도 계속 쌓여서, 30랭크까지만 정확히 알 수 있어요. 31~40랭크는 게임에서 확인하고 '40 찍음'을 눌러 주세요. 카드에서 바로 눌러도 돼요.</p>` : ""}</div>
         ${ingredientHTML(r)}
+        ${r.frame?.key ? `<div class="d-sec"><h3>워프레임 고유 무기</h3><div class="d-box">${frameLink(r)}의 고유 무기예요.</div></div>` : ""}
         <div class="d-sec"><h3>정보</h3><dl class="kv">${kv.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}</dl></div>
         ${acqHTML(d.base)}`;
     }
@@ -684,6 +718,7 @@
     };
     $("#grid").addEventListener("click", (e) => {
       if (onToggle(e)) return;
+      if (e.target.closest("[data-goto]")) return;  // 카드 안의 바로 가기는 아래 문서 전체 처리에서
       const card = e.target.closest(".card");
       if (card) openDetail(card.dataset.key);
     });

@@ -22,11 +22,16 @@ build_exe.bat
 
 :: 따로 할 때
 python -m pip install -r requirements.txt pyinstaller pytest
-python -m pytest -q tests                 :: 전부 통과해야 함 (2.13.2 기준 42개)
+python -m pytest -q tests                 :: 전부 통과해야 함 (지금 43개)
 python -m PyInstaller --noconfirm --clean wf-mastery-sync.spec
 python tools\make_release.py              :: release\wf-mastery-sync-v<버전>-windows.zip + SHA256SUMS.txt
 python tools\build_mobile.py              :: docs\data\*.json (휴대폰용 고정 데이터) — 버전 올릴 때마다
+python tools\build_exalted.py <export-plus 폴더> <WFCD json 폴더>  :: data\exalted.json (익절 무기) — 새 워프레임 나오면
 ```
+
+- 이 PC: 파이썬 3.12를 사용자 계정에 설치(winget, 2026-12-02), 가상환경 `.venv` (`.venv\Scripts\python.exe`). Node 없음.
+- 화면 확인: 휴대폰은 가짜 Supabase(진짜 서버로 안 보냄)를 넣은 작은 서버로 Browser 창에서 375×812로,
+  PC는 `APPDATA`를 임시 폴더로 바꾸고 `python -m wf_mastery_sync serve --port 8766` (실제 설정·계정을 안 건드림).
 
 - 테스트는 `tests/test_app.py` 한 파일. Supabase는 `FakeRest`(가짜 PostgREST)로 흉내 낸다. 새 RPC·필터를 쓰면 `FakeRest`도 같이 고친다.
   실제 SQL은 로컬 Postgres + PostgREST에 `setup.sql`을 올려 따로 확인해 왔다.
@@ -75,6 +80,13 @@ python tools\build_mobile.py              :: docs\data\*.json (휴대폰용 고�
   휴대폰은 `wf_edit_post`가 없으면(v9 서버) 내 글만 예전 `wf_update_post`로. 알림 종류 `edited`(by_admin, 내 글, 내가 고친 것 제외).
   **PC는 아직 안 고침 (할 일)**: `notify.py`에 `edited` 알림·`saw_post`에 수정 시각, `builds.js`에 관리자 수정·수정 기록 보기,
   `share.py`를 `wf_edit_post`로(+ `FakeRest`·테스트). 그전까지 PC에서는 수정 알림이 안 뜨고, PC에서 글을 열어도 휴대폰의 수정 알림은 안 지워짐.
+
+- (PC + docs, PC는 아직 릴리스 전) 익절 무기: `data/exalted.json`(tools/build_exalted.py, WFCD `exalted` + 공식 한국어).
+  `library.add_exalted`가 slot `exalted` 행(status `nomastery`, 마스터리 합계에 안 셈)을 만들고 워프레임 행 `exalted` ↔ 무기 행 `frame`으로 서로 링크.
+  가루다 탈론즈처럼 숙련도가 있는 보통 무기는 그 행에 링크만. 컬렉션·빌드 검색은 워프레임 이름으로도 됨.
+  빌드: 익절 무기 글의 slot = 모드 종류(`group`: melee·primary·secondary), 칸 모양 `kindOf` = 스탠스 없는 근접은 `melee-x`,
+  리벤 없음, 수용량 30랭크. 모드를 못 끼는 것(윕클로 등 `POWER_WEAPON_LITE`)·네크라메크 무기는 빌드 대상에서 뺌.
+  빌드 글쓰기 '워프레임·무기' 고르기에 종류·유형 드롭다운. **다음 PC 릴리스(2.14.0)에 함께.**
 
 ## 그다음 작업 순서 (사용자와 정함, 2026-12-01)
 

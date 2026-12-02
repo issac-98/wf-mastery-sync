@@ -44,7 +44,10 @@
   const shardStat = (c, s) => (MODS?.shards.stats[c] || []).find((x) => x.id === s);
 
   // ------------------------------------------------------------------ 모드 칸 (게임 화면처럼: 오라/스탠스 · 엑실러스 · 일반 8칸 · 아케인)
+  // 칸 모양(kind): 보통은 글의 slot 그대로. 익절 근접 무기(스탠스 칸 없음)는 "melee-x" — 스탠스가 되는 가루다 탈론즈는 보통 근접
   const topKind = (itemSlot) => (itemSlot === "warframe" ? "aura" : itemSlot === "melee" ? "stance" : null);
+  const exaltedRow = (key) => (window.WF.items() || []).find((r) => r.key === key && r.slot === "exalted");
+  const kindOf = (slot, key) => (slot === "melee" && exaltedRow(key) && !exaltedRow(key).stance ? "melee-x" : slot);
   const arcCount = (itemSlot) => (itemSlot === "warframe" ? 2 : 1);
   const slotKeys = (itemSlot) => [...(topKind(itemSlot) ? [topKind(itemSlot)] : []), "exilus", ...NORMAL];
   const slotLabel = (k) => SLOT_NAME[k] || `${Number(k) + 1}번 칸`;
@@ -342,16 +345,17 @@
     const qnaOwner = p.board === "qna" && (p.mine || admin);
     let board = "";
     if (p.board === "build" && ((p.mods || []).length || (p.arcanes || []).length)) {
-      const b = toSlots(p.mods, p.slot);
+      const kind = kindOf(p.slot, p.item_key);
+      const b = toSlots(p.mods, kind);
       const arcs = (p.arcanes || []).slice(0, 2);
-      const cap = capacity(b.slots, b.pol, p.slot, true, (window.WF.items() || []).find((r) => r.key === p.item_key)?.maxRank);
-      const keys = slotKeys(p.slot).filter((k) => b.slots[k]);
+      const cap = capacity(b.slots, b.pol, kind, true, (window.WF.items() || []).find((r) => r.key === p.item_key)?.maxRank);
+      const keys = slotKeys(kind).filter((k) => b.slots[k]);
       const effects = [...keys.map((k) => ({ k: modByName(b.slots[k].n)?.k || b.slots[k].n, s: modByName(b.slots[k].n)?.s })),
         ...b.extra.map((m) => ({ k: modByName(m.n)?.k || m.n, s: modByName(m.n)?.s })),
         ...arcs.map((a) => ({ k: arcByName(a.n)?.k || a.n, s: arcByName(a.n)?.s }))].filter((e) => e.s);
       board = `<div class="d-sec"><h3>모드 ${keys.length + b.extra.length}개${arcs.length ? ` · 아케인 ${arcs.length}개` : ""}</h3>
         ${keys.length ? `<div class="capbar">${capHtml(cap, false)}</div>` : ""}
-        <div class="slotboard view">${boardHtml(b.slots, b.pol, arcs, p.slot, false, null)}</div>
+        <div class="slotboard view">${boardHtml(b.slots, b.pol, arcs, kind, false, null)}</div>
         ${b.extra.length ? `<div class="fine">칸에 다 못 들어간 모드: ${b.extra.map((m) => esc(modByName(m.n)?.k || m.n)).join(", ")}</div>` : ""}
         ${effects.length ? `<details class="effects"><summary>모드·아케인 효과 보기</summary><ul>${effects.map((e) => `<li><b>${esc(e.k)}</b> ${esc(e.s)}</li>`).join("")}</ul></details>` : ""}</div>`;
     }
@@ -479,7 +483,12 @@
 
   // ------------------------------------------------------------------ 글쓰기·고치기
   function itemInfo(row) {
-    return { key: row.key, name: row.ko || row.en, slot: row.slot, en: row.en, wtype: row.wtype || "", maxRank: row.maxRank || 30 };
+    if (row.slot === "exalted") {  // 익절 무기: 글의 slot 은 모드 종류(melee·primary·secondary), 수용량은 워프레임 랭크(30)
+      return { key: row.key, name: row.ko || row.en, slot: row.group, kind: kindOf(row.group, row.key), en: row.en, wtype: row.wtype || "",
+        maxRank: 30, exalted: true, stance: !!row.stance, frame: row.frame?.ko || "" };
+    }
+    return { key: row.key, name: row.ko || row.en, slot: row.slot, kind: kindOf(row.slot, row.key), en: row.en, wtype: row.wtype || "",
+      maxRank: row.maxRank || 30 };
   }
 
   // ------------------------------------------------------------------ 이미지 (화면에서 줄여서 올린다)
@@ -536,9 +545,9 @@
     f.reset();
     if (post) {
       const row = (window.WF.items() || []).find((r) => r.key === post.item_key);
-      const b = toSlots(post.mods, post.slot);
+      const b = toSlots(post.mods, kindOf(post.slot, post.item_key));
       edit = { id: post.id, board: post.board,
-        item: post.item_key ? (row ? itemInfo(row) : { key: post.item_key, name: post.item_name, slot: post.slot, en: post.item_key, wtype: "" }) : null,
+        item: post.item_key ? (row ? itemInfo(row) : { key: post.item_key, name: post.item_name, slot: post.slot, kind: post.slot, en: post.item_key, wtype: "" }) : null,
         slots: b.slots, pol: b.pol, extra: b.extra, arcs: (post.arcanes || []).slice(0, 2).map((a) => ({ n: a.n })),
         shards: (post.shards || []).map((s) => ({ ...s })), reactor: true, active: null,
         images: [...(post.images || [])], imagesChanged: false };
@@ -551,6 +560,8 @@
         images: [], imagesChanged: false };
       clearBuild();
     }
+    $("#beItemSlot").value = "";
+    renderItemFilters();
     $("#beScan").hidden = true;
     $("#beSlotPick").hidden = true;
     $("#bePolPop").hidden = true;
@@ -567,6 +578,10 @@
   function modGroups() {
     const it = edit.item;
     if (!it) return [];
+    if (it.exalted) {  // 익절 무기: 리벤 없음, 스탠스는 가루다 탈론즈처럼 되는 것만
+      if (it.slot === "melee") return it.stance ? ["melee", "stance"] : ["melee"];
+      return [it.slot];
+    }
     if (it.slot === "warframe") return ["warframe"];
     if (it.slot === "secondary") return ["secondary", "riven"];
     if (it.slot === "melee") return ["melee", "stance", "riven"];
@@ -592,7 +607,7 @@
     $("#buildForm").title.placeholder = isBuild ? "예: 스포어 강철의 길 빌드" : edit.board === "qna" ? "예: 쿠바 빨리 모으는 법?"
       : edit.board === "bug" ? "예: 리벤 읽기에서 마이너스 옵션이 안 잡혀요" : "예: 집정관 사냥 빠르게 도는 법";
     $("#beItem").innerHTML = it
-      ? `<span class="tag">${SLOT_KO[it.slot]}</span> <b>${esc(it.name)}</b> <span class="fine-inline">${esc(it.en)}</span>${edit.id ? "" : ` <button type="button" class="linklike" data-act="item-clear">${isBuild ? "바꾸기" : "빼기"}</button>`}`
+      ? `<span class="tag">${it.exalted ? `익절 · ${esc(it.frame)}` : SLOT_KO[it.slot]}</span> <b>${esc(it.name)}</b> <span class="fine-inline">${esc(it.en)}</span>${edit.id ? "" : ` <button type="button" class="linklike" data-act="item-clear">${isBuild ? "바꾸기" : "빼기"}</button>`}`
       : "";
     $("#beItemQ").parentElement.hidden = !!it || (!!edit.id);
     renderSlots();
@@ -623,10 +638,10 @@
       $("#beHowto").hidden = true;
       return;
     }
-    const keys = slotKeys(it.slot);
+    const keys = slotKeys(it.kind);
     $("#beModCount").textContent = `${keys.filter((k) => edit.slots[k]).length}/${keys.length}`;
-    $("#beSlots").innerHTML = boardHtml(edit.slots, edit.pol, edit.arcs, it.slot, true, edit.active);
-    $("#beCap").innerHTML = capHtml(capacity(edit.slots, edit.pol, it.slot, edit.reactor, it.maxRank), true, edit.reactor);
+    $("#beSlots").innerHTML = boardHtml(edit.slots, edit.pol, edit.arcs, it.kind, true, edit.active);
+    $("#beCap").innerHTML = capHtml(capacity(edit.slots, edit.pol, it.kind, edit.reactor, it.maxRank), true, edit.reactor);
     $("#beHowto").hidden = false;
     $("#beHowto").innerHTML = edit.extra.length
       ? `<span class="warn-text">예전에 올린 모드 중 ${edit.extra.map((m) => esc(modByName(m.n)?.k || m.n)).join(", ")}${josa(modByName(edit.extra[edit.extra.length - 1].n)?.k || edit.extra[edit.extra.length - 1].n, "은/는")} 칸이 모자라 저장할 때 빠져요.</span>`
@@ -638,11 +653,26 @@
     listEl.hidden = false;
   }
 
+  // 빌드 대상: 워프레임·주무기·보조무기·근접무기 + 모드를 끼는 익절 무기. 워프레임 이름으로도 찾음 (예: '발키르' → 발키르 탈론즈)
+  const buildable = (r) => SLOT_KO[r.slot] || (r.slot === "exalted" && r.group);
+  const kindLabel = (r) => (r.slot === "exalted" ? `익절 · ${r.frame?.ko || ""}` : SLOT_KO[r.slot]);
+  function renderItemFilters() {
+    const sel = $("#beItemType");
+    const slot = $("#beItemSlot").value;
+    const types = [...new Set((window.WF.items() || []).filter((r) => buildable(r) && r.slot !== "warframe" && (!slot || r.slot === slot))
+      .map((r) => r.wtype).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ko"));
+    const keep = types.includes(sel.value) ? sel.value : "";
+    sel.innerHTML = `<option value="">유형: 전체</option>${types.map((t) => `<option ${t === keep ? "selected" : ""}>${esc(t)}</option>`).join("")}`;
+    sel.disabled = slot === "warframe" || !types.length;
+  }
   function searchItems(text) {
     const n = norm(text);
-    const rows = (window.WF.items() || []).filter((r) => SLOT_KO[r.slot] && (!n || norm(r.ko).includes(n) || norm(r.en).includes(n)
-      || (r.alias || []).some((a) => norm(a).includes(n)))).slice(0, 30);  // 빌드는 워프레임·무기만
-    pickList($("#beItemList"), rows, (r) => `<div class="pick" data-key="${esc(r.key)}"><b>${esc(r.ko || r.en)}</b><span>${esc(r.en)} · ${SLOT_KO[r.slot]}</span></div>`);
+    const slot = $("#beItemSlot").value, type = $("#beItemType").value;
+    const hit = (r) => !n || norm(r.ko).includes(n) || norm(r.en).includes(n) || (r.alias || []).some((a) => norm(a).includes(n))
+      || (r.frame && (norm(r.frame.ko).includes(n) || norm(r.frame.en).includes(n)));
+    let rows = (window.WF.items() || []).filter((r) => buildable(r) && (!slot || r.slot === slot) && (!type || r.wtype === type) && hit(r));
+    if (!n) rows = [...rows].sort((a, b) => (a.ko || a.en).localeCompare(b.ko || b.en, "ko"));
+    pickList($("#beItemList"), rows.slice(0, 60), (r) => `<div class="pick" data-key="${esc(r.key)}"><b>${esc(r.ko || r.en)}</b><span>${esc(r.en)} · ${esc(kindLabel(r))}${r.wtype && r.slot !== "warframe" ? ` · ${esc(r.wtype)}` : ""}</span></div>`);
   }
 
   // ------------------------------------------------------------------ 칸 고르기
@@ -731,8 +761,8 @@
     const body = {
       id: edit.id, board: edit.board, item_key: edit.item?.key || "", item_name: edit.item?.name || "", slot: edit.item?.slot || "",
       title: f.title.value.trim(), body: f.body.value, forma: isBuild ? Number(f.forma.value) || 0 : 0, link: f.link.value.trim(),
-      mods: isBuild ? fromSlots(edit.slots, edit.pol, edit.item.slot) : [],
-      arcanes: isBuild ? edit.arcs.filter(Boolean).slice(0, arcCount(edit.item.slot)).map((a) => ({ n: a.n })) : [],
+      mods: isBuild ? fromSlots(edit.slots, edit.pol, edit.item.kind) : [],
+      arcanes: isBuild ? edit.arcs.filter(Boolean).slice(0, arcCount(edit.item.kind)).map((a) => ({ n: a.n })) : [],
       shards: isBuild ? edit.shards.filter((s) => s && s.c && s.s) : [],
       images: !edit.id || edit.imagesChanged ? edit.images : undefined,  // 고칠 때 이미지를 안 건드렸으면 그대로
     };
@@ -776,6 +806,8 @@
     };
     $("#beItemQ").oninput = (e) => searchItems(e.target.value);
     $("#beItemQ").onfocus = (e) => searchItems(e.target.value);
+    $("#beItemSlot").onchange = () => { renderItemFilters(); searchItems($("#beItemQ").value); };
+    $("#beItemType").onchange = () => searchItems($("#beItemQ").value);
     $("#beItemList").onclick = (e) => {
       const p = e.target.closest(".pick[data-key]");
       if (!p) return;
@@ -967,7 +999,7 @@
     if (!edit.item) return toast("먼저 워프레임·무기를 골라 주세요. (어느 칸에 넣을지 정해야 해서요)", "warn");
     const picks = $$("#beScan input[data-si]:checked").map((c) => scanPick.mods[Number(c.dataset.si)]);
     const arcPicks = $$("#beScan input[data-sa]:checked").map((c) => scanPick.arcanes[Number(c.dataset.sa)]);
-    const top = topKind(edit.item.slot);
+    const top = topKind(edit.item.kind);
     const weapon = edit.item.slot !== "warframe";
     // 맨 윗줄(오라·엑실러스)을 읽었는지: 줄이 셋 이상이거나, 첫 줄에 오라·스탠스가 있을 때만
     const all = scanPick.mods || [];
@@ -987,7 +1019,7 @@
     }
     for (const a of arcPicks) {
       if (edit.arcs.some((x) => x && x.n === a.n)) continue;
-      const i = [0, 1].slice(0, arcCount(edit.item.slot)).find((x) => !edit.arcs[x]);
+      const i = [0, 1].slice(0, arcCount(edit.item.kind)).find((x) => !edit.arcs[x]);
       if (i === undefined) break;
       edit.arcs[i] = { n: a.n };
       addedArc++;

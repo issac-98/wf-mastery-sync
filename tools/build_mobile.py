@@ -61,6 +61,19 @@ def main() -> None:
                 it[dst] = r[src]
         if r.get("new"):
             it["new"] = 1
+        if r.get("frame"):  # 워프레임 고유 무기: [워프레임 key, 이름, 기본/프라임/움브라]
+            it["fr"] = [r["frame"].get("key") or "", r["frame"].get("ko") or "", r["frame"].get("variant") or ""]
+        if r.get("exalted"):  # 워프레임 → 고유 무기들
+            it["ex"] = [[x["key"], x["ko"]] for x in r["exalted"]]
+        if r["slot"] == "exalted":  # 숙련도 없음. 모드 종류 g(melee·primary·secondary, 없으면 빌드 안 됨), 스탠스 가능 st
+            it.update({"img": r.get("image"), "g": r.get("group") or "", "x": "nomastery"})
+            if r.get("stance"):
+                it["st"] = 1
+            if r.get("note"):
+                it["nt"] = r["note"]
+            items.append(it)
+            detail[r["key"]] = {k: _acq(v) for k, v in library.detail(cat, r).items()}
+            continue
         if r["slot"] == "warframe":
             it["b"] = {"mx": r["base"]["maxRank"], "ex": 1 if r["base"]["exists"] else 0, "img": r["base"].get("image")}
             if r.get("prime"):

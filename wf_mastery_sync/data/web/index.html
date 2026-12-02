@@ -331,7 +331,13 @@
     </div>
     <div class="field" id="beItemField"><span id="beItemLabel">워프레임·무기</span>
       <div class="picker">
-        <input id="beItemQ" placeholder="이름으로 찾기 (한글·영문)" role="combobox" aria-expanded="false" aria-controls="beItemList">
+        <div class="be-item-filter">
+          <select id="beItemSlot" aria-label="종류"><option value="">종류: 전체</option><option value="warframe">워프레임</option>
+            <option value="primary">주무기</option><option value="secondary">보조무기</option><option value="melee">근접무기</option>
+            <option value="exalted">익절 무기</option></select>
+          <select id="beItemType" aria-label="무기 유형"><option value="">유형: 전체</option></select>
+        </div>
+        <input id="beItemQ" placeholder="이름·워프레임 이름으로 찾기 (한글·영문)" role="combobox" aria-expanded="false" aria-controls="beItemList">
         <div class="pick-list" id="beItemList" role="listbox" hidden></div>
       </div>
       <div class="be-item" id="beItem"></div>

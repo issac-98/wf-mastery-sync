@@ -917,3 +917,8 @@ button.s-pol:hover { border-color: var(--accent); }
 .arb-best { border-top: 1px dashed var(--border); padding-top: 6px; }
 .arb-best-h { font-size: 11.5px; font-weight: 600; color: var(--faint); }
 .arb-note { margin-top: 8px; font-size: 11.5px; color: var(--faint); }
+
+/* 빌드 글쓰기: 워프레임·무기 고르기 위의 종류·유형 드롭다운 */
+.be-item-filter { display: flex; gap: 6px; margin-bottom: 6px; }
+.be-item-filter select { flex: 1; min-width: 0; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); }
+.be-item-filter select:disabled { opacity: .5; }

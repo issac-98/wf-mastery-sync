@@ -16,7 +16,8 @@
   };
   const FIELDS = ["owned", "primeOwned", "helminth", "rank40"];
   const SLOT_KO = { warframe: "워프레임", primary: "주무기", secondary: "보조무기", melee: "근접무기", companion: "동반자",
-    companion_weapon: "동반자 무기", archwing: "아크윙", archweapon: "아크윙 무기" };
+    companion_weapon: "동반자 무기", archwing: "아크윙", archweapon: "아크윙 무기", exalted: "익절 무기" };
+  const GROUP_KO = { melee: "근접 모드", primary: "주무기 모드", secondary: "보조무기(권총) 모드" };
   const MAIN = new Set(["warframe", "primary", "secondary", "melee"]);
 
   let META = null, ITEMS = [], BYKEY = {}, DETAIL = null;
@@ -184,6 +185,7 @@
   const flagsOf = (key) => S.data?.collection?.[key] || {};
   const CODE = { m: "mastered", p: "progress", n: "none", c: "check40", x: "excluded", u: "unknown" };
   function part(it, which) {   // which: null(무기 등) / "b" / "p"
+    if (it.s === "exalted") return { status: "nomastery" };  // 익절 무기: 숙련도 없음
     const snap = S.data?.snapshot?.items?.[it.k];
     let mx, code, rank;
     if (it.s === "warframe") {
@@ -223,7 +225,7 @@
         }
       } else {
         const m = part(it, null);
-        if (m.status === "excluded") continue;
+        if (m.status === "excluded" || m.status === "nomastery") continue;
         total++; done += m.status === "mastered";
       }
     }
@@ -237,6 +239,7 @@
       case "check40": return `<span class="pill check">30랭크 이상 · 40?</span>`;
       case "progress": return `<span class="pill prog">랭크 ${m.rank}/${m.mx}</span>`;
       case "excluded": return `<span class="pill">대상 아님</span>`;
+      case "nomastery": return `<span class="pill">숙련도 없음</span>`;
       case "unknown": return `<span class="pill">정보 없음</span>`;
       default: return `<span class="pill">경험치 없음</span>`;
     }
@@ -289,24 +292,37 @@
       const sm = summary(s);
       const p = sm.total ? Math.round((sm.done / sm.total) * 100) : 0;
       const on = !ui.q && ui.slot === s;  // 검색 중에는 모든 종류에서 찾으니 칸 표시를 끈다
+      const sub = s === "exalted" ? `${ITEMS.filter((it) => it.s === s).length}개 · 숙련도 없음`
+        : S.data.snapshot ? `${sm.done}/${sm.total} · ${p}%` : `${sm.total}개`;
       return `<button type="button" class="slot ${on ? "on" : ""}" data-slot="${s}" role="tab" aria-selected="${on}">
-        <b>${SLOT_KO[s]}</b><span>${S.data.snapshot ? `${sm.done}/${sm.total} · ${p}%` : `${sm.total}개`}</span>
+        <b>${SLOT_KO[s] || s}</b><span>${sub}</span>
         <div class="bar ${p === 100 ? "ok" : ""}"><i style="width:${S.data.snapshot ? p : 0}%"></i></div></button>`;
     }).join("");
     const q = norm(ui.q);
-    let rows = ITEMS.filter((it) => (q ? norm(it.ko).includes(q) || norm(it.en).includes(q) : it.s === ui.slot));
+    let rows = ITEMS.filter((it) => (q ? hitName(it, q) : it.s === ui.slot));
     const counts = { all: rows.length, done: rows.filter(isDone).length };
     counts.todo = counts.all - counts.done;
     $$("#filterSeg button").forEach((b) => {
       b.classList.toggle("on", b.dataset.v === ui.filter);
       b.innerHTML = `${{ all: "전체", todo: "미완료", done: "완료" }[b.dataset.v]}<span class="n">${counts[b.dataset.v]}</span>`;
     });
-    if (ui.filter !== "all") rows = rows.filter((it) => (ui.filter === "done") === isDone(it));
+    $("#filterSeg").hidden = !q && ui.slot === "exalted";  // 익절 무기는 숙련도가 없어서 완료·미완료가 없음
+    if (ui.filter !== "all" && !$("#filterSeg").hidden) rows = rows.filter((it) => (ui.filter === "done") === isDone(it));
     const shown = rows.slice(0, ui.limit);
     $("#list").innerHTML = shown.length ? shown.map(itemHtml).join("")
       + (rows.length > shown.length ? `<div class="more"><button class="btn" type="button" data-act="more">더 보기 (${rows.length - shown.length}개)</button></div>` : "")
       : `<div class="empty">${q ? "찾는 이름이 없어요." : "없어요."}</div>`;
   }
+  // 이름으로 찾기. 고유 무기는 워프레임 이름으로도 (예: '발키르' → 발키르 탈론즈)
+  function hitName(it, q) {
+    if (norm(it.ko).includes(q) || norm(it.en).includes(q)) return true;
+    if (!it.fr) return false;
+    const f = BYKEY[it.fr[0]];
+    return norm(it.fr[1]).includes(q) || (!!f && norm(f.en).includes(q));
+  }
+  const frameBtn = (it) => (it.fr?.[0] && BYKEY[it.fr[0]]
+    ? `<button type="button" class="btn small" data-goto="${esc(it.fr[0])}">${esc(it.fr[1])}${it.fr[2] && it.fr[2] !== "기본" ? ` ${esc(it.fr[2])}` : ""} ›</button>`
+    : it.fr ? `<span class="fine">${esc(it.fr[1])}</span>` : "");
   function thumb(src, name, cls = "thumb") {
     return src ? `<img class="${cls}" src="${esc(src)}" alt="" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'${cls}',textContent:'${esc(String(name).slice(0, 1))}'}))">`
       : `<div class="${cls}">${esc(String(name).slice(0, 1))}</div>`;
@@ -337,6 +353,14 @@
           <div class="i-sub">${esc(it.en)}${it.d ? " · " + esc(it.d) : ""}</div>
           ${row("기본", part(it, "b"))}${row("프라임", part(it, "p"))}
           <div class="toggles">${tog(it.k, "owned", "보유")}${it.p ? tog(it.k, "primeOwned", "프라임") : ""}${tog(it.k, "helminth", "헬민스")}</div></div>
+      </article>`;
+    }
+    if (it.s === "exalted") {
+      return `<article class="item" data-key="${esc(it.k)}">
+        ${thumb(it.img, it.ko)}
+        <div><div class="i-title"><b>${esc(it.ko)}</b></div>
+          <div class="i-sub">${[ui.q ? "익절 무기" : "", it.en, it.w].filter(Boolean).map(esc).join(" · ")}</div>
+          <div class="toggles"><span class="pill">${it.g ? esc(GROUP_KO[it.g]) : esc(it.nt || "모드 없음")}</span>${frameBtn(it)}</div></div>
       </article>`;
     }
     const m = part(it, null);
@@ -378,8 +402,9 @@
         <div class="i-sub">${esc(which === "prime" ? `${it.en} Prime` : it.en)}</div><div style="margin-top:4px">${pill(m)}</div></div>
         <button class="close" type="button" data-act="close" aria-label="닫기">×</button></div>
       ${tabs.length > 1 ? `<div class="seg" style="margin-top:12px">${tabs.map(([k, l]) => `<button type="button" data-tab="${k}" class="${which === k ? "on" : ""}">${l}</button>`).join("")}</div>` : ""}
-      <div class="toggles">${it.s === "warframe" ? tog(it.k, "owned", "보유") + (it.p ? tog(it.k, "primeOwned", "프라임 보유") : "") + tog(it.k, "helminth", "헬민스 흡수")
-        : tog(it.k, "owned", "보유") + (it.mx === 40 ? tog(it.k, "rank40", "40 찍음") : "")}</div>
+      ${it.s === "exalted" ? `<div class="toggles"><span class="pill">${it.g ? esc(GROUP_KO[it.g]) : esc(it.nt || "모드 없음")}</span></div>`
+        : `<div class="toggles">${it.s === "warframe" ? tog(it.k, "owned", "보유") + (it.p ? tog(it.k, "primeOwned", "프라임 보유") : "") + tog(it.k, "helminth", "헬민스 흡수")
+        : tog(it.k, "owned", "보유") + (it.mx === 40 ? tog(it.k, "rank40", "40 찍음") : "")}</div>`}
       ${relHtml(it)}
       <h3>얻는 법</h3><div class="dbox"><ul class="how">${(info.how || ["정보가 없어요."]).map((h) => `<li>${esc(h)}</li>`).join("")}</ul></div>
       ${recipeHtml(info.recipe, info.parts)}
@@ -392,9 +417,13 @@
   function relHtml(it) {
     const pending = (it.nf || []).filter(([k]) => BYKEY[k] && !isDone(BYKEY[k]));
     const needs = it.nd || [];
-    if (!pending.length && !needs.length) return "";
+    // 워프레임 ↔ 고유 무기(익절) 바로 가기
+    const frameRel = it.fr ? `<h3>워프레임</h3><div class="toggles">${frameBtn(it)}<span class="fine">의 고유 무기예요${it.s === "exalted" ? " (숙련도 없음, 워프레임 랭크를 따라가요)" : ""}.</span></div>` : "";
+    const exRel = (it.ex || []).filter(([k]) => BYKEY[k]).length
+      ? `<h3>고유 무기 (익절)</h3><div class="toggles">${it.ex.filter(([k]) => BYKEY[k]).map(([k, ko]) => `<button type="button" class="btn small" data-goto="${esc(k)}">${esc(ko)} ›</button>`).join("")}</div>` : "";
+    if (!pending.length && !needs.length) return frameRel + exRel;
     const link = ([k, ko, n]) => `<button type="button" class="btn small" data-goto="${esc(k)}">${esc(ko)}${n > 1 ? ` ×${n}` : ""}</button>`;
-    return `<h3>다른 무기와의 관계</h3>
+    return `${frameRel}${exRel}<h3>다른 무기와의 관계</h3>
       ${pending.length ? `<div class="keep-box"><b>팔지 마세요</b> — ${pending.map(([, ko, n]) => esc(ko) + (n > 1 ? ` (${n}개)` : "")).join(", ")} 만들 때 재료로 들어가요.</div>` : ""}
       ${needs.length ? `<div class="toggles">만들려면: ${needs.map(link).join("")}</div>` : ""}`;
   }
@@ -431,6 +460,7 @@
       }).join("")}`;
   }
   function marketUrl(it, which) {   // 프라임은 세트 주소가 정해져 있다
+    if (it.s === "exalted") return "";  // 익절 무기는 마켓에서 안 팖
     const en = which === "prime" ? `${it.en} Prime` : it.en;
     if (!/ Prime$/.test(en)) return "";
     return `https://warframe.market/ko/items/${en.toLowerCase().replace(/&/g, "and").replace(/['’]/g, "").replace(/\s+/g, "_")}_set`;
@@ -1249,7 +1279,9 @@
   }
   const modBy = (n) => MS?.byN.get(n);
   const arcBy = (n) => MS?.arcN.get(n);
+  // 칸 모양(kind): 보통은 글의 slot. 익절 근접 무기(스탠스 칸 없음)는 "melee-x" (PC builds.js 의 kindOf 와 같음)
   const topKind = (sl) => (sl === "warframe" ? "aura" : sl === "melee" ? "stance" : null);
+  const kindOf = (slot, key) => (slot === "melee" && BYKEY[key]?.s === "exalted" && !BYKEY[key].st ? "melee-x" : slot);
   const arcCount = (sl) => (sl === "warframe" ? 2 : 1);
   const slotKeys = (sl) => [...(topKind(sl) ? [topKind(sl)] : []), "exilus", ...NORMAL];
   const slotLabel = (k) => (k.startsWith("arc") ? "아케인" : SLOT_NAME[k] || `${Number(k) + 1}번 칸`);
@@ -1312,9 +1344,13 @@
     }
     return { total, used, left: total - used, known };
   }
-  const itemInfo = (it) => ({ key: it.k, name: it.ko || it.en, slot: it.s, en: it.en, wtype: it.w || "",
+  const itemInfo = (it) => (it.s === "exalted"  // 익절 무기: 글의 slot 은 모드 종류, 수용량은 워프레임 랭크(30)
+    ? { key: it.k, name: it.ko || it.en, slot: it.g, kind: kindOf(it.g, it.k), en: it.en, wtype: it.w || "", maxRank: 30,
+      exalted: true, stance: !!it.st, frame: it.fr?.[1] || "" }
+    : { key: it.k, name: it.ko || it.en, slot: it.s, kind: it.s, en: it.en, wtype: it.w || "",
     maxRank: (it.s === "warframe" ? it.b?.mx : it.mx) || 30 });
   function modGroups(it) {
+    if (it.exalted) return it.slot === "melee" ? (it.stance ? ["melee", "stance"] : ["melee"]) : [it.slot];  // 리벤 없음
     if (it.slot === "warframe") return ["warframe"];
     if (it.slot === "secondary") return ["secondary", "riven"];
     if (it.slot === "melee") return ["melee", "stance", "riven"];
@@ -1363,20 +1399,20 @@
   }
   function renderBuild() {
     const it = WR.item;
-    $("#wItem").innerHTML = it ? `<div class="w-item"><span class="tag">${BSLOT_KO[it.slot] || ""}</span><b>${esc(it.name)}</b>
+    $("#wItem").innerHTML = it ? `<div class="w-item"><span class="tag">${it.exalted ? `익절 · ${esc(it.frame)}` : BSLOT_KO[it.slot] || ""}</span><b>${esc(it.name)}</b>
       ${WR.id ? "" : `<button type="button" class="linkish" data-w="item-clear">바꾸기</button>`}</div>` : "";
     $("#wItemFind").hidden = !!it;
     $("#wModsField").hidden = !it;
     $("#wShardField").hidden = it?.slot !== "warframe";
     if (!it) return;
     if (!MS) { $("#wSlots").innerHTML = `<div class="fine">모드 목록을 불러오는 중…</div>`; $("#wCap").innerHTML = ""; return; }
-    const keys = slotKeys(it.slot);
+    const keys = slotKeys(it.kind);
     $("#wModN").textContent = `${keys.filter((k) => WR.slots[k]).length}/${keys.length}`;
-    const top = topKind(it.slot), n = arcCount(it.slot);
+    const top = topKind(it.kind), n = arcCount(it.kind);
     const spacer = `<div class="ms spacer" aria-hidden="true"></div>`;
     $("#wSlots").innerHTML = [top ? msCell(top) : spacer, msCell("exilus"), ...[0, 1].map((i) => (i < n ? arcCell(i) : spacer)),
       ...NORMAL.map(msCell)].join("");
-    const cap = capacity(WR.slots, WR.pol, it.slot, WR.reactor, it.maxRank);
+    const cap = capacity(WR.slots, WR.pol, it.kind, WR.reactor, it.maxRank);
     const over = cap.left < 0;
     $("#wCap").innerHTML = `<div class="w-cap"><span>수용량 <b class="${over ? "over" : ""}">${cap.left}</b> / ${cap.total}
         ${over ? `<b class="over">${-cap.left} 넘침</b>` : "남음"}${cap.known ? "" : ` <span class="fine">(소모량 모르는 모드 있음)</span>`}</span>
@@ -1399,14 +1435,28 @@
         <select class="w-stat" data-ss="${i}" aria-label="샤드 ${i + 1} 효과" ${s.c ? "" : "disabled hidden"}>${stats.map((x) => `<option value="${esc(x.id)}" ${x.id === s.s ? "selected" : ""}>${esc(x.name)} ${esc(x.v[s.t ? 1 : 0])}</option>`).join("")}</select></div>`;
     }).join("");
   }
+  // 빌드 대상: 워프레임·주무기·보조무기·근접무기 + 모드를 끼는 익절 무기. 종류·유형 드롭다운으로 추리고, 워프레임 이름으로도 찾음
+  const buildable = (it) => BSLOT_KO[it.s] || (it.s === "exalted" && it.g);
+  function renderItemFilters() {
+    const sel = $("#wItemType"), slot = $("#wItemSlot").value;
+    const types = [...new Set(ITEMS.filter((it) => buildable(it) && it.s !== "warframe" && (!slot || it.s === slot)).map((it) => it.w).filter(Boolean))]
+      .sort((a, b) => a.localeCompare(b, "ko"));
+    const keep = types.includes(sel.value) ? sel.value : "";
+    sel.innerHTML = `<option value="">유형: 전체</option>${types.map((t) => `<option ${t === keep ? "selected" : ""}>${esc(t)}</option>`).join("")}`;
+    sel.disabled = slot === "warframe" || !types.length;
+  }
   function searchItems(text) {
-    const q = norm(text);
+    const q = norm(text), slot = $("#wItemSlot").value, type = $("#wItemType").value;
     const list = $("#wItemList");
-    list.hidden = !q;
-    if (!q) return;
-    const rows = ITEMS.filter((it) => BSLOT_KO[it.s] && (norm(it.ko).includes(q) || norm(it.en).includes(q))).slice(0, 30);
-    list.innerHTML = rows.map((it) => `<button type="button" class="w-row" data-witem="${esc(it.k)}"><b>${esc(it.ko || it.en)}</b>
-      <span>${esc(it.en)} · ${BSLOT_KO[it.s]}</span></button>`).join("") || `<div class="fine w-empty">찾는 것이 없어요</div>`;
+    list.hidden = !q && !slot && !type;
+    if (list.hidden) return;
+    let rows = ITEMS.filter((it) => buildable(it) && (!slot || it.s === slot) && (!type || it.w === type) && (!q || hitName(it, q)));
+    if (!q) rows = [...rows].sort((a, b) => a.ko.localeCompare(b.ko, "ko"));
+    const label = (it) => (it.s === "exalted" ? `익절 · ${it.fr?.[1] || ""}` : BSLOT_KO[it.s]);
+    list.innerHTML = rows.slice(0, 60).map((it) => `<button type="button" class="w-row" data-witem="${esc(it.k)}"><b>${esc(it.ko || it.en)}</b>
+      <span>${esc(it.en)} · ${esc(label(it))}${it.w && it.s !== "warframe" ? ` · ${esc(it.w)}` : ""}</span></button>`).join("")
+      + (rows.length > 60 ? `<div class="fine w-empty">${rows.length - 60}개 더 있어요. 이름이나 유형으로 더 추려 주세요.</div>` : "")
+      || `<div class="fine w-empty">찾는 것이 없어요</div>`;
   }
   // 칸 고르기 창: 위에는 지금 칸(랭크·극성·빼기), 아래에는 이 칸에 맞는 모드 목록
   function openPick(k) {
@@ -1519,6 +1569,8 @@
     $("#writerTitle").textContent = edit ? "글 수정" : "글쓰기";
     $("#writeGo").textContent = edit ? "저장" : "올리기";
     $("#wItemQ").value = "";
+    $("#wItemSlot").value = "";
+    renderItemFilters();
     $("#wItemList").hidden = true;
     $("#wPick").hidden = true;
     renderWriterImgs();
@@ -1530,9 +1582,10 @@
     if (WR.board === "build") await loadModSet();
     if (edit && post.board === "build" && post.item_key) {
       const it = BYKEY[post.item_key];
-      WR.item = it ? itemInfo(it) : { key: post.item_key, name: post.item_name || post.item_key, slot: post.slot, en: post.item_key, wtype: "", maxRank: 30 };
+      WR.item = it ? itemInfo(it) : { key: post.item_key, name: post.item_name || post.item_key, slot: post.slot, kind: post.slot, en: post.item_key, wtype: "", maxRank: 30 };
       WR.item.slot = post.slot || WR.item.slot;
-      const b = toSlots(post.mods, WR.item.slot);
+      WR.item.kind = kindOf(WR.item.slot, WR.item.key);
+      const b = toSlots(post.mods, WR.item.kind);
       Object.assign(WR, { slots: b.slots, pol: b.pol, extra: b.extra, arcs: (post.arcanes || []).slice(0, 2).map((a) => ({ n: a.n })),
         shards: (post.shards || []).map((s) => ({ ...s })) });
       renderWriter();
@@ -1569,8 +1622,8 @@
       if (!MS) { toast("모드 목록을 아직 못 불러왔어요. 잠시 뒤 다시 해 주세요.", "warn"); loadModSet(); return; }
       const link = f.link.value.trim();
       if (link && !/^https:\/\//.test(link)) { toast("링크는 https:// 로 시작하는 주소만 넣을 수 있어요.", "warn"); return; }
-      const sl = WR.item.slot;
-      b = { mods: fromSlots(WR.slots, WR.pol, sl), arcanes: WR.arcs.filter(Boolean).slice(0, arcCount(sl)).map((x) => ({ n: x.n })),
+      const sl = WR.item.slot, kind = WR.item.kind || sl;
+      b = { mods: fromSlots(WR.slots, WR.pol, kind), arcanes: WR.arcs.filter(Boolean).slice(0, arcCount(kind)).map((x) => ({ n: x.n })),
         shards: sl === "warframe" ? WR.shards.filter((s) => s && s.c && s.s).slice(0, 5).map((s) => ({ c: s.c, s: s.s, t: !!s.t })) : [],
         forma: Math.max(0, Math.min(99, Math.floor(Number(f.forma.value) || 0))), link: link.slice(0, 300) };
     }
@@ -1653,6 +1706,8 @@
     });
     // 빌드: 워프레임·무기 고르기, 칸 누르기, 수용량·샤드
     $("#wItemQ").addEventListener("input", (e) => searchItems(e.target.value));
+    $("#wItemSlot").addEventListener("change", () => { renderItemFilters(); searchItems($("#wItemQ").value); });
+    $("#wItemType").addEventListener("change", () => searchItems($("#wItemQ").value));
     $("#wBuild").addEventListener("click", (e) => {
       const pick = e.target.closest("[data-witem]");
       if (pick) {

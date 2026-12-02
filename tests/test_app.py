@@ -1812,6 +1812,28 @@ def test_companions_and_archwing():
     assert A.josa("웜", "을/를") == "을" and A.josa("헬리오스", "을/를") == "를" and A.josa("MOA", "을/를") == "을(를)"
 
 
+def test_exalted_weapons():
+    """익절 무기 탭: 숙련도 없음, 워프레임 ↔ 고유 무기 바로 가기, 모드 종류, 휴대폰 스냅숏에는 안 넣음"""
+    from wf_mastery_sync import library
+    rows = library.build(CAT, None, {})
+    by = {r["key"]: r for r in rows}
+    ex = [r for r in rows if r["slot"] == "exalted"]
+    assert len(ex) >= 30 and all(r["status"] == "nomastery" for r in ex)
+    blade = by["exalted blade"]
+    assert blade["ko"] == "익절티드 블레이드" and blade["group"] == "melee" and not blade["stance"]
+    assert blade["frame"]["key"] == "excalibur" and blade["frame"]["ko"] == by["excalibur"]["ko"]
+    assert {x["key"] for x in by["excalibur"]["exalted"]} == {"exalted blade", "exalted prime blade", "exalted umbra blade"}
+    assert by["artemis bow"]["group"] == "primary" and by["regulators"]["group"] == "secondary" and by["glory"]["group"] == "secondary"
+    assert by["whipclaw"]["group"] == "" and "근접" in by["whipclaw"]["note"]  # 따로 모드를 못 끼움
+    # 가루다 탈론즈는 숙련도가 있는 보통 근접 무기 그대로, 바로 가기만
+    assert by["garuda talons"]["slot"] == "melee" and by["garuda talons"]["frame"]["key"] == "garuda"
+    assert any(x["key"] == "garuda talons" for x in by["garuda"]["exalted"])
+    s = library.summary(rows)["exalted"]
+    assert s["count"] == len(ex) and s["total"] == 0  # 마스터리 합계에 안 들어감
+    assert "본위도우" in library.detail(CAT, by["ironbride"])["base"]["how"][0] and not by["ironbride"]["frame"]["key"]
+    assert "exalted" in library.SLOTS
+
+
 def test_recipes():
     """제작 재료: 부품 개수(블레이드 ×2), 재료 무기, 부품을 만드는 자원"""
     from wf_mastery_sync import library

@@ -388,3 +388,8 @@ textarea { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px sol
 .p-edits time { color: var(--faint); margin-right: 6px; }
 .p-edits b { color: var(--text); font-weight: 600; }
 #wAdminNote { margin: 0 0 12px; }
+
+/* 빌드 글쓰기: 종류·유형 드롭다운 */
+.w-filter { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 6px; }
+.w-filter select { min-width: 0; padding: 9px 8px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font-size: 14px; }
+.w-filter select:disabled { opacity: .5; }

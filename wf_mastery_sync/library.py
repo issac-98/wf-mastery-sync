@@ -7,7 +7,7 @@ from . import mastery, paths
 from .catalog import Catalog
 from .profile import Profile
 
-SLOTS = ("warframe", "primary", "secondary", "melee", "companion", "companion_weapon", "archwing", "archweapon")
+SLOTS = ("warframe", "primary", "secondary", "melee", "companion", "companion_weapon", "archwing", "archweapon", "exalted")
 WFCD_SLOT = {"Primary": "primary", "Secondary": "secondary", "Melee": "melee", "Warframes": "warframe",
              "Pets": "companion", "Sentinels": "companion", "SentinelWeapons": "companion_weapon",
              "Archwing": "archwing", "Arch-Gun": "archweapon", "Arch-Melee": "archweapon"}
@@ -15,6 +15,7 @@ IMAGE_URL = "https://cdn.warframestat.us/img/{}"
 
 
 _curated: dict | None = None
+_exalted: list | None = None
 
 
 def load_curated() -> dict:
@@ -30,6 +31,17 @@ def load_curated() -> dict:
         data["items"] = data["items"] + [it for it in more["items"] if it["en"].lower() not in have]
         _curated = data
     return _curated
+
+
+def load_exalted() -> list[dict]:
+    """워프레임 고유 무기 (exalted.json, tools/build_exalted.py). 숙련도가 없어서 목록·검색·빌드에만 쓴다."""
+    global _exalted
+    if _exalted is None:
+        try:
+            _exalted = json.loads((paths.DATA_DIR / "exalted.json").read_text(encoding="utf-8"))["items"]
+        except (OSError, ValueError, KeyError):
+            _exalted = []
+    return _exalted
 
 
 def _mastery(catalog: Catalog, en: str, profile: Profile | None, rank40_ok: bool) -> dict:
@@ -101,8 +113,36 @@ def build(catalog: Catalog, profile: Profile | None, flags: dict[str, dict]) -> 
             row.update(_mastery(catalog, entry.name, profile, bool(f.get("rank40"))))
             row["rank40Confirmed"] = bool(f.get("rank40"))
         out.append(row)
+    add_exalted(out)
     link_ingredients(out)
     return out
+
+
+def add_exalted(rows: list[dict]) -> None:
+    """'익절 무기' 탭: 워프레임 고유 무기. 숙련도가 없으니 status = "nomastery".
+    무기 행에는 frame(워프레임 key·이름), 워프레임 행에는 exalted(고유 무기 key·이름) — 서로 바로 가기."""
+    frames = {r["en"].lower(): r for r in rows if r["slot"] == "warframe"}
+    have = {r["key"]: r for r in rows}
+    for it in load_exalted():
+        key = it["en"].strip().lower()
+        fr = frames.get(it["frame"].lower())
+        if key in have:  # 가루다 탈론즈처럼 숙련도가 있는 보통 무기: 그 행에 바로 가기만 붙인다
+            old = have[key]
+            if fr and not old.get("frame"):
+                old["frame"] = {"key": fr["key"], "ko": fr.get("ko") or fr["en"], "en": it["frame"], "variant": it["variant"]}
+                fr.setdefault("exalted", []).append({"key": key, "ko": old.get("ko") or it["ko"], "variant": it["variant"]})
+            continue
+        row = {"slot": "exalted", "key": key, "en": it["en"], "ko": it["ko"],
+               "category": "프라임" if it["variant"] == "프라임" else "일반", "wtype": it["wtype"],
+               "group": it["group"], "stance": bool(it.get("stance")), "note": it.get("note") or "",
+               "frame": {"key": fr["key"] if fr else "", "ko": (fr.get("ko") or fr["en"]) if fr else it.get("frameKo") or it["frame"],
+                         "en": it["frame"], "variant": it["variant"]},
+               "status": "nomastery", "owned": False,
+               "image": IMAGE_URL.format(it["image"]) if it.get("image") else None}
+        rows.append(row)
+        have[key] = row
+        if fr:
+            fr.setdefault("exalted", []).append({"key": key, "ko": it["ko"], "variant": it["variant"]})
 
 
 def link_ingredients(rows: list[dict]) -> None:
@@ -146,6 +186,9 @@ def summary(rows: list[dict]) -> dict:
     out = {s: {"total": 0, "mastered": 0, "owned": 0} for s in SLOTS}
     for r in rows:
         s = out.setdefault(r["slot"], {"total": 0, "mastered": 0, "owned": 0})
+        if r["slot"] == "exalted":  # 숙련도 없음: 개수만
+            s["count"] = s.get("count", 0) + 1
+            continue
         if r["slot"] == "warframe":
             for part in (r["base"], r.get("prime")):
                 if part and part["exists"]:
@@ -167,6 +210,11 @@ def detail(catalog: Catalog, row: dict) -> dict:
         recipe = acquisition.extra().get("recipes", {}).get(en.strip().lower())
         return {"en": en, "wiki": (entry.info or {}).get("wiki") if entry else None, **acq, "recipe": recipe}
 
+    if row["slot"] == "exalted":
+        fr = row.get("frame") or {}
+        how = f"{fr.get('ko') or fr.get('en')}{'' if fr.get('variant') in (None, '기본') else ' ' + fr['variant']}의 능력으로 꺼내 쓰는 무기예요."
+        return {"base": {"en": row["en"], "wiki": None, "how": [how], "parts": [], "direct": [], "recipe": None,
+                         "market": False}}  # 능력으로 꺼내 쓰는 무기라 마켓에서 안 팖
     if row["slot"] == "warframe":
         res = {"base": one(row["en"])}
         if row.get("prime"):
