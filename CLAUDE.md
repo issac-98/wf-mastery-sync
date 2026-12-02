@@ -56,7 +56,7 @@ python tools\build_exalted.py <export-plus 폴더> <WFCD json 폴더>  :: data\e
 - **자동 업데이트(update.py)**: 새 exe를 켤 때 PyInstaller의 `_PYI_*` 환경 변수를 빼야 한다(`clean_env`).
   남아 있으면 새 exe가 지워진 임시 폴더를 찾다가 안 켜진다(v2.13.0까지의 버그). `--finish-update`는 **새 버전 쪽** 코드가
   처리하므로 앞으로도 빼면 안 된다. 진행 기록: `%APPDATA%\wf-mastery-sync\update\update.log`.
-- **알림 규칙은 두 군데**: PC `wf_mastery_sync/notify.py` ↔ 휴대폰 `docs/app.js`의 `nMerge·nCompute`. 한쪽을 바꾸면 다른 쪽도 똑같이.
+- **알림 규칙은 세 군데**: PC `wf_mastery_sync/notify.py` ↔ 휴대폰 `docs/app.js`의 `nMerge·nCompute` ↔ 안드로이드 `Notify.kt`. 한쪽을 바꾸면 나머지도 똑같이.
   시각 비교는 서버 시각 ms(1ms 아래 버림)로 해서 파이썬과 JS가 같은 결과를 내게 한다.
 - 커뮤니티에 게임 화면·기록(버그 신고)이 공개되는 건 괜찮다고 함 — 친구끼리만 쓰는 도구.
 
@@ -91,21 +91,26 @@ python tools\build_exalted.py <export-plus 폴더> <WFCD json 폴더>  :: data\e
 ## 그다음 작업 순서 (사용자와 정함, 2026-12-01)
 
 1. ~~휴대폰 빌드 올리기~~ (위)
-2. 안드로이드 앱 (아래)
+2. ~~안드로이드 앱~~ (아래, 1.0.0)
 3. 디스코드 봇 — 디스코드 앱 ID `1577176576003539066`(공개 ID). Message Content Intent 켬, 공개 봇 켬(꺼면 서버 주인 친구가 못 넣음),
    설치 링크 '없음'. 초대 링크 권한 `117760`(채널 보기·메시지 기록 보기·메시지 보내기·링크 첨부·파일 첨부) + `applications.commands`.
    3-1 예전 `~빌드` 글 가져오기 도구(PC에서 한 번, 봇 토큰은 실행할 때만 입력) / 3-2 `/빌드` 명령어(Supabase Edge Function, 디스코드 Interactions).
    **봇 토큰은 저장소·채팅에 넣지 않는다.**
 
-## 다음 작업: 안드로이드 앱 (하기로 함)
+## 안드로이드 앱 (`android/`, 앱 버전은 PC와 따로: `android/app/build.gradle.kts`의 versionName)
 
-정해진 방향 (자세한 건 사용자와 다시 확인):
-
-- **형태**: 휴대폰 웹앱(`docs/`, GitHub Pages 주소)을 WebView로 감싼 앱 + 네이티브는 최소한만. 화면·기능은 웹앱을 그대로 써서 웹만 고치면 앱도 바뀌게.
-- **앱이 더 해 주는 것**: 앱을 닫아도 알림 — WorkManager로 15분쯤마다 Supabase를 확인해 로컬 알림(푸시 서버 없이).
-  알림 계산 규칙은 `docs/app.js`의 `nFetch`·`nCompute`(= `notify.py`)와 똑같이. 읽음 기록(`notify`)은 내 저장 공간 것을 함께 써야 한다.
-- **로그인 정보**: 웹앱은 localStorage `wfm.login` = `{id, secret, acct}` (비밀번호는 저장 안 함, PBKDF2로 만든 열쇠만).
-  백그라운드 작업이 쓰려면 JS 인터페이스로 앱에 넘겨 안전하게 저장(EncryptedSharedPreferences 등).
-- **배포**: 플레이스토어 말고 친구용 APK를 GitHub Releases에. 앱이 켜질 때 새 APK가 있는지 확인해 받기 안내.
-- **빌드**: GitHub Actions에서 APK 빌드·서명 → 릴리스에 첨부. 서명 키는 저장소 Secrets에, 업데이트하려면 **같은 키를 계속** 써야 한다.
-- 아직 안 정한 것: 앱 이름·아이콘(웹앱 아이콘 재사용?), 최소 안드로이드 버전, PC 릴리스와 같은 태그에 붙일지 따로 낼지.
+- **형태**: 휴대폰 웹앱(GitHub Pages)을 WebView로 감싼 앱 "WF 도우미" (`io.github.issac98.wfhelper`, 안드로이드 8.0+, targetSdk 34 —
+  35로 올리면 안드로이드 15가 화면을 상태 표시줄 밑까지 늘려서 웹 위쪽이 가려짐). 우리 사이트만 열고 다른 링크는 브라우저로.
+- **웹 ↔ 앱 연결**: 웹앱 `appCall()` → `window.WfmAndroid` (`setLogin`·`clearLogin`·`setNotify`, 우리 사이트일 때만 받음).
+  앱 → 웹: `window.wfmBack()`(뒤로 가기: 열린 창부터 닫기), `window.wfmOpenPost(id)`(알림 누르면 그 글). 브라우저에서는 아무 영향 없음.
+- **로그인 열쇠**: Keystore AES-GCM으로 암호화 저장 (`SecureStore.kt`). 비밀번호는 원래 저장 안 함.
+- **앱을 닫아도 알림**: `NotifyWorker`(WorkManager 15분) → `Notify.kt` = `docs/app.js` `nMerge·nFetch·nCompute`와 **같은 규칙**
+  (알림 규칙은 이제 세 군데: notify.py · docs/app.js · Notify.kt). 이미 띄운 것은 `alerted`에 기록, 읽음 처리는 웹 화면에서만.
+  웹에서 알림을 한 번도 안 봐서 `base`가 없으면 안 띄움.
+- **새 APK 안내**: 앱이 켜질 때(6시간에 한 번) 최신 릴리스의 `wf-helper-android-<버전>.apk`가 더 높으면 [받기] → 브라우저로 받음.
+  PC 릴리스와 같은 태그에 붙인다 (앱이 바뀌지 않은 PC 릴리스는 APK 없이 내도 됨 — 그러면 안내가 안 뜸).
+- **빌드**: `.github/workflows/android.yml` (android/ 를 바꿔 push 하면 자동, 또는 Run workflow + `release_tag`로 릴리스에 첨부).
+  서명 키 Secrets: `WFH_KEYSTORE_B64`·`WFH_KEYSTORE_PASSWORD`·`WFH_KEY_ALIAS`(wfhelper)·`WFH_KEY_PASSWORD`.
+  **키 원본은 이 PC `%USERPROFILE%\wf-helper-signing\` (p12 + password.txt). 잃어버리면 친구들이 앱을 지우고 새로 깔아야 함 → 따로 백업.**
+  Secrets를 다시 넣을 때는 Bash에서 (PowerShell 파이프는 글자를 바꿔서 base64가 깨짐).
+- 이 PC에는 JDK·안드로이드 SDK가 없다. 빌드·확인은 GitHub Actions에서 (`gh`는 issac-98로 로그인돼 있음).
