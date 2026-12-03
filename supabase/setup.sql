@@ -1,5 +1,5 @@
 -- =====================================================================
--- 워프레임 도우미: 커뮤니티 (빌드 · 질문·답변 · 공략·팁 · 버그 신고) + 댓글 + 추천 + 관리자 + 내 체크 저장 + 휴대폰(월드·커뮤니티) + 글 수정 기록     [설정 v10]
+-- 워프레임 도우미: 커뮤니티 (빌드 · 질문·답변 · 공략·팁 · 버그 신고) + 댓글 + 추천 + 관리자 + 내 체크 저장 + 휴대폰(월드·커뮤니티) + 글 수정 기록 + 동반자·아크 빌드     [설정 v11]
 -- Supabase → SQL Editor → New query → 이 파일 내용을 전부 붙여 넣기 → Run
 -- 여러 번 실행해도 괜찮아요. 예전(v1) 빌드·댓글·추천이 있으면 새 표로 옮겨 줘요.
 --
@@ -24,7 +24,7 @@ create table if not exists public.posts (
   id            uuid primary key default gen_random_uuid(),
   created_at    timestamptz not null default now(),
   updated_at    timestamptz not null default now(),
-  board         text not null,                    -- build / qna / tips / bug
+  board         text not null,                    -- build / qna / tips / bug / give(나눔, v11)
   author        text not null,                    -- 워프레임 닉네임
   author_mr     integer not null default 0,       -- 마스터리 랭크
   author_id     text not null,                    -- 공개용 짧은 ID
@@ -34,7 +34,7 @@ create table if not exists public.posts (
   body          text not null default '',
   item_key      text not null default '',         -- 관련 워프레임·무기 (영문 소문자)
   item_name     text not null default '',
-  slot          text not null default '',         -- warframe / primary / secondary / melee
+  slot          text not null default '',         -- warframe / primary / secondary / melee (+ v11: companion / companion_weapon / archwing / archweapon / archmelee)
   mods          jsonb not null default '[]'::jsonb,
   arcanes       jsonb not null default '[]'::jsonb,
   shards        jsonb not null default '[]'::jsonb,
@@ -259,10 +259,11 @@ create or replace function public._wf_check_post(
   p_mods jsonb, p_arcanes jsonb, p_shards jsonb, p_forma integer, p_link text) returns void
 language plpgsql set search_path = '' as $$
 begin
-  if p_board is null or p_board not in ('build', 'qna', 'tips', 'bug') then
+  if p_board is null or p_board not in ('build', 'qna', 'tips', 'bug', 'give') then  -- v11: give = 나눔
     raise exception '알 수 없는 게시판이에요' using errcode = 'P0001';
   end if;
-  if coalesce(p_slot, '') not in ('', 'warframe', 'primary', 'secondary', 'melee') then
+  if coalesce(p_slot, '') not in ('', 'warframe', 'primary', 'secondary', 'melee',
+                                  'companion', 'companion_weapon', 'archwing', 'archweapon', 'archmelee') then  -- v11: 동반자·아크
     raise exception '알 수 없는 종류예요' using errcode = 'P0001';
   end if;
   if p_board = 'build' and (coalesce(p_slot, '') = '' or coalesce(length(btrim(p_item_key)), 0) = 0) then
@@ -325,9 +326,7 @@ begin
   perform public._wf_check_user(p_secret, p_author, p_mr);
   perform public._wf_check_post(p_board, p_item_key, p_item_name, p_slot, p_title, p_body,
                                 p_mods, p_arcanes, p_shards, p_forma, p_link);
-  if (select count(*) from public.posts b where b.author_key = k and b.created_at > now() - interval '1 day') >= 30 then
-    raise exception '하루에 쓸 수 있는 글은 30개까지예요' using errcode = 'P0001';
-  end if;
+  -- (v11: 하루 글 수 제한 없앰 — 사용자 결정)
   insert into public.posts (board, author, author_mr, author_id, author_key, is_admin, title, body, item_key, item_name,
                             slot, mods, arcanes, shards, forma, link)
   values (p_board, btrim(p_author), coalesce(p_mr, 0), left(k, 16), k, public._wf_is_admin(k), btrim(p_title),

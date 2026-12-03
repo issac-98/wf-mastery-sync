@@ -114,6 +114,7 @@ def build(catalog: Catalog, profile: Profile | None, flags: dict[str, dict]) -> 
             row["rank40Confirmed"] = bool(f.get("rank40"))
         out.append(row)
     add_exalted(out)
+    link_companions(out)
     link_ingredients(out)
     return out
 
@@ -143,6 +144,36 @@ def add_exalted(rows: list[dict]) -> None:
         have[key] = row
         if fr:
             fr.setdefault("exalted", []).append({"key": key, "ko": it["ko"], "variant": it["variant"]})
+
+
+# 센티널 → 기본 무기 (센티널마다 하나). MOA·하운드는 그 종류 무기 아무거나 낌
+SENTINEL_WEAPON = {
+    "carrier": "sweeper", "carrier prime": "sweeper prime", "dethcube": "deth machine rifle",
+    "dethcube prime": "deth machine rifle prime", "diriga": "vulklok", "djinn": "stinger", "helios": "deconstructor",
+    "helios prime": "deconstructor prime", "nautilus": "verglas", "nautilus prime": "verglas prime", "oxylus": "multron",
+    "shade": "burst laser", "shade prime": "burst laser prime", "prisma shade": "prisma burst laser", "taxon": "artax",
+    "wyrm": "laser rifle", "wyrm prime": "prime laser rifle",
+}
+PET_WEAPON_TYPE = {"MOA": "MOA 무기", "하운드": "하운드 무기"}
+
+
+def link_companions(rows: list[dict]) -> None:
+    """동반자 ↔ 동반자 무기 바로 가기 (빌드는 따로, 화면에서 서로 오가기). 동반자 행 pair = 무기들, 무기 행 pair = 쓰는 동반자들"""
+    by = {r["key"]: r for r in rows}
+    weapons = [r for r in rows if r["slot"] == "companion_weapon"]
+
+    def tie(pet: dict, w: dict) -> None:
+        pet.setdefault("pair", []).append({"key": w["key"], "ko": w.get("ko") or w["en"]})
+        w.setdefault("pair", []).append({"key": pet["key"], "ko": pet.get("ko") or pet["en"]})
+
+    for pet in (r for r in rows if r["slot"] == "companion"):
+        w = by.get(SENTINEL_WEAPON.get(pet["key"], ""))
+        if w and w["slot"] == "companion_weapon":
+            tie(pet, w)
+        elif pet.get("wtype") in PET_WEAPON_TYPE:
+            for w in weapons:
+                if w.get("wtype") == PET_WEAPON_TYPE[pet["wtype"]]:
+                    tie(pet, w)
 
 
 def link_ingredients(rows: list[dict]) -> None:

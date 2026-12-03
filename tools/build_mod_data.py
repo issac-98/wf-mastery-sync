@@ -14,12 +14,14 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "wf_mastery_sync" / "data" / "mods.json"
 
 MOD_GROUPS = {"Warframe Mod": "warframe", "Primary Mod": "primary", "Shotgun Mod": "shotgun",
-              "Secondary Mod": "secondary", "Melee Mod": "melee", "Stance Mod": "stance"}
+              "Secondary Mod": "secondary", "Melee Mod": "melee", "Stance Mod": "stance",
+              # 동반자·아크 (2026-12-03): 동반자 무기는 주무기·산탄총 모드를 씀
+              "Companion Mod": "companion", "Archwing Mod": "archwing", "Arch-Gun Mod": "archgun", "Arch-Melee Mod": "archmelee"}
 ARCANE_GROUPS = {"Warframe Arcane": "warframe", "Arcane": "warframe", "Primary Arcane": "primary",
                  "Bow Arcane": "primary", "Shotgun Arcane": "primary", "Secondary Arcane": "secondary",
                  "Melee Arcane": "melee"}
 GENERIC = {"warframe", "aura", "rifle", "assault rifle", "sniper", "bow", "primary", "shotgun", "pistol", "melee",
-           "thrown melee", ""}
+           "thrown melee", "companion", "archwing", "archgun", "archmelee", ""}
 RARITY = {"Common": "c", "Uncommon": "u", "Rare": "r", "Legendary": "l", "Peculiar": "p"}
 
 # 집정관 샤드 (색 이름은 게임 공식 한국어, 효과는 위키·WFCD 기준으로 옮김). [보통, 타우포지드]

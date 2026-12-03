@@ -24,6 +24,10 @@ MELEE_HOLSTER = {"MELEE", "FIST", "STAFF"}
 PRIMARY_HOLSTER = {"BOW", "SNIPER", "RIFLE"}
 NECRAMECHS = {"Bonewidow", "Voidrig"}
 WTYPE = {"melee": "근접", "primary": "주무기", "secondary": "권총"}
+# 사용자 확인 (2026-12-03): 섀터드 래쉬는 모드를 낌 (근접), 템플의 리지는 WFCD 익절 목록에 없어서 직접 넣음 (주무기 소총 모드)
+FORCE_GROUP = {"Shattered Lash": "melee", "Shattered Lash Prime": "melee"}
+EXTRA = [{"en": "Lizzie", "ko": "리지", "frame": "Temple", "frameFull": "Temple", "frameKo": "템플", "variant": "기본",
+          "group": "primary", "stance": False, "wtype": "소총", "note": "", "image": ""}]
 HOLSTER_KO = {"BOW": "활", "SNIPER": "저격총", "FIST": "너클·클로", "STAFF": "스태프", "ARM_MOUNTED": "권총", "SMG": "기관단총"}
 
 
@@ -69,6 +73,8 @@ def main() -> None:
                 group, note = "primary", ""
             else:
                 group, note = "secondary", ""
+            if m["name"] in FORCE_GROUP:
+                group, note = FORCE_GROUP[m["name"]], ""
             wtype = HOLSTER_KO.get(holster) or WTYPE.get(group) or "익절 무기"
             if group == "melee" and holster == "MELEE":
                 wtype = "근접"
@@ -78,6 +84,7 @@ def main() -> None:
                 "group": group, "stance": any("STANCE" in t for t in tags), "wtype": wtype, "note": note,
                 "image": m.get("imageName") or "",
             })
+    out += [e for e in EXTRA if e["en"] not in seen]
     out.sort(key=lambda x: (x["frame"], x["variant"] != "기본", x["en"]))
     OUT.write_text(json.dumps({"curatedAt": date.today().isoformat(), "items": out}, ensure_ascii=False, indent=0),
                    encoding="utf-8")

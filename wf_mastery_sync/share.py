@@ -28,9 +28,11 @@ import urllib.request
 from . import __version__, net, paths
 
 BOARDS = ("build", "qna", "tips", "bug")
-SLOTS = ("warframe", "primary", "secondary", "melee")
+SLOTS = ("warframe", "primary", "secondary", "melee",
+         "companion", "companion_weapon", "archwing", "archweapon", "archmelee")  # 동반자·아크: 서버 설정 v11부터
+SLOT_GROUPS = {"pet": ("companion", "companion_weapon"), "arch": ("archwing", "archweapon", "archmelee")}  # 목록 '동반자'·'아크' 거르기
 SHARD_COLORS = ("red", "yellow", "blue", "green", "purple", "orange")
-MOD_SLOTS = ("aura", "stance", "exilus")          # + 일반 칸 0~7
+MOD_SLOTS = ("aura", "stance", "exilus")          # + 일반 칸 0~7 (동반자는 0~9)
 POLARITIES = ("mad", "vaz", "nar", "zen", "una", "pen", "umb", "any")
 POST_COLS = ("id,created_at,updated_at,board,author,author_mr,author_id,is_admin,title,body,item_key,item_name,slot,"
              "mods,arcanes,shards,forma,link,likes,comment_count,pinned,solved")
@@ -316,9 +318,9 @@ def clean_payload(p: dict, board: str = "build") -> dict:
                     slot = m.get("s")
                     if isinstance(slot, str) and slot.isdigit():
                         slot = int(slot)
-                    if (slot in MOD_SLOTS or (isinstance(slot, int) and not isinstance(slot, bool) and 0 <= slot <= 7)) \
+                    if (slot in MOD_SLOTS or (isinstance(slot, int) and not isinstance(slot, bool) and 0 <= slot <= 9)) \
                             and slot not in used:
-                        e["s"] = slot  # 게임의 몇 번째 칸인지 (오라·스탠스·엑실러스·일반 0~7)
+                        e["s"] = slot  # 게임의 몇 번째 칸인지 (오라·스탠스·엑실러스·일반 0~7, 동반자 0~9)
                         used.add(slot)
                         if m.get("sp") in POLARITIES:
                             e["sp"] = m["sp"]  # 그 칸의 극성 (포르마)
@@ -476,6 +478,8 @@ def list_posts(board: str | None = None, item: str | None = None, slot: str | No
         params["item_key"] = "eq." + item.strip().lower()
     if slot in SLOTS:
         params["slot"] = "eq." + slot
+    elif slot in SLOT_GROUPS:
+        params["slot"] = f"in.({','.join(SLOT_GROUPS[slot])})"
     if mine:
         params["author_id"] = "eq." + my_id()
     words = _Q_BAD.sub(" ", q or "").split()

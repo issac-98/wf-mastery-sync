@@ -65,6 +65,8 @@ def main() -> None:
             it["fr"] = [r["frame"].get("key") or "", r["frame"].get("ko") or "", r["frame"].get("variant") or ""]
         if r.get("exalted"):  # 워프레임 → 고유 무기들
             it["ex"] = [[x["key"], x["ko"]] for x in r["exalted"]]
+        if r.get("pair"):  # 동반자 ↔ 동반자 무기
+            it["pr"] = [[x["key"], x["ko"]] for x in r["pair"]]
         if r["slot"] == "exalted":  # 숙련도 없음. 모드 종류 g(melee·primary·secondary, 없으면 빌드 안 됨), 스탠스 가능 st
             it.update({"img": r.get("image"), "g": r.get("group") or "", "x": "nomastery"})
             if r.get("stance"):

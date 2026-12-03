@@ -2,12 +2,17 @@
 // 커뮤니티 탭 (빌드 · 질문·답변 · 공략·팁) + 상세 패널의 '커뮤니티 글'
 (() => {
   const { api, toast, esc, josa, $, $$, showModal, hideModals } = window.WF;
-  const SLOT_KO = { warframe: "워프레임", primary: "주무기", secondary: "보조무기", melee: "근접무기" };
+  const SLOT_KO = { warframe: "워프레임", primary: "주무기", secondary: "보조무기", melee: "근접무기",
+    companion: "동반자", companion_weapon: "동반자 무기", archwing: "아크윙", archweapon: "아크건", archmelee: "아크 근접" };
   const BOARD_KO = { build: "빌드", qna: "질문·답변", tips: "공략·팁", bug: "버그 신고" };
   const POL = { mad: "V", vaz: "D", nar: "—", zen: "Z", una: "Ω", pen: "Y", umb: "U", any: "✱", uni: "✱", aur: "✱" };
   const POL_KO = { "": "극성 없음", mad: "마두라이", vaz: "바자린", nar: "나라몬", zen: "제누릭", una: "우나이루", pen: "펜자가", umb: "움브라", any: "만능 (옴니)" };
   const SLOT_POLS = ["", "mad", "vaz", "nar", "zen", "una", "pen", "umb", "any"];
   const NORMAL = ["0", "1", "2", "3", "4", "5", "6", "7"];
+  const NORMAL10 = [...NORMAL, "8", "9"];
+  // 동반자·아크(서버 설정 v11): 오라·엑실러스·아케인 없이 일반 칸만 (동반자 10칸, 나머지 8칸)
+  const PLAIN = new Set(["companion", "companion_weapon", "archwing", "archweapon", "archmelee"]);
+  const normalKeys = (kind) => (kind === "companion" ? NORMAL10 : NORMAL);
   const SLOT_NAME = { aura: "오라", stance: "스탠스", exilus: "엑실러스", arc0: "아케인", arc1: "아케인" };
   let ST = null;          // {enabled, me:{id, author:{name,mr}|null, mode:"pc"|"account"}, admin}
   let MODS = null;        // {mods, arcanes, shards}
@@ -48,8 +53,9 @@
   const topKind = (itemSlot) => (itemSlot === "warframe" ? "aura" : itemSlot === "melee" ? "stance" : null);
   const exaltedRow = (key) => (window.WF.items() || []).find((r) => r.key === key && r.slot === "exalted");
   const kindOf = (slot, key) => (slot === "melee" && exaltedRow(key) && !exaltedRow(key).stance ? "melee-x" : slot);
-  const arcCount = (itemSlot) => (itemSlot === "warframe" ? 2 : 1);
-  const slotKeys = (itemSlot) => [...(topKind(itemSlot) ? [topKind(itemSlot)] : []), "exilus", ...NORMAL];
+  const arcCount = (itemSlot) => (PLAIN.has(itemSlot) ? 0 : itemSlot === "warframe" ? 2 : 1);
+  const slotKeys = (itemSlot) => (PLAIN.has(itemSlot) ? normalKeys(itemSlot)
+    : [...(topKind(itemSlot) ? [topKind(itemSlot)] : []), "exilus", ...NORMAL]);
   const slotLabel = (k) => SLOT_NAME[k] || `${Number(k) + 1}번 칸`;
 
   // 이 칸에 이 모드를 넣을 수 있나
@@ -78,7 +84,7 @@
       const d = modByName(m.n);
       let k = null;
       if (top && d && fits(top, d) && !slots[top]) k = top;
-      else if (!(d?.a || d?.g === "stance")) k = NORMAL.find((x) => !slots[x]) || (!slots.exilus && d?.x ? "exilus" : null);
+      else if (!(d?.a || d?.g === "stance")) k = normalKeys(itemSlot).find((x) => !slots[x]) || (!PLAIN.has(itemSlot) && !slots.exilus && d?.x ? "exilus" : null);
       if (k) { slots[k] = { n: m.n, r: m.r }; if (m.sp) pol[k] = m.sp; } else extra.push(m);
     }
     return { slots, pol, extra };
@@ -167,6 +173,7 @@
   function boardHtml(slots, pol, arcs, itemSlot, editable, activeKey) {
     const top = topKind(itemSlot);
     const n = arcCount(itemSlot);
+    if (PLAIN.has(itemSlot)) return normalKeys(itemSlot).map((k) => slotHtml(k, slots[k], pol[k], editable, activeKey === k)).join("");
     const cells = [
       top ? slotHtml(top, slots[top], pol[top], editable, activeKey === top) : `<div class="slot spacer" aria-hidden="true"></div>`,
       slotHtml("exilus", slots.exilus, pol.exilus, editable, activeKey === "exilus"),
@@ -498,7 +505,8 @@
       return { key: row.key, name: row.ko || row.en, slot: row.group, kind: kindOf(row.group, row.key), en: row.en, wtype: row.wtype || "",
         maxRank: 30, exalted: true, stance: !!row.stance, frame: row.frame?.ko || "" };
     }
-    return { key: row.key, name: row.ko || row.en, slot: row.slot, kind: kindOf(row.slot, row.key), en: row.en, wtype: row.wtype || "",
+    const slot = row.slot === "archweapon" && row.wtype === "아크 근접" ? "archmelee" : row.slot;  // 아크 근접은 모드가 달라서 따로
+    return { key: row.key, name: row.ko || row.en, slot, kind: kindOf(slot, row.key), en: row.en, wtype: row.wtype || "",
       maxRank: row.maxRank || 30 };
   }
 
@@ -597,6 +605,11 @@
       return [it.slot];
     }
     if (it.slot === "warframe") return ["warframe"];
+    if (it.slot === "companion") return ["companion"];
+    if (it.slot === "companion_weapon") return /산탄/.test(it.wtype) ? ["shotgun", "riven"] : ["primary", "shotgun", "riven"];
+    if (it.slot === "archwing") return ["archwing"];
+    if (it.slot === "archweapon") return ["archgun", "riven"];
+    if (it.slot === "archmelee") return ["archmelee"];
     if (it.slot === "secondary") return ["secondary", "riven"];
     if (it.slot === "melee") return ["melee", "stance", "riven"];
     if (/산탄/.test(it.wtype)) return ["shotgun", "riven"];
@@ -667,9 +680,9 @@
     listEl.hidden = false;
   }
 
-  // 빌드 대상: 워프레임·주무기·보조무기·근접무기 + 모드를 끼는 익절 무기. 워프레임 이름으로도 찾음 (예: '발키르' → 발키르 탈론즈)
+  // 빌드 대상: 워프레임·주무기·보조무기·근접무기·동반자·동반자 무기·아크윙·아크건·아크 근접 + 모드를 끼는 익절 무기. 워프레임 이름으로도 찾음 (예: '발키르' → 발키르 탈론즈)
   const buildable = (r) => SLOT_KO[r.slot] || (r.slot === "exalted" && r.group);
-  const kindLabel = (r) => (r.slot === "exalted" ? `익절 · ${r.frame?.ko || ""}` : SLOT_KO[r.slot]);
+  const kindLabel = (r) => (r.slot === "exalted" ? `익절 · ${r.frame?.ko || ""}` : r.slot === "archweapon" && r.wtype === "아크 근접" ? SLOT_KO.archmelee : SLOT_KO[r.slot]);
   function renderItemFilters() {
     const sel = $("#beItemType");
     const slot = $("#beItemSlot").value;
@@ -735,7 +748,8 @@
     const d = modByName(n);
     if (!k || !fits(k, d)) return;
     edit.slots[k] = { n, r: d?.m ?? undefined };
-    const next = NORMAL.includes(k) ? NORMAL.find((x) => !edit.slots[x]) : null;
+    const ks = normalKeys(edit.item.kind);
+    const next = ks.includes(k) ? ks.find((x) => !edit.slots[x]) : null;
     if (next) openPick(next);  // 일반 칸이면 다음 빈 칸으로 이어서
     else closePick();
   }
@@ -1028,7 +1042,7 @@
       if (top && fits(top, d) && !edit.slots[top]) k = top;                                   // 오라·스탠스
       else if (weapon ? m.side && fits("exilus", d) && !edit.slots.exilus                    // 무기: 아케인 아래 오른쪽 칸 = 엑실러스
         : m.row === 0 && later && fits("exilus", d) && !edit.slots.exilus) k = "exilus";        // 워프레임: 맨 윗줄 = 엑실러스
-      else if (fits("0", d)) k = NORMAL.find((x) => !edit.slots[x]) || (fits("exilus", d) && !edit.slots.exilus ? "exilus" : null);
+      else if (fits("0", d)) k = normalKeys(edit.item.kind).find((x) => !edit.slots[x]) || (!PLAIN.has(edit.item.kind) && fits("exilus", d) && !edit.slots.exilus ? "exilus" : null);
       if (k) { edit.slots[k] = { n: m.n, r: m.m ?? undefined }; added++; } else left.push(d?.k || m.n);
     }
     for (const a of arcPicks) {

@@ -315,6 +315,8 @@
       <button type="button" data-v="primary">주무기</button>
       <button type="button" data-v="secondary">보조무기</button>
       <button type="button" data-v="melee">근접무기</button>
+      <button type="button" data-v="pet">동반자</button>
+      <button type="button" data-v="arch">아크</button>
     </div>
     <select id="bSort" aria-label="정렬"><option value="new">최신순</option><option value="likes">추천 많은 순</option></select>
     <label class="check inline"><input type="checkbox" id="bMine"> 내 글만</label>
@@ -344,7 +346,8 @@
         <div class="be-item-filter">
           <select id="beItemSlot" aria-label="종류"><option value="">종류: 전체</option><option value="warframe">워프레임</option>
             <option value="primary">주무기</option><option value="secondary">보조무기</option><option value="melee">근접무기</option>
-            <option value="exalted">익절 무기</option></select>
+            <option value="exalted">익절 무기</option><option value="companion">동반자</option><option value="companion_weapon">동반자 무기</option>
+            <option value="archwing">아크윙</option><option value="archweapon">아크건·아크 근접</option></select>
           <select id="beItemType" aria-label="무기 유형"><option value="">유형: 전체</option></select>
         </div>
         <input id="beItemQ" placeholder="이름·워프레임 이름으로 찾기 (한글·영문)" role="combobox" aria-expanded="false" aria-controls="beItemList">

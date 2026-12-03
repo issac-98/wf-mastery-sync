@@ -427,9 +427,12 @@
     const frameRel = it.fr ? `<h3>워프레임</h3><div class="toggles">${frameBtn(it)}<span class="fine">의 고유 무기예요${it.s === "exalted" ? " (숙련도 없음, 워프레임 랭크를 따라가요)" : ""}.</span></div>` : "";
     const exRel = (it.ex || []).filter(([k]) => BYKEY[k]).length
       ? `<h3>고유 무기 (익절)</h3><div class="toggles">${it.ex.filter(([k]) => BYKEY[k]).map(([k, ko]) => `<button type="button" class="btn small" data-goto="${esc(k)}">${esc(ko)} ›</button>`).join("")}</div>` : "";
-    if (!pending.length && !needs.length) return frameRel + exRel;
+    // 동반자 ↔ 동반자 무기 바로 가기
+    const prRel = (it.pr || []).filter(([k]) => BYKEY[k]).length
+      ? `<h3>${it.s === "companion" ? "쓰는 무기" : "이 무기를 쓰는 동반자"}</h3><div class="toggles">${it.pr.filter(([k]) => BYKEY[k]).map(([k, ko]) => `<button type="button" class="btn small" data-goto="${esc(k)}">${esc(ko)} ›</button>`).join("")}</div>` : "";
+    if (!pending.length && !needs.length) return frameRel + exRel + prRel;
     const link = ([k, ko, n]) => `<button type="button" class="btn small" data-goto="${esc(k)}">${esc(ko)}${n > 1 ? ` ×${n}` : ""}</button>`;
-    return `${frameRel}${exRel}<h3>다른 무기와의 관계</h3>
+    return `${frameRel}${exRel}${prRel}<h3>다른 무기와의 관계</h3>
       ${pending.length ? `<div class="keep-box"><b>팔지 마세요</b> — ${pending.map(([, ko, n]) => esc(ko) + (n > 1 ? ` (${n}개)` : "")).join(", ")} 만들 때 재료로 들어가요.</div>` : ""}
       ${needs.length ? `<div class="toggles">만들려면: ${needs.map(link).join("")}</div>` : ""}`;
   }
@@ -1260,12 +1263,17 @@
     renderCrop();
   }
   // ------------------------------------------------------------------ 빌드 글쓰기 (PC builds.js 와 같은 칸 규칙, 같은 저장 모양)
-  // 글의 mods = [{n: 영문 이름, s: 칸("aura"|"stance"|"exilus"|0~7), r: 랭크, sp: 칸 극성}], arcanes = [{n}], shards = [{c, s, t}]
-  const BSLOT_KO = { warframe: "워프레임", primary: "주무기", secondary: "보조무기", melee: "근접무기" };
+  // 글의 mods = [{n: 영문 이름, s: 칸("aura"|"stance"|"exilus"|0~7, 동반자 0~9), r: 랭크, sp: 칸 극성}], arcanes = [{n}], shards = [{c, s, t}]
+  const BSLOT_KO = { warframe: "워프레임", primary: "주무기", secondary: "보조무기", melee: "근접무기",
+    companion: "동반자", companion_weapon: "동반자 무기", archwing: "아크윙", archweapon: "아크건", archmelee: "아크 근접" };
   const POL_KO = { "": "극성 없음", mad: "마두라이 (V)", vaz: "바자린 (D)", nar: "나라몬 (—)", zen: "제누릭 (Z)", una: "우나이루 (Ω)",
     pen: "펜자가 (Y)", umb: "움브라 (U)", any: "만능 (✱)" };
   const SLOT_POLS = ["", "mad", "vaz", "nar", "zen", "una", "pen", "umb", "any"];
   const NORMAL = ["0", "1", "2", "3", "4", "5", "6", "7"];
+  const NORMAL10 = [...NORMAL, "8", "9"];
+  // 동반자·아크(서버 설정 v11): 오라·엑실러스·아케인 없이 일반 칸만 (동반자 10칸, 나머지 8칸) — PC builds.js 와 같음
+  const PLAIN = new Set(["companion", "companion_weapon", "archwing", "archweapon", "archmelee"]);
+  const normalKeys = (sl) => (sl === "companion" ? NORMAL10 : NORMAL);
   const SLOT_NAME = { aura: "오라", stance: "스탠스", exilus: "엑실러스" };
   const WR = { id: null, board: "qna", item: null, slots: {}, pol: {}, extra: [], arcs: [], shards: [], reactor: true, active: null,
     imgsChanged: false, link: "" };
@@ -1288,8 +1296,8 @@
   // 칸 모양(kind): 보통은 글의 slot. 익절 근접 무기(스탠스 칸 없음)는 "melee-x" (PC builds.js 의 kindOf 와 같음)
   const topKind = (sl) => (sl === "warframe" ? "aura" : sl === "melee" ? "stance" : null);
   const kindOf = (slot, key) => (slot === "melee" && BYKEY[key]?.s === "exalted" && !BYKEY[key].st ? "melee-x" : slot);
-  const arcCount = (sl) => (sl === "warframe" ? 2 : 1);
-  const slotKeys = (sl) => [...(topKind(sl) ? [topKind(sl)] : []), "exilus", ...NORMAL];
+  const arcCount = (sl) => (PLAIN.has(sl) ? 0 : sl === "warframe" ? 2 : 1);
+  const slotKeys = (sl) => (PLAIN.has(sl) ? normalKeys(sl) : [...(topKind(sl) ? [topKind(sl)] : []), "exilus", ...NORMAL]);
   const slotLabel = (k) => (k.startsWith("arc") ? "아케인" : SLOT_NAME[k] || `${Number(k) + 1}번 칸`);
   function fits(k, d) {  // 이 칸에 이 모드를 넣을 수 있나
     if (!d) return false;
@@ -1313,7 +1321,7 @@
       const d = modBy(m.n);
       let k = null;
       if (top && d && fits(top, d) && !slots[top]) k = top;
-      else if (!(d?.a || d?.g === "stance")) k = NORMAL.find((x) => !slots[x]) || (!slots.exilus && d?.x ? "exilus" : null);
+      else if (!(d?.a || d?.g === "stance")) k = normalKeys(sl).find((x) => !slots[x]) || (!PLAIN.has(sl) && !slots.exilus && d?.x ? "exilus" : null);
       if (k) { slots[k] = { n: m.n, r: m.r }; if (m.sp) pol[k] = m.sp; } else extra.push(m);
     }
     return { slots, pol, extra };
@@ -1353,11 +1361,16 @@
   const itemInfo = (it) => (it.s === "exalted"  // 익절 무기: 글의 slot 은 모드 종류, 수용량은 워프레임 랭크(30)
     ? { key: it.k, name: it.ko || it.en, slot: it.g, kind: kindOf(it.g, it.k), en: it.en, wtype: it.w || "", maxRank: 30,
       exalted: true, stance: !!it.st, frame: it.fr?.[1] || "" }
-    : { key: it.k, name: it.ko || it.en, slot: it.s, kind: it.s, en: it.en, wtype: it.w || "",
-    maxRank: (it.s === "warframe" ? it.b?.mx : it.mx) || 30 });
+    : ((sl) => ({ key: it.k, name: it.ko || it.en, slot: sl, kind: sl, en: it.en, wtype: it.w || "",
+      maxRank: (it.s === "warframe" ? it.b?.mx : it.mx) || 30 }))(it.s === "archweapon" && it.w === "아크 근접" ? "archmelee" : it.s));  // 아크 근접은 모드가 달라서 따로
   function modGroups(it) {
     if (it.exalted) return it.slot === "melee" ? (it.stance ? ["melee", "stance"] : ["melee"]) : [it.slot];  // 리벤 없음
     if (it.slot === "warframe") return ["warframe"];
+    if (it.slot === "companion") return ["companion"];
+    if (it.slot === "companion_weapon") return /산탄/.test(it.wtype) ? ["shotgun", "riven"] : ["primary", "shotgun", "riven"];
+    if (it.slot === "archwing") return ["archwing"];
+    if (it.slot === "archweapon") return ["archgun", "riven"];
+    if (it.slot === "archmelee") return ["archmelee"];
     if (it.slot === "secondary") return ["secondary", "riven"];
     if (it.slot === "melee") return ["melee", "stance", "riven"];
     if (/산탄/.test(it.wtype)) return ["shotgun", "riven"];
@@ -1416,8 +1429,8 @@
     $("#wModN").textContent = `${keys.filter((k) => WR.slots[k]).length}/${keys.length}`;
     const top = topKind(it.kind), n = arcCount(it.kind);
     const spacer = `<div class="ms spacer" aria-hidden="true"></div>`;
-    $("#wSlots").innerHTML = [top ? msCell(top) : spacer, msCell("exilus"), ...[0, 1].map((i) => (i < n ? arcCell(i) : spacer)),
-      ...NORMAL.map(msCell)].join("");
+    $("#wSlots").innerHTML = PLAIN.has(it.kind) ? normalKeys(it.kind).map(msCell).join("")
+      : [top ? msCell(top) : spacer, msCell("exilus"), ...[0, 1].map((i) => (i < n ? arcCell(i) : spacer)), ...NORMAL.map(msCell)].join("");
     const cap = capacity(WR.slots, WR.pol, it.kind, WR.reactor, it.maxRank);
     const over = cap.left < 0;
     $("#wCap").innerHTML = `<div class="w-cap"><span>수용량 <b class="${over ? "over" : ""}">${cap.left}</b> / ${cap.total}
@@ -1441,7 +1454,7 @@
         <select class="w-stat" data-ss="${i}" aria-label="샤드 ${i + 1} 효과" ${s.c ? "" : "disabled hidden"}>${stats.map((x) => `<option value="${esc(x.id)}" ${x.id === s.s ? "selected" : ""}>${esc(x.name)} ${esc(x.v[s.t ? 1 : 0])}</option>`).join("")}</select></div>`;
     }).join("");
   }
-  // 빌드 대상: 워프레임·주무기·보조무기·근접무기 + 모드를 끼는 익절 무기. 종류·유형 드롭다운으로 추리고, 워프레임 이름으로도 찾음
+  // 빌드 대상: 워프레임·주무기·보조무기·근접무기·동반자·동반자 무기·아크윙·아크건·아크 근접 + 모드를 끼는 익절 무기. 종류·유형 드롭다운으로 추리고, 워프레임 이름으로도 찾음
   const buildable = (it) => BSLOT_KO[it.s] || (it.s === "exalted" && it.g);
   function renderItemFilters() {
     const sel = $("#wItemType"), slot = $("#wItemSlot").value;
@@ -1458,7 +1471,7 @@
     if (list.hidden) return;
     let rows = ITEMS.filter((it) => buildable(it) && (!slot || it.s === slot) && (!type || it.w === type) && (!q || hitName(it, q)));
     if (!q) rows = [...rows].sort((a, b) => a.ko.localeCompare(b.ko, "ko"));
-    const label = (it) => (it.s === "exalted" ? `익절 · ${it.fr?.[1] || ""}` : BSLOT_KO[it.s]);
+    const label = (it) => (it.s === "exalted" ? `익절 · ${it.fr?.[1] || ""}` : it.s === "archweapon" && it.w === "아크 근접" ? BSLOT_KO.archmelee : BSLOT_KO[it.s]);
     list.innerHTML = rows.slice(0, 60).map((it) => `<button type="button" class="w-row" data-witem="${esc(it.k)}"><b>${esc(it.ko || it.en)}</b>
       <span>${esc(it.en)} · ${esc(label(it))}${it.w && it.s !== "warframe" ? ` · ${esc(it.w)}` : ""}</span></button>`).join("")
       + (rows.length > 60 ? `<div class="fine w-empty">${rows.length - 60}개 더 있어요. 이름이나 유형으로 더 추려 주세요.</div>` : "")
@@ -1525,7 +1538,8 @@
     const k = WR.active, d = modBy(n);
     if (!k || !fits(k, d)) return;
     WR.slots[k] = { n, r: d?.m };
-    const next = NORMAL.includes(k) ? NORMAL.find((x) => !WR.slots[x]) : null;
+    const ks = normalKeys(WR.item.kind);
+    const next = ks.includes(k) ? ks.find((x) => !WR.slots[x]) : null;
     if (next) {  // 일반 칸이면 다음 빈 칸으로 이어서 (그만 넣으려면 ×)
       renderBuild();
       WR.active = next;

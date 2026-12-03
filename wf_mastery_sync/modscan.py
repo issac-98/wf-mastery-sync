@@ -170,13 +170,17 @@ SIDE_X = 0.8  # 무기 화면: 이보다 오른쪽 칸(아케인 아래) = 엑�
 _LATIN = re.compile(r"[^a-z0-9]+")
 
 
-def find_item(text: str) -> dict | None:
+BUILD_SLOTS = ("warframe", "primary", "secondary", "melee")
+ALL_BUILD_SLOTS = BUILD_SLOTS + ("companion", "companion_weapon", "archwing", "archweapon")  # 동반자·아크 (서버 설정 v11)
+
+
+def find_item(text: str, slots: tuple = BUILD_SLOTS) -> dict | None:
     """화면 글자에서 워프레임·무기 이름 (가장 긴 것). 영문 이름은 낱말 단위로만 ('chubbo' 안의 'bo'는 무기 Bo가 아님)"""
     n = norm(text)
     words = " " + _LATIN.sub(" ", str(text or "").lower()) + " "
     best = None
     for it in load_curated()["items"]:
-        if it["slot"] not in ("warframe", "primary", "secondary", "melee"):  # 빌드 대상만
+        if it["slot"] not in slots:  # 빌드 대상만
             continue
         for name in [it.get("ko", ""), it["en"], *it.get("alias", [])]:
             k = norm(name)

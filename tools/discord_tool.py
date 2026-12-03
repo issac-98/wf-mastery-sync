@@ -26,12 +26,12 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from wf_mastery_sync import net, paths, share  # noqa: E402
-from wf_mastery_sync.modscan import find_item  # noqa: E402
+from wf_mastery_sync.modscan import ALL_BUILD_SLOTS, find_item, norm  # noqa: E402
 
 API = "https://discord.com/api/v10"
 APP_ID = "1577176576003539066"  # 디스코드 앱 ID (공개)
 UA = "DiscordBot (https://github.com/issac-98/wf-mastery-sync, 1.0)"
-TEXT, FORUM = 0, 15
+TEXT, ANNOUNCE, FORUM = 0, 5, 15  # 일반 채널 · 공지 채널 · 포럼
 DONE_FILE = paths.user_dir() / "discord_imported.json"
 
 
@@ -108,7 +108,7 @@ def channels(d: Discord) -> list[dict]:
     out = []
     for g in d.get("/users/@me/guilds") or []:
         for c in d.get(f"/guilds/{g['id']}/channels") or []:
-            if c.get("type") in (TEXT, FORUM):
+            if c.get("type") in (TEXT, ANNOUNCE, FORUM):
                 out.append({**c, "guild": g["name"], "guild_id": g["id"]})
     return out
 
@@ -147,14 +147,48 @@ def forum_posts(d: Discord, forum: dict) -> list[dict]:
     return out
 
 
+def find_exalted(text: str, frame: dict | None) -> dict | None:
+    """익절 무기: 이름이 적혀 있거나('섀도우 클로'), '익절'과 워프레임 이름이 같이 있으면('단테 익절 무기') 그 워프레임의 것.
+    모드를 끼는 것(group 있음)만. 글의 slot 은 모드 종류(PC builds.js 와 같음)."""
+    from wf_mastery_sync.library import load_exalted
+    n, prime = norm(text), "프라임" in text or "prime" in text.lower()
+    ok = [e for e in load_exalted() if e.get("group")]
+    hits = sorted((e for e in ok if norm(e["ko"]) in n), key=lambda e: -len(norm(e["ko"])))
+    if frame:  # 다른 워프레임 글의 '섀도우 클로'(예: 애쉬 4번)는 익절 무기로 보지 않음
+        hits = [e for e in hits if e["frame"].lower() == frame["en"].lower()]
+    if not hits and frame and ("익절" in text or "무기" in text):  # "힐드린 무기 모딩"
+        hits = [e for e in ok if e["frame"].lower() == frame["en"].lower() and (e["variant"] == "프라임") == prime] \
+            or [e for e in ok if e["frame"].lower() == frame["en"].lower()]
+    if not hits:
+        return None
+    e = hits[0]
+    return {"en": e["en"], "ko": e["ko"], "slot": e["group"]}
+
+
+def find_build_item(text: str) -> dict | None:
+    """워프레임·무기·동반자·아크 + 익절 무기. 글의 slot: 아크 근접은 archmelee (모드가 달라서)"""
+    it = find_item(text, ALL_BUILD_SLOTS)
+    fr = it if it and it["slot"] == "warframe" else None
+    ex = find_exalted(text, fr)
+    if ex:
+        return ex
+    if it and it["slot"] == "archweapon" and it.get("wtype") == "아크 근접":
+        it = {**it, "slot": "archmelee"}
+    return it
+
+
 def candidate(m: dict, guild_id: str, channel_id: str) -> dict | None:
     content = str(m.get("content") or "").strip()
     title = (m.get("_title") or content.splitlines()[0] if content or m.get("_title") else "").strip()
-    if "빌드" not in title and "빌드" not in content[:80]:
-        return None
     imgs = [a["url"] for a in m.get("attachments") or [] if str(a.get("content_type", "")).startswith("image/")]
-    it = find_item(title) or find_item(content[:200])
+    imgs += [e["image"]["url"] for e in m.get("embeds") or [] if (e.get("image") or {}).get("url")]
+    it = find_build_item(title) or find_build_item(content[:200])
+    # '빌드'라는 말이 있거나, 사진 + 워프레임·무기 이름만 있는 글 (공지방처럼 '세바고스' + 사진)
+    if "빌드" not in title and "빌드" not in content[:80] and not (imgs and it):
+        return None
     body = content if m.get("_title") else "\n".join(content.splitlines()[1:]).strip()
+    if it and not m.get("_title") and norm(title) == norm(it.get("ko") or it["en"]):  # 이름만 적힌 글 → 제목 'xx 빌드'
+        title = f"{it.get('ko') or it['en']} 빌드"
     when = str(m.get("timestamp", ""))[:10]
     who = (m.get("author") or {}).get("global_name") or (m.get("author") or {}).get("username") or "?"
     return {"id": m["id"], "title": re.sub(r"\s+", " ", title)[:80] or "디스코드 빌드", "body": body, "who": who, "when": when,
@@ -192,7 +226,7 @@ def cmd_import(d: Discord) -> None:
     if not chs:
         sys.exit("봇이 볼 수 있는 채널이 없어요. 서버 설정에서 봇에게 그 채널 '채널 보기'·'메시지 기록 보기'를 허용해 주세요.")
     for i, c in enumerate(chs, 1):
-        print(f"{i:3}. [{c['guild']}] #{c['name']}{' (포럼)' if c['type'] == FORUM else ''}")
+        print(f"{i:3}. [{c['guild']}] #{c['name']}{' (포럼)' if c['type'] == FORUM else ' (공지)' if c['type'] == ANNOUNCE else ''}")
     ch = chs[pick("빌드가 올라와 있는 채널 번호: ", len(chs))]
     print("읽는 중…")
     try:
@@ -216,7 +250,7 @@ def cmd_import(d: Discord) -> None:
             return
         m = re.fullmatch(r"(\d+)\s*=\s*(.+)", s)
         if m and 1 <= int(m.group(1)) <= len(cands):
-            it = find_item(m.group(2))
+            it = find_build_item(m.group(2))
             cands[int(m.group(1)) - 1]["item"] = it
             print(f"  {m.group(1)}번 → {it['ko'] if it else '못 찾음 (다른 이름으로 해 보세요)'}")
             continue

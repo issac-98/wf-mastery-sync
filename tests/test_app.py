@@ -1425,14 +1425,15 @@ def test_share_multi_pc_link():
 
 
 def test_build_slots_payload():
-    """빌드: 게임처럼 칸 위치(오라·스탠스·엑실러스·일반 0~7)와 칸 극성을 저장"""
+    """빌드: 게임처럼 칸 위치(오라·스탠스·엑실러스·일반 0~7, 동반자 0~9)와 칸 극성을 저장"""
     from wf_mastery_sync import modscan, share
     p = share.clean_payload({"title": "t", "mods": [
         {"n": "Sprint Boost", "r": 5, "s": "aura", "sp": "nar"}, {"n": "Ice Spring", "r": 10, "s": "exilus", "sp": "vaz"},
-        {"n": "Streamline", "s": "3", "sp": "zzz"}, {"n": "Constitution", "s": 3}, {"n": "Vitality", "s": 8},
-        {"n": "Flow", "s": True}, "Intensify"]})
+        {"n": "Streamline", "s": "3", "sp": "zzz"}, {"n": "Constitution", "s": 3}, {"n": "Vitality", "s": 10},
+        {"n": "Flow", "s": True}, "Intensify", {"n": "Pack Leader", "s": 9}]})
     assert p["mods"] == [{"n": "Sprint Boost", "r": 5, "s": "aura", "sp": "nar"}, {"n": "Ice Spring", "r": 10, "s": "exilus", "sp": "vaz"},
-                         {"n": "Streamline", "s": 3}, {"n": "Constitution"}, {"n": "Vitality"}, {"n": "Flow"}, {"n": "Intensify"}]
+                         {"n": "Streamline", "s": 3}, {"n": "Constitution"}, {"n": "Vitality"}, {"n": "Flow"}, {"n": "Intensify"},
+                         {"n": "Pack Leader", "s": 9}]
     # 모드 자료: 소모량(d)·엑실러스(x) — 게임 화면 수치와 같은지 (로키: 9/74)
     md = {m["n"]: m for m in share.mod_data()["mods"] if m["g"] == "warframe"}
     assert md["Sprint Boost"]["d"] == -2 and md["Sprint Boost"].get("a") and md["Ice Spring"].get("x") and not md["Streamline"].get("x")

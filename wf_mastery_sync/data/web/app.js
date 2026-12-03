@@ -419,6 +419,7 @@
           ${r.maxRank === 40 ? `<p class="fine">프로필의 경험치는 최대 랭크를 찍은 뒤에도 계속 쌓여서, 30랭크까지만 정확히 알 수 있어요. 31~40랭크는 게임에서 확인하고 '40 찍음'을 눌러 주세요. 카드에서 바로 눌러도 돼요.</p>` : ""}</div>
         ${ingredientHTML(r)}
         ${r.frame?.key ? `<div class="d-sec"><h3>워프레임 고유 무기</h3><div class="d-box">${frameLink(r)}의 고유 무기예요.</div></div>` : ""}
+        ${r.pair?.length ? `<div class="d-sec"><h3>${r.slot === "companion" ? "쓰는 무기" : "이 무기를 쓰는 동반자"}</h3><div class="d-box">${r.pair.map((x) => `<button type="button" class="linklike" data-goto="${esc(x.key)}">${esc(x.ko)}</button>`).join(", ")}</div></div>` : ""}
         <div class="d-sec"><h3>정보</h3><dl class="kv">${kv.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}</dl></div>
         ${acqHTML(d.base)}`;
     }

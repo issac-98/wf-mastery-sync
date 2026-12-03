@@ -11,7 +11,7 @@
 - **커뮤니티·동기화**: Supabase(PostgREST) — 공개(publishable) 키만 쓰고, 쓰기는 전부 `supabase/setup.sql`의 `wf_…` 함수(SECURITY DEFINER)로.
 - **휴대폰 웹앱**: `docs/` (GitHub Pages: `main` 브랜치 `/docs`, 주소 https://issac-98.github.io/wf-mastery-sync/).
   PC와 같은 비밀번호로 연결해 컬렉션·체크·숙제·월드·커뮤니티·알림을 쓴다. 빌드 도구 없음(순수 HTML/JS/CSS).
-- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.14.1), Supabase 설정 **v10** (`supabase/setup.sql` 맨 위).
+- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.15.0), Supabase 설정 **v11** (`supabase/setup.sql` 맨 위).
 - UI·주석·커밋 설명은 한국어. 화면 문구는 쉬운 존댓말("~해요"), 컴퓨터를 잘 모르는 친구도 쓰게 선택지는 적게.
 
 ## 명령 (윈도우)
@@ -88,6 +88,16 @@ python tools\build_exalted.py <export-plus 폴더> <WFCD json 폴더>  :: data\e
   리벤 없음, 수용량 30랭크. 모드를 못 끼는 것(윕클로 등 `POWER_WEAPON_LITE`)·네크라메크 무기는 빌드 대상에서 뺌.
   빌드 글쓰기 '워프레임·무기' 고르기에 종류·유형 드롭다운.
 
+- 2.15.0 동반자·아크 빌드 (설정 v11): 글 slot에 `companion`·`companion_weapon`·`archwing`·`archweapon`·`archmelee`
+  (아크 근접 = 컬렉션은 `archweapon` 행 + wtype '아크 근접', 글은 모드가 달라서 `archmelee`). 칸은 일반 칸만(동반자 0~9, 나머지 0~7),
+  오라·엑실러스·아케인·샤드 없음 — PC `builds.js`·휴대폰 `docs/app.js`의 `PLAIN`·`normalKeys`, `share.clean_payload`는 칸 0~9.
+  모드 그룹(`build_mod_data.py`): `companion`(Companion Mod 전부), `archwing`·`archgun`·`archmelee`; 동반자 무기는 주무기·산탄총 모드.
+  목록 거르기 `pet`·`arch`(`share.SLOT_GROUPS`, `in.(…)`). 컬렉션 `library.link_companions`: 센티널 → 기본 무기(`SENTINEL_WEAPON`),
+  MOA·하운드 → 그 종류 무기 전부 (행의 `pair`, 휴대폰 `pr`). 익절: 템플 리지(`Lizzie`, WFCD 목록에 없어서 `build_exalted.EXTRA`, 주무기)·
+  섀터드 래쉬(`FORCE_GROUP` 근접) — 사용자 확인. 하루 글 30개 제한은 없앰(사용자 결정, 댓글 200개 제한은 그대로).
+  설정 v11에 나눔 게시판 `give`도 허용해 둠 (화면은 아직).
+  예전 버전에서 동반자 글은 칸 모양이 워프레임식으로 보이고 9·10번 칸 모드가 빠져 보임 (글은 그대로).
+
 ## 그다음 작업 순서 (사용자와 정함, 2026-12-01)
 
 1. ~~휴대폰 빌드 올리기~~ (위)
@@ -122,6 +132,16 @@ python tools\build_exalted.py <export-plus 폴더> <WFCD json 폴더>  :: data\e
 
 남은 순서:
 1. 사용자와 함께 `.venv\Scripts\python.exe tools\discord_tool.py import` 로 예전 빌드 가져오기 (Terminal 탭에서, 토큰은 사용자가 직접).
+   대상: 친구 서버 `#워프레임-공지방`(글쓴이 '전문' 등, 빌드라는 말 없이 '이름 + 사진'). 가져오기는 '빌드'라는 말이 있거나
+   사진 + 워프레임·무기·동반자·아크 이름이 있는 글을 잡음. 70개 중 47번(애쉬프라임 오벡스 ver)은 `47=애쉬`로 고쳐야 함.
+   **설정 v11을 Supabase에 먼저 실행해야** 동반자·아크 글이 올라가고 30개 제한이 풀림.
+
+사용자가 정한 다음 순서 (2026-12-03):
+1. 휴대폰 로그인을 '게임 닉네임(아이디) + 비밀번호'로 — 지금은 24자리 계정 번호 + 비밀번호. 계정 번호는 서버가 관리.
+2. 디스코드 `/다운로드` — 최신 PC zip·안드로이드 APK 릴리스 링크.
+3. 안드로이드 앱 업데이트를 앱 안에서 받아 '설치' 한 번으로 (완전 자동은 안드로이드가 막음, 웹 부분은 이미 자동).
+4. 나눔 게시판 (서버는 v11에서 `give` 허용).
+- 주조소·소지품 목록은 공식 API가 없고 메모리·패킷 읽기는 금지라 안 함 (화면 읽기로만 가능, 사용자에게 설명함).
 
 그 밖에 남은 것:
 - 안드로이드 앱 1.0.0: 사용자 시험 후 `gh workflow run android.yml -f release_tag=<최신 태그>` 로 릴리스에 APK 첨부 (사용자가 '시험 후 붙여 줘').

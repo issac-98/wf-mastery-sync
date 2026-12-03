@@ -164,10 +164,10 @@
 "frameFull": "Gara",
 "frameKo": "가라",
 "variant": "기본",
-"group": "",
+"group": "melee",
 "stance": false,
-"wtype": "익절 무기",
-"note": "장착한 근접 무기의 모드를 따라가요",
+"wtype": "근접",
+"note": "",
 "image": "GlassShank.png"
 },
 {
@@ -177,10 +177,10 @@
 "frameFull": "Gara Prime",
 "frameKo": "가라 프라임",
 "variant": "프라임",
-"group": "",
+"group": "melee",
 "stance": false,
-"wtype": "익절 무기",
-"note": "장착한 근접 무기의 모드를 따라가요",
+"wtype": "근접",
+"note": "",
 "image": "GlassShank.png"
 },
 {
@@ -351,6 +351,19 @@
 "wtype": "근접",
 "note": "",
 "image": "SevagothShadowPrimeClaws.png"
+},
+{
+"en": "Lizzie",
+"ko": "리지",
+"frame": "Temple",
+"frameFull": "Temple",
+"frameKo": "템플",
+"variant": "기본",
+"group": "primary",
+"stance": false,
+"wtype": "소총",
+"note": "",
+"image": ""
 },
 {
 "en": "Dex Pixia",
