@@ -1116,6 +1116,22 @@ class FakeRest:
             raise share.ShareError("알 수 없는 게시판이에요")
         if name == "wf_set_images" and not self.v4:
             raise share.ShareError("커뮤니티 서버 설정이 아직 안 됐어요 (만든 사람이 setup.sql을 실행해야 해요).")
+        if name == "wf_set_login":  # setup.sql v12: 비밀번호를 정한 본인만, 남이 쓰는 닉네임이면 false
+            import hashlib
+            aid, nm = a["p_account_id"].strip().lower(), a["p_name"].strip().lower()[:40]
+            h = hashlib.sha256(("wf-mastery-sync/account/v1/" + aid).encode()).hexdigest()
+            acc = self.accounts.get(h)
+            if not acc or acc["owner"] != self.key(a["p_secret"]):
+                raise share.ShareError("비밀번호를 정한 계정만 등록할 수 있어요")
+            acc["id"] = aid
+            if nm and any(v.get("login") == nm for k2, v in self.accounts.items() if k2 != h):
+                return False
+            if nm:
+                acc["login"] = nm
+            return True
+        if name == "wf_find_login":
+            nm = a["p_name"].strip().lower()
+            return next((v["id"] for v in self.accounts.values() if v.get("login") == nm and v.get("id")), None)
         if name == "wf_link_account":  # setup.sql 의 wf_link_account 와 같은 동작 (계정 하나에 비밀번호 하나)
             ko, kn = self.key(a["p_old"]), self.key(a["p_new"])
             acc = self.accounts.get(a["p_account"])
@@ -1419,6 +1435,33 @@ def test_share_multi_pc_link():
         # 같은 비밀번호라도 워프레임 계정이 다르면 다른 사람
         assert share.account_secret("505875fb1a4d80894a000000", "pw1234") != share.account_secret("505875fb1a4d80894a000001", "pw1234")
         assert share.account_secret("505875FB1A4D80894A000000", "pw1234") == share.account_secret("505875fb1a4d80894a000000", " pw1234")
+    finally:
+        share._req = old
+        os.environ.pop("WFMS_SHARE_REST", None)
+
+
+def test_login_name_register():
+    """휴대폰 닉네임 로그인 (설정 v12): PC가 동기화 뒤 '닉네임 → 계정 번호' 등록, 남이 쓰는 닉네임은 안 뺏김"""
+    from wf_mastery_sync import share
+    fake = FakeRest()
+    old = share._req
+    share._req = fake
+    os.environ["WFMS_SHARE_REST"] = "http://fake"
+    try:
+        with TempAppData() as d:
+            _synced(d, "Yundol", 25)
+            assert share.register_login() == "skip"  # 비밀번호를 정하기 전
+            share.link_account("내비밀번호1")
+            assert share.register_login() == "ok"
+            assert share._rpc("wf_find_login", {"p_name": " YUNDOL "}) == "505875fb1a4d80894a000000"
+            assert share._rpc("wf_find_login", {"p_name": "누구"}) is None
+        with TempAppData() as d:  # 다른 계정이 같은 닉네임을 쓰려 함
+            st = d / "wf-mastery-sync" / "state.json"
+            _synced(d, "Yundol", 25)
+            st.write_text(st.read_text(encoding="utf-8").replace("505875fb1a4d80894a000000", "505875fb1a4d80894a000001"), encoding="utf-8")
+            share.link_account("다른비밀번호")
+            assert share.register_login() == "taken"
+            assert share._rpc("wf_find_login", {"p_name": "yundol"}) == "505875fb1a4d80894a000000"
     finally:
         share._req = old
         os.environ.pop("WFMS_SHARE_REST", None)

@@ -33,6 +33,7 @@ class Syncer:
         self.world_provider = None     # () -> 화면용 월드 상태 dict | None  (휴대폰에서 보기용)
         self.world_sent = 0            # 마지막으로 올린 월드의 받은 시각 (ms)
         self.world_error = ""
+        self.login_state = ""          # 휴대폰 닉네임 로그인 등록 결과 (share.register_login) — 켤 때 한 번
         store.on_change.append(self.kick)
         chores.on_change.append(self.kick)
         notify.on_change.append(self.kick)
@@ -89,6 +90,11 @@ class Syncer:
                         break
                     remote = {"rev": res.get("rev", 0), "data": res.get("data")}
                 self.state, self.error, self.last_ok = "ok", "", time.time()
+                if self.login_state in ("", "error"):
+                    try:
+                        self.login_state = share.register_login()
+                    except Exception:  # noqa: BLE001 - 닉네임 등록은 덤 (다음 동기화에서 다시)
+                        self.login_state = "error"
             except share.ShareError as e:
                 self.state, self.error = "error", str(e)
             except Exception as e:  # noqa: BLE001 - 동기화 실패가 프로그램을 멈추면 안 됨

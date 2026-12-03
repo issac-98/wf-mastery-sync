@@ -1,5 +1,5 @@
 -- =====================================================================
--- 워프레임 도우미: 커뮤니티 (빌드 · 질문·답변 · 공략·팁 · 버그 신고) + 댓글 + 추천 + 관리자 + 내 체크 저장 + 휴대폰(월드·커뮤니티) + 글 수정 기록 + 동반자·아크 빌드     [설정 v11]
+-- 워프레임 도우미: 커뮤니티 (빌드 · 질문·답변 · 공략·팁 · 버그 신고) + 댓글 + 추천 + 관리자 + 내 체크 저장 + 휴대폰(월드·커뮤니티) + 글 수정 기록 + 동반자·아크 빌드 + 닉네임 로그인     [설정 v12]
 -- Supabase → SQL Editor → New query → 이 파일 내용을 전부 붙여 넣기 → Run
 -- 여러 번 실행해도 괜찮아요. 예전(v1) 빌드·댓글·추천이 있으면 새 표로 옮겨 줘요.
 --
@@ -125,6 +125,11 @@ create table if not exists public.wf_accounts (
 );
 alter table public.wf_accounts add column if not exists fail_count integer not null default 0;  -- 휴대폰 로그인 틀린 횟수
 alter table public.wf_accounts add column if not exists fail_at timestamptz;
+-- v12: 휴대폰 '게임 닉네임 + 비밀번호' 로그인. 닉네임으로 계정 번호(열쇠를 만드는 재료)를 찾는다.
+--      계정 번호는 공개 프로필 주소에도 쓰이는 값이고, 비밀번호 없이는 열쇠를 못 만든다 (틀리면 wf_check_login 잠금 그대로)
+alter table public.wf_accounts add column if not exists account_id text;  -- 24자리 계정 번호 (본인이 등록)
+alter table public.wf_accounts add column if not exists login_name text;  -- 소문자 닉네임 (한 계정만)
+create unique index if not exists wf_accounts_login_name_idx on public.wf_accounts (login_name) where login_name is not null;
 
 -- 월드 상태 (휴대폰용): 켜져 있는 PC 중 아무나 받은 최신 월드(균열·중재·출격…)를 올려 두면 휴대폰이 읽는다. 한 줄만
 create table if not exists public.world_cache (
@@ -654,6 +659,45 @@ begin
   return 'wrong';
 end $$;
 
+-- ---------------------------------------------------------------- 닉네임 로그인 (v12)
+-- 등록: 비밀번호를 정한 본인(열쇠가 맞음)만. 계정 번호가 그 계정 해시와 맞아야 함. 다른 계정이 쓰는 닉네임이면 거절(false)
+create or replace function public.wf_set_login(p_secret text, p_account_id text, p_name text) returns boolean
+language plpgsql security definer set search_path = '' as $$
+declare
+  id text := lower(btrim(coalesce(p_account_id, '')));
+  nm text := lower(btrim(coalesce(p_name, '')));
+  acc text;
+begin
+  perform public._wf_check_user(p_secret, null);
+  if id !~ '^[0-9a-f]{24}$' then
+    raise exception '워프레임 계정 번호가 올바르지 않아요' using errcode = 'P0001';
+  end if;
+  if length(nm) > 40 then
+    nm := left(nm, 40);
+  end if;
+  acc := encode(pg_catalog.sha256(pg_catalog.convert_to('wf-mastery-sync/account/v1/' || id, 'UTF8')), 'hex');
+  if not exists (select 1 from public.wf_accounts a where a.account_hash = acc and a.owner_key = public._wf_key(p_secret)) then
+    raise exception '비밀번호를 정한 계정만 등록할 수 있어요' using errcode = 'P0001';
+  end if;
+  if nm <> '' and exists (select 1 from public.wf_accounts a where a.login_name = nm and a.account_hash <> acc) then
+    update public.wf_accounts set account_id = id where account_hash = acc;
+    return false;  -- 다른 계정이 이미 쓰는 닉네임 (관리자에게)
+  end if;
+  update public.wf_accounts
+    set account_id = id, login_name = coalesce(nullif(nm, ''), login_name),
+        name = case when btrim(coalesce(p_name, '')) <> '' then left(btrim(p_name), 40) else name end
+    where account_hash = acc;
+  return true;
+end $$;
+
+-- 찾기: 닉네임 → 계정 번호 (없으면 null). 대소문자·앞뒤 빈칸 무시
+create or replace function public.wf_find_login(p_name text) returns text
+language sql stable security definer set search_path = '' as $$
+  select a.account_id from public.wf_accounts a
+  where a.login_name = lower(btrim(coalesce(p_name, ''))) and a.account_id is not null  -- 초기화된 계정은 wf_check_login 이 'reset'
+  limit 1
+$$;
+
 -- ---------------------------------------------------------------- 월드 상태 올리기·읽기 (휴대폰용)
 -- 올리기: '여러 PC에서 쓰기'로 비밀번호를 정한 PC만 (등록된 계정 + 맞는 열쇠). 더 새것일 때만 바꾼다
 create or replace function public.wf_put_world(p_secret text, p_account text, p_fetched bigint, p_data jsonb) returns boolean
@@ -964,6 +1008,8 @@ revoke all on function public._wf_account_ok(text, text, text) from public, anon
 revoke all on function public._wf_move_key(text, text) from public, anon, authenticated;
 revoke all on function public.wf_list_accounts(text) from public;
 revoke all on function public.wf_check_login(text, text) from public;
+revoke all on function public.wf_set_login(text, text, text) from public;
+revoke all on function public.wf_find_login(text) from public;
 revoke all on function public.wf_put_world(text, text, bigint, jsonb) from public;
 revoke all on function public.wf_get_world() from public;
 revoke all on function public.wf_reset_account(text, text) from public;
@@ -986,6 +1032,8 @@ grant execute on function public.wf_link(text, text) to anon, authenticated;
 grant execute on function public.wf_link_account(text, text, text, text) to anon, authenticated;
 grant execute on function public.wf_list_accounts(text) to anon, authenticated;
 grant execute on function public.wf_check_login(text, text) to anon, authenticated;
+grant execute on function public.wf_set_login(text, text, text) to anon, authenticated;
+grant execute on function public.wf_find_login(text) to anon, authenticated;
 grant execute on function public.wf_put_world(text, text, bigint, jsonb) to anon, authenticated;
 grant execute on function public.wf_get_world() to anon, authenticated;
 grant execute on function public.wf_reset_account(text, text) to anon, authenticated;

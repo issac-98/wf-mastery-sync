@@ -1,6 +1,7 @@
 "use strict";
 // 워프레임 도우미 — 휴대폰 웹앱
-// · 로그인: 워프레임 계정 번호 + 커뮤니티 비밀번호 → PC와 같은 열쇠(PBKDF2)를 이 휴대폰에서 만든다 (비밀번호는 저장 안 함)
+// · 로그인: 게임 닉네임(또는 워프레임 계정 번호) + 커뮤니티 비밀번호 → PC와 같은 열쇠(PBKDF2)를 이 휴대폰에서 만든다 (비밀번호는 저장 안 함)
+//   닉네임은 서버(설정 v12 wf_find_login)에서 계정 번호로 바꾼다. 등록은 PC 동기화나 이 휴대폰의 첫 로그인 뒤 wf_set_login
 // · 데이터: Supabase 의 내 저장 공간 하나 {collection(체크), chores(숙제), snapshot(PC가 게임 동기화한 마스터리)}
 // · 맞추기 규칙은 PC와 같다: 체크는 항목마다 나중 것, 숙제는 통째로 나중 것, 마스터리는 PC가 나중에 받은 것,
 //   커뮤니티 알림 읽음 기록은 늘기만 하는 규칙으로 합치기 (PC notify.py 와 같음)
@@ -137,6 +138,7 @@
       if (nCanon(nt) !== nCanon(nPrune(nClean(S.data.notify)))) { S.data.notify = nt; S.dirty = true; }
       S.loaded = true;
       S.error = "";
+      regLogin();
       banner("");
       store.set("wfm.cache", { rev: S.rev, data: S.data, at: Date.now() });
       if (S.dirty) scheduleSave(200);
@@ -1792,6 +1794,17 @@
   }
 
   // ------------------------------------------------------------------ 로그인
+  // 닉네임 로그인 등록 (설정 v12): 이 계정의 '닉네임 → 계정 번호'. 한 번만 (v12 전 서버면 조용히 넘어감)
+  function regLogin() {
+    const nm = S.data?.snapshot?.name || "";
+    if (!LOGIN || LOGIN.reg || !nm) return;
+    rpc("wf_set_login", { p_secret: LOGIN.secret, p_account_id: LOGIN.id, p_name: nm }).then((ok) => {
+      if (!LOGIN) return;
+      LOGIN.reg = ok === false ? "taken" : 1;
+      LOGIN.name ||= nm;
+      store.set("wfm.login", LOGIN);
+    }).catch(() => {});
+  }
   function showLogin(msg) {
     $("#tabbar").hidden = true;
     $("#refreshBtn").hidden = true;
@@ -1800,7 +1813,7 @@
     const f = $("#loginForm");
     const fromLink = findId(new URLSearchParams(location.hash.slice(1)).get("a"));
     if (fromLink) f.acc.value = fromLink;
-    else if (LOGIN?.id) f.acc.value = LOGIN.id;
+    else if (LOGIN?.id) f.acc.value = LOGIN.name || LOGIN.id;
     const m = $("#loginMsg");
     m.hidden = !msg;
     m.className = "msg";
@@ -1810,14 +1823,24 @@
   async function doLogin(e) {
     e.preventDefault();
     const f = $("#loginForm");
-    const id = findId(f.acc.value);
+    const typed = f.acc.value.trim();
+    let id = findId(typed);
+    const name = id ? "" : typed;  // 24자리 번호가 아니면 게임 닉네임
     const m = $("#loginMsg");
     const say = (t, ok) => { m.hidden = false; m.className = `msg ${ok ? "ok" : ""}`; m.textContent = t; };
-    if (!id) return say("24자리 계정 번호를 넣어 주세요. PC 프로그램에서 QR을 찍으면 자동으로 들어가요.");
+    if (!id && !name) return say("게임 닉네임을 넣어 주세요.");
     if (!window.crypto?.subtle) return say("이 브라우저에서는 연결할 수 없어요. https 주소로 열었는지 확인해 주세요.");
     $("#loginBtn").disabled = true;
     say("확인하는 중…", true);
     try {
+      if (!id) {
+        const found = await rpc("wf_find_login", { p_name: name }).catch((err) => {
+          if (err.missing) throw new Error("서버 설정이 아직이라 닉네임으로는 못 들어가요. 24자리 계정 번호로 연결해 주세요.");
+          throw err;
+        });
+        id = findId(found);
+        if (!id) return say("이 닉네임은 아직 등록되지 않았어요. PC 프로그램을 최신 버전으로 업데이트해서 켜 두거나, 한 번만 24자리 계정 번호로 연결해 주세요.");
+      }
       const secret = await accountSecret(id, f.pw.value);
       const acct = await accountHash(id);
       const r = await rpc("wf_check_login", { p_secret: secret, p_account: acct });
@@ -1829,7 +1852,7 @@
         bad: "계정 번호나 비밀번호를 확인해 주세요.",
       }[r];
       if (r !== "ok") return say(why || "연결하지 못했어요.");
-      LOGIN = { id, secret, acct };
+      LOGIN = { id, secret, acct, ...(name ? { name, reg: 1 } : {}) };
       store.set("wfm.login", LOGIN);
       appCall("setLogin", JSON.stringify(LOGIN));
       f.pw.value = "";

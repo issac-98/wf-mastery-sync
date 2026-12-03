@@ -11,7 +11,7 @@
 - **커뮤니티·동기화**: Supabase(PostgREST) — 공개(publishable) 키만 쓰고, 쓰기는 전부 `supabase/setup.sql`의 `wf_…` 함수(SECURITY DEFINER)로.
 - **휴대폰 웹앱**: `docs/` (GitHub Pages: `main` 브랜치 `/docs`, 주소 https://issac-98.github.io/wf-mastery-sync/).
   PC와 같은 비밀번호로 연결해 컬렉션·체크·숙제·월드·커뮤니티·알림을 쓴다. 빌드 도구 없음(순수 HTML/JS/CSS).
-- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.15.0), Supabase 설정 **v11** (`supabase/setup.sql` 맨 위).
+- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.15.1), Supabase 설정 **v12** (`supabase/setup.sql` 맨 위).
 - UI·주석·커밋 설명은 한국어. 화면 문구는 쉬운 존댓말("~해요"), 컴퓨터를 잘 모르는 친구도 쓰게 선택지는 적게.
 
 ## 명령 (윈도우)
@@ -22,7 +22,7 @@ build_exe.bat
 
 :: 따로 할 때
 python -m pip install -r requirements.txt pyinstaller pytest
-python -m pytest -q tests                 :: 전부 통과해야 함 (지금 44개)
+python -m pytest -q tests                 :: 전부 통과해야 함 (지금 45개)
 python -m PyInstaller --noconfirm --clean wf-mastery-sync.spec
 python tools\make_release.py              :: release\wf-mastery-sync-v<버전>-windows.zip + SHA256SUMS.txt
 python tools\build_mobile.py              :: docs\data\*.json (휴대폰용 고정 데이터) — 버전 올릴 때마다
@@ -98,6 +98,12 @@ python tools\build_exalted.py <export-plus 폴더> <WFCD json 폴더>  :: data\e
   설정 v11에 나눔 게시판 `give`도 허용해 둠 (화면은 아직).
   예전 버전에서 동반자 글은 칸 모양이 워프레임식으로 보이고 9·10번 칸 모드가 빠져 보임 (글은 그대로).
 
+- 2.15.1 휴대폰 닉네임 로그인 (설정 v12): `wf_accounts`에 `account_id`·`login_name`(소문자, 겹치면 안 됨).
+  `wf_set_login(p_secret, p_account_id, p_name)` = 열쇠 주인만, 닉네임이 다른 계정 것이면 번호만 넣고 false.
+  `wf_find_login(p_name)` → 24자리 번호 (그다음은 예전대로 `wf_check_login`). PC는 동기화 뒤 한 번 `share.register_login()`
+  (`cloudsync.login_state`), 휴대폰은 로그인·불러오기 뒤 `regLogin()`(`LOGIN.reg`). 휴대폰 칸은 닉네임, 24자리 번호도 그대로 됨.
+  v12 전 서버면 '서버 설정이 아직' 안내. 안드로이드 `setLogin` JSON에 `name`·`reg`가 더 붙어도 괜찮음.
+
 ## 그다음 작업 순서 (사용자와 정함, 2026-12-01)
 
 1. ~~휴대폰 빌드 올리기~~ (위)
@@ -137,7 +143,7 @@ python tools\build_exalted.py <export-plus 폴더> <WFCD json 폴더>  :: data\e
    **설정 v11을 Supabase에 먼저 실행해야** 동반자·아크 글이 올라가고 30개 제한이 풀림.
 
 사용자가 정한 다음 순서 (2026-12-03):
-1. 휴대폰 로그인을 '게임 닉네임(아이디) + 비밀번호'로 — 지금은 24자리 계정 번호 + 비밀번호. 계정 번호는 서버가 관리.
+1. ~~휴대폰 로그인을 '게임 닉네임(아이디) + 비밀번호'로~~ (2.15.1)
 2. 디스코드 `/다운로드` — 최신 PC zip·안드로이드 APK 릴리스 링크.
 3. 안드로이드 앱 업데이트를 앱 안에서 받아 '설치' 한 번으로 (완전 자동은 안드로이드가 막음, 웹 부분은 이미 자동).
 4. 나눔 게시판 (서버는 v11에서 `give` 허용).

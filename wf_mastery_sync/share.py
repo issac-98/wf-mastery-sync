@@ -432,6 +432,22 @@ def save_data(rev: int, data: dict) -> dict:
                                     "p_rev": int(rev), "p_data": data}) or {}
 
 
+def register_login() -> str:
+    """휴대폰 '게임 닉네임 + 비밀번호' 로그인용으로 이 계정의 닉네임 → 계정 번호를 서버에 등록 (설정 v12).
+    ok / taken(다른 계정이 쓰는 닉네임) / skip(비밀번호를 정한 계정과 지금 연결한 계정이 다름 등) / old(v12 전 서버)"""
+    acc = _account_id()
+    if not acc or not data_enabled() or account_hash(acc) != _my_account():
+        return "skip"
+    name = (author_info() or {}).get("name") or ""
+    try:
+        ok = _rpc("wf_set_login", {"p_secret": _identity()["secret"], "p_account_id": acc, "p_name": name})
+    except ShareError as e:
+        if "wf_set_login" in str(e) or "설정" in str(e):
+            return "old"
+        raise
+    return "ok" if ok else "taken"
+
+
 # ---------------------------------------------------------------- 월드 상태 (휴대폰용 공용 칸)
 
 def put_world(fetched_ms: int, data: dict) -> bool:
