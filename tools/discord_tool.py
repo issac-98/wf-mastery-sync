@@ -65,7 +65,12 @@ class Discord:
 
 
 def token() -> str:
-    t = getpass.getpass("봇 토큰 (붙여 넣어도 화면에 안 보여요. 넣고 Enter): ").strip()
+    t = getpass.getpass("봇 토큰 (붙여 넣어도 화면에 안 보여요. 넣고 Enter): ")
+    # 어떤 터미널은 붙여 넣을 때 보이지 않는 글자(ESC[200~ … ESC[201~ 등)를 붙인다 → 토큰 글자만 남김
+    t = re.sub(r"\x1b\[[0-9;]*[~A-Za-z]", "", t)
+    t = re.sub(r"[^A-Za-z0-9._-]", "", t)
+    if t.lower().startswith("bot"):  # 'Bot ' 까지 같이 복사한 경우
+        t = t[3:]
     if len(t) < 50:
         sys.exit("토큰이 너무 짧아요. 개발자 페이지 → Bot → Reset Token 으로 받은 긴 글자를 그대로 넣어 주세요.")
     return t

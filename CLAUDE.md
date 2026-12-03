@@ -99,29 +99,29 @@ python tools\build_exalted.py <export-plus 폴더> <WFCD json 폴더>  :: data\e
 
 ## 지금 하던 것: 디스코드 봇 (2026-12-03 기준, **다음 채팅은 여기부터**)
 
-만들어 둔 것 (코드는 있음, 아직 서버에 안 올림·시험 안 함):
-- `supabase/functions/discord-build/index.ts` — `/빌드 이름:<워프레임·무기>`. 서명(Ed25519, 환경 변수 `DISCORD_PUBLIC_KEY`) 확인 →
-  먼저 '생각 중'(type 5) → `EdgeRuntime.waitUntil`로 글 찾아서 원래 메시지 고침(PATCH, 첫 사진은 첨부 파일로).
-  추천 많은 빌드 하나(모드·아케인·샤드·포르마) + 다른 빌드 링크. 이름 자동 완성(type 4). Supabase 주소·공개 키·모드 이름은
-  GitHub Pages의 `data/meta.json`·`data/mods.json`에서 읽음 (글은 읽기만).
-- `docs/app.js` — 링크 `…/#post=<글 id>` 로 열면 그 글을 염 (로그인 전이면 로그인 뒤). 디스코드 카드 링크가 이걸 씀.
-- `tools/discord_tool.py` — `commands`(봇이 든 서버마다 /빌드 등록, 바로 보임) · `import`(채널·포럼 고르기 → '빌드' 글 목록 →
+`/빌드`는 올려서 친구 서버에서 동작 확인함 (봇 이름 '스토커'). 남은 것은 **예전 빌드 가져오기**뿐.
+
+- `supabase/functions/discord-build/index.ts` — `/빌드 이름:<워프레임·무기>`. 서명(Ed25519, Supabase 비밀값 `DISCORD_PUBLIC_KEY`) 확인 →
+  먼저 '생각 중'(type 5, **flags 64 = 부른 사람에게만 보임**) → `EdgeRuntime.waitUntil`로 글 찾아서 원래 메시지 고침(PATCH, 첫 사진은 첨부 파일).
+  추천 많은 빌드 하나(모드·아케인·샤드·포르마) + 다른 빌드 링크 + [📢 채널에 올리기] 버튼(`custom_id` `share:<글 id>`) →
+  누르면(type 3) 같은 빌드를 채널에 모두에게 보이게 새 메시지로 ('○○ 님이 공유한 빌드', `allowed_mentions` 비움 = 알림 안 울림).
+  이름 자동 완성(type 4). Supabase 주소·공개 키·모드 이름은 GitHub Pages의 `data/meta.json`·`data/mods.json`에서 읽음 (글은 읽기만).
+  다시 배포: `& 'C:\Users\yysdi\tools\supabase\supabase.exe' functions deploy discord-build --no-verify-jwt --use-api --remote=vqsbqnngvmjsprsnnowi --yes`
+  (CLI 3.5.0: 이 앱에서는 서버를 바꾸는 명령에 `--yes`가 있어야 함, `--project-ref` 대신 `--remote=`). 명령어 모양을 안 바꾸면 다시 등록 필요 없음.
+  Interactions Endpoint URL = `https://vqsbqnngvmjsprsnnowi.supabase.co/functions/v1/discord-build` (저장 끝남).
+- `docs/app.js` — 링크 `…/#post=<글 id>` 로 열면 그 글을 염 (로그인 전이면 로그인 뒤). 디스코드 카드 링크가 이걸 씀 (push 끝남).
+- 봇 초대 링크: `https://discord.com/oauth2/authorize?client_id=1577176576003539066&permissions=117760&scope=bot+applications.commands`
+- `tools/discord_tool.py` — `commands`(봇이 든 서버마다 /빌드 등록, 바로 보임 — 등록 끝남, 새 서버에 넣으면 다시) · `import`(채널·포럼 고르기 → '빌드' 글 목록 →
   번호 골라 이 PC 계정으로 커뮤니티 빌드 글로 올림, `번호=이름`으로 워프레임·무기 지정, 사진 4장까지, 설명 끝에 '디스코드 원글: 누구, 날짜',
   참고 링크 = 원래 메시지, 올린 것은 `%APPDATA%\wf-mastery-sync\discord_imported.json`, 서버 제한 하루 30개면 다음 날 이어서).
-  토큰은 실행할 때 getpass로만. 해석 부분만 오프라인으로 확인함.
+  토큰은 실행할 때 getpass로만. 이 앱의 터미널은 붙여 넣을 때 `ESC[200~`… 를 붙여서 `token()`이 토큰 글자만 남김. 해석 부분은 오프라인으로만 확인함.
+- Supabase CLI 3.5.0: `C:\Users\yysdi\tools\supabase\supabase.exe` (로그인 끝남). 이 앱의 도구가 `%LOCALAPPDATA%`에 쓴 파일은
+  사용자 터미널에서 안 보일 수 있음 → 도구 설치는 `C:\Users\yysdi\tools` 같은 곳에.
+- 토큰이 필요한 실행은 이 앱의 Terminal 탭에 명령을 넣어 주고(run_in_terminal) 토큰은 사용자가 직접. **토큰을 PowerShell 프롬프트에
+  그대로 붙이면 화면에 남아 대화로 들어옴** → 그러면 Reset Token 다시 (2026-12-03에 한 번 그랬음). 'Enter 한 번만'이라고 안내.
 
 남은 순서:
-1. 사용자가 `supabase login` 완료했는지 확인 (터미널: `& 'C:\Users\yysdi\tools\supabase\supabase.exe' login`).
-   Supabase CLI 3.5.0은 `C:\Users\yysdi\tools\supabase\supabase.exe` (GitHub supabase/cli 공식, 체크섬 확인).
-   **주의**: 이 앱의 도구가 `%LOCALAPPDATA%`에 쓴 파일은 사용자 터미널에서 안 보일 수 있음 → 도구 설치는 `C:\Users\yysdi\tools` 같은 곳에.
-2. 디스코드 개발자 페이지 General Information의 **Public Key**(공개, 64자)를 사용자에게 받기 (요청해 둠).
-3. `supabase secrets set DISCORD_PUBLIC_KEY=<공개 키> --project-ref vqsbqnngvmjsprsnnowi`
-   → `supabase functions deploy discord-build --no-verify-jwt --project-ref vqsbqnngvmjsprsnnowi` (프로젝트 폴더에서).
-4. 개발자 페이지 General Information → **Interactions Endpoint URL** =
-   `https://vqsbqnngvmjsprsnnowi.supabase.co/functions/v1/discord-build` 저장 (디스코드가 PING으로 확인 — 서명 확인이 맞아야 저장됨).
-5. 사용자 터미널에서 `.venv\Scripts\python.exe tools\discord_tool.py commands` (토큰은 Reset Token으로 받아 직접 입력) → 디스코드에서 /빌드 시험.
-6. `docs/app.js` 의 #post 링크는 푸시해야 휴대폰에서 동작 (main에 push = GitHub Pages 반영).
-7. 사용자와 함께 `tools\discord_tool.py import` 로 예전 빌드 가져오기.
+1. 사용자와 함께 `.venv\Scripts\python.exe tools\discord_tool.py import` 로 예전 빌드 가져오기 (Terminal 탭에서, 토큰은 사용자가 직접).
 
 그 밖에 남은 것:
 - 안드로이드 앱 1.0.0: 사용자 시험 후 `gh workflow run android.yml -f release_tag=<최신 태그>` 로 릴리스에 APK 첨부 (사용자가 '시험 후 붙여 줘').

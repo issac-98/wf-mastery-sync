@@ -1,5 +1,6 @@
 // 디스코드 /빌드 명령어 (Supabase Edge Function, 디스코드 Interactions 주소로 등록)
 //  /빌드 이름:<워프레임·무기 이름>  → 커뮤니티 빌드 글 중 추천 많은 것 하나를 모드·샤드·사진과 함께 + 다른 빌드 몇 개
+//  - 답은 부른 사람에게만 보이고, [채널에 올리기]를 누르면 같은 빌드를 채널에 모두에게 보이게 올린다.
 //  - PC를 켜 두지 않아도 항상 답한다. 글은 읽기만 (공개 키, setup.sql 의 읽기 권한 그대로)
 //  - 디스코드가 보낸 요청인지 Ed25519 서명으로 확인 (DISCORD_PUBLIC_KEY = 개발자 페이지의 공개 키, 비밀값 아님)
 //  - 배포: supabase functions deploy discord-build --no-verify-jwt  (디스코드는 Supabase 로그인 토큰을 안 보냄)
@@ -83,38 +84,74 @@ function card(p: Record<string, any>, md: Mods, others: Record<string, any>[]) {
   };
 }
 
-// 늦게 답하기 (디스코드는 3초 안에 첫 답을 기다림 → 먼저 '생각 중', 다 찾으면 고침)
-async function answer(it: Record<string, any>) {
+// 카드 + 첫 사진 (사진은 첨부 파일로)
+type Out = { payload: Record<string, any>; file: Blob | null };
+async function render(top: Record<string, any>, md: Mods, others: Record<string, any>[]): Promise<Out> {
+  const embed: Record<string, any> = card(top, md, others);
+  if (top.image_count) {
+    const imgs = await rest("post_images", { select: "mime,data", post_id: "eq." + top.id, order: "idx.asc", limit: "1" });
+    if (imgs[0]?.data) {
+      const bin = Uint8Array.from(atob(imgs[0].data), (c) => c.charCodeAt(0));
+      const ext = String(imgs[0].mime).split("/")[1] || "jpg";
+      embed.image = { url: `attachment://build.${ext}` };
+      return { payload: { embeds: [embed], attachments: [{ id: 0, filename: `build.${ext}` }] }, file: new Blob([bin], { type: imgs[0].mime }) };
+    }
+  }
+  return { payload: { embeds: [embed] }, file: null };
+}
+
+// '생각 중' 이었던 첫 답을 고침
+async function edit(it: Record<string, any>, { payload, file }: Out) {
   const url = `https://discord.com/api/v10/webhooks/${it.application_id}/${it.token}/messages/@original`;
+  const fd = new FormData();
+  fd.append("payload_json", JSON.stringify(payload));
+  if (file) fd.append("files[0]", file, payload.attachments[0].filename);
+  await fetch(url, { method: "PATCH", body: fd });
+}
+const fail = (e: unknown): Out => ({ payload: { content: `빌드를 찾다가 문제가 생겼어요: ${String((e as Error)?.message || e)}` }, file: null });
+
+// /빌드: 부른 사람에게만 보이는 답 + [채널에 올리기] 버튼
+// (디스코드는 3초 안에 첫 답을 기다림 → 먼저 '생각 중', 다 찾으면 고침)
+async function answer(it: Record<string, any>) {
   const q = String(it.data?.options?.find((o: any) => o.name === "이름")?.value ?? "");
-  let payload: Record<string, unknown>;
-  let file: Blob | null = null;
+  let out: Out;
   try {
     const [rows, md] = await Promise.all([search(q), mods()]);
     if (!rows.length) {
-      payload = { content: `'${clean(q)}' 빌드를 아직 못 찾았어요. PC·휴대폰 커뮤니티에서 빌드를 올려 주세요!\n${SITE}` };
+      out = { payload: { content: `'${clean(q)}' 빌드를 아직 못 찾았어요. PC·휴대폰 커뮤니티에서 빌드를 올려 주세요!\n${SITE}` }, file: null };
     } else {
-      const top = rows[0];
-      const embed: Record<string, any> = card(top, md, rows.slice(1));
-      if (top.image_count) {
-        const imgs = await rest("post_images", { select: "mime,data", post_id: "eq." + top.id, order: "idx.asc", limit: "1" });
-        if (imgs[0]?.data) {
-          const bin = Uint8Array.from(atob(imgs[0].data), (c) => c.charCodeAt(0));
-          const ext = String(imgs[0].mime).split("/")[1] || "jpg";
-          file = new Blob([bin], { type: imgs[0].mime });
-          embed.image = { url: `attachment://build.${ext}` };
-          payload = { embeds: [embed], attachments: [{ id: 0, filename: `build.${ext}` }] };
-        }
-      }
-      payload ??= { embeds: [embed] };
+      out = await render(rows[0], md, rows.slice(1));
+      out.payload.components = [{
+        type: 1,
+        components: [{ type: 2, style: 1, label: "채널에 올리기", emoji: { name: "📢" }, custom_id: `share:${rows[0].id}` }],
+      }];
     }
   } catch (e) {
-    payload = { content: `빌드를 찾다가 문제가 생겼어요: ${String((e as Error)?.message || e)}` };
+    out = fail(e);
   }
-  const fd = new FormData();
-  fd.append("payload_json", JSON.stringify(payload));
-  if (file) fd.append("files[0]", file, (payload as any).attachments[0].filename);
-  await fetch(url, { method: "PATCH", body: fd });
+  await edit(it, out);
+}
+
+// [채널에 올리기]: 같은 빌드를 채널에 모두에게 보이게 새로 올림 (누가 올렸는지 함께, 알림은 안 울림)
+async function share(it: Record<string, any>, id: string) {
+  let out: Out;
+  try {
+    const [rows, md] = await Promise.all([
+      rest("posts", { select: POST_COLS, board: "eq.build", id: "eq." + id, limit: "1" }) as Promise<Record<string, any>[]>,
+      mods(),
+    ]);
+    if (!rows.length) {
+      out = { payload: { content: "그 빌드 글이 지워졌어요." }, file: null };
+    } else {
+      out = await render(rows[0], md, []);
+      const who = it.member?.user?.id ?? it.user?.id;
+      if (who) out.payload.content = `<@${who}> 님이 공유한 빌드`;
+    }
+  } catch (e) {
+    out = fail(e);
+  }
+  out.payload.allowed_mentions = { parse: [] };
+  await edit(it, out);
 }
 
 // 이름 자동 완성: 빌드가 있는 워프레임·무기 이름
@@ -140,7 +177,13 @@ Deno.serve(async (req) => {
   if (it.type === 2 && it.data?.name === "빌드") {
     // @ts-ignore EdgeRuntime 은 Supabase Edge Runtime 에만 있음
     EdgeRuntime.waitUntil(answer(it));
-    return json({ type: 5 });  // '생각 중…'
+    return json({ type: 5, data: { flags: 64 } });  // '생각 중…' (부른 사람에게만 보임)
+  }
+  const cid = String(it.data?.custom_id ?? "");
+  if (it.type === 3 && cid.startsWith("share:")) {
+    // @ts-ignore
+    EdgeRuntime.waitUntil(share(it, cid.slice(6)));
+    return json({ type: 5 });  // 채널에 새 메시지 (모두에게 보임)
   }
   return json({ type: 4, data: { content: "모르는 명령이에요.", flags: 64 } });
 });
