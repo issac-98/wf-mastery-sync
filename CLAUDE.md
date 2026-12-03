@@ -95,7 +95,39 @@ python tools\build_exalted.py <export-plus 폴더> <WFCD json 폴더>  :: data\e
 3. 디스코드 봇 — 디스코드 앱 ID `1577176576003539066`(공개 ID). Message Content Intent 켬, 공개 봇 켬(꺼면 서버 주인 친구가 못 넣음),
    설치 링크 '없음'. 초대 링크 권한 `117760`(채널 보기·메시지 기록 보기·메시지 보내기·링크 첨부·파일 첨부) + `applications.commands`.
    3-1 예전 `~빌드` 글 가져오기 도구(PC에서 한 번, 봇 토큰은 실행할 때만 입력) / 3-2 `/빌드` 명령어(Supabase Edge Function, 디스코드 Interactions).
-   **봇 토큰은 저장소·채팅에 넣지 않는다.**
+   **봇 토큰은 저장소·채팅에 넣지 않는다.** 친구 서버에 봇 초대는 끝남(사용자가 권한 받음).
+
+## 지금 하던 것: 디스코드 봇 (2026-12-03 기준, **다음 채팅은 여기부터**)
+
+만들어 둔 것 (코드는 있음, 아직 서버에 안 올림·시험 안 함):
+- `supabase/functions/discord-build/index.ts` — `/빌드 이름:<워프레임·무기>`. 서명(Ed25519, 환경 변수 `DISCORD_PUBLIC_KEY`) 확인 →
+  먼저 '생각 중'(type 5) → `EdgeRuntime.waitUntil`로 글 찾아서 원래 메시지 고침(PATCH, 첫 사진은 첨부 파일로).
+  추천 많은 빌드 하나(모드·아케인·샤드·포르마) + 다른 빌드 링크. 이름 자동 완성(type 4). Supabase 주소·공개 키·모드 이름은
+  GitHub Pages의 `data/meta.json`·`data/mods.json`에서 읽음 (글은 읽기만).
+- `docs/app.js` — 링크 `…/#post=<글 id>` 로 열면 그 글을 염 (로그인 전이면 로그인 뒤). 디스코드 카드 링크가 이걸 씀.
+- `tools/discord_tool.py` — `commands`(봇이 든 서버마다 /빌드 등록, 바로 보임) · `import`(채널·포럼 고르기 → '빌드' 글 목록 →
+  번호 골라 이 PC 계정으로 커뮤니티 빌드 글로 올림, `번호=이름`으로 워프레임·무기 지정, 사진 4장까지, 설명 끝에 '디스코드 원글: 누구, 날짜',
+  참고 링크 = 원래 메시지, 올린 것은 `%APPDATA%\wf-mastery-sync\discord_imported.json`, 서버 제한 하루 30개면 다음 날 이어서).
+  토큰은 실행할 때 getpass로만. 해석 부분만 오프라인으로 확인함.
+
+남은 순서:
+1. 사용자가 `supabase login` 완료했는지 확인 (터미널: `& 'C:\Users\yysdi\tools\supabase\supabase.exe' login`).
+   Supabase CLI 3.5.0은 `C:\Users\yysdi\tools\supabase\supabase.exe` (GitHub supabase/cli 공식, 체크섬 확인).
+   **주의**: 이 앱의 도구가 `%LOCALAPPDATA%`에 쓴 파일은 사용자 터미널에서 안 보일 수 있음 → 도구 설치는 `C:\Users\yysdi\tools` 같은 곳에.
+2. 디스코드 개발자 페이지 General Information의 **Public Key**(공개, 64자)를 사용자에게 받기 (요청해 둠).
+3. `supabase secrets set DISCORD_PUBLIC_KEY=<공개 키> --project-ref vqsbqnngvmjsprsnnowi`
+   → `supabase functions deploy discord-build --no-verify-jwt --project-ref vqsbqnngvmjsprsnnowi` (프로젝트 폴더에서).
+4. 개발자 페이지 General Information → **Interactions Endpoint URL** =
+   `https://vqsbqnngvmjsprsnnowi.supabase.co/functions/v1/discord-build` 저장 (디스코드가 PING으로 확인 — 서명 확인이 맞아야 저장됨).
+5. 사용자 터미널에서 `.venv\Scripts\python.exe tools\discord_tool.py commands` (토큰은 Reset Token으로 받아 직접 입력) → 디스코드에서 /빌드 시험.
+6. `docs/app.js` 의 #post 링크는 푸시해야 휴대폰에서 동작 (main에 push = GitHub Pages 반영).
+7. 사용자와 함께 `tools\discord_tool.py import` 로 예전 빌드 가져오기.
+
+그 밖에 남은 것:
+- 안드로이드 앱 1.0.0: 사용자 시험 후 `gh workflow run android.yml -f release_tag=<최신 태그>` 로 릴리스에 APK 첨부 (사용자가 '시험 후 붙여 줘').
+- `android-app` 원격 브랜치는 남아 있음 (지우기는 자동 안전 확인이 막음 — 사용자가 원하면 웹에서).
+- 릴리스 게시(`gh release edit --draft=false`)는 사용자가 "게시해"라고 한 뒤에만 됨 — 초안까지 만들고 물어보기.
+- 업데이트 소식: 새 버전마다 `wf_mastery_sync/data/changelog.json` 맨 위에 짧은 반말(예: "~추가", "~가능")로 적고 `build_mobile.py`.
 
 ## 안드로이드 앱 (`android/`, 앱 버전은 PC와 따로: `android/app/build.gradle.kts`의 versionName)
 

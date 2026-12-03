@@ -1938,6 +1938,12 @@
     if (LOGIN && (!linkId || linkId === LOGIN.id)) { appCall("setLogin", JSON.stringify(LOGIN)); start(); }
     else showLogin();
     if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
+    // 디스코드 /빌드 카드의 링크 (…/#post=<글 id>): 그 글을 연다 (로그인 전이면 로그인한 뒤에)
+    const linkPost = new URLSearchParams(location.hash.slice(1)).get("post");
+    if (linkPost && /^[0-9a-f-]{36}$/i.test(linkPost)) {
+      history.replaceState(null, "", location.pathname + location.search);
+      window.wfmOpenPost(linkPost);
+    }
   }
   // ------------------------------------------------------------------ 업데이트 소식 (data/changelog.json = PC 와 같은 내용)
   let NEWS = null;
