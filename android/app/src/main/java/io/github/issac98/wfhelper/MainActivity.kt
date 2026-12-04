@@ -171,5 +171,12 @@ class MainActivity : ComponentActivity() {
             if (!onSite) return
             Notify.setLocal(ctx, json)
         }
+
+        /** 웹에서 본 업데이트 소식 버전 (같은 소식을 휴대폰 알림으로 다시 안 띄움) */
+        @JavascriptInterface
+        fun setNews(version: String) {
+            if (!onSite) return
+            Notify.setNewsSeen(ctx, version)
+        }
     }
 }

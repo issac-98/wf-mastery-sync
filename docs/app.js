@@ -18,6 +18,7 @@
     set(k, v) {
       try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* 저장 안 돼도 화면은 동작 */ }
       if (k === "wfm.notify") appCall("setNotify", JSON.stringify(v));  // 이 휴대폰에서 읽은 것 → 앱의 알림도 맞춤
+      if (k === "wfm.newsSeen") appCall("setNews", String(v || ""));  // 본 업데이트 소식 → 앱이 같은 소식을 다시 안 알림
     },
     del(k) { try { localStorage.removeItem(k); } catch { /* 무시 */ } },
   };
@@ -917,6 +918,8 @@
       else st.read[it.post_id] = Math.max(st.read[it.post_id] || 0, it.at);
     }
     nSave(st);
+    if (newsNew()) store.set("wfm.newsSeen", NEWS[0].version);  // 업데이트 소식도 읽음
+    newsBadge();
     nRecompute();
   }
   const NT_ICON = {
@@ -924,7 +927,15 @@
     accepted: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>`,
     bug: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8a4 4 0 0 1 4 4v3a4 4 0 0 1-8 0v-3a4 4 0 0 1 4-4zM9 6l1.5 2M15 6l-1.5 2M4 12h4M16 12h4M5 18l3-1.5M19 18l-3-1.5"/></svg>`,
     edited: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></svg>`,
+    news: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.5 5.5L20 9.5l-4 4 1 6-5-3-5 3 1-6-4-4 5.5-1z"/></svg>`,
   };
+  // 안 읽은 업데이트 소식 (알림 목록 맨 위, 누르면 소식 창)
+  function newsNtHtml() {
+    const it = NEWS[0], v = /^\d/.test(it.version) ? `v${it.version}` : it.version;
+    const notes = (it.notes || []).join(" · ");
+    return `<button type="button" class="nt news" data-act="news"><span class="nt-ico">${NT_ICON.news}</span>
+      <span class="nt-t"><span class="tag ok">업데이트 소식</span> ${esc(v)}</span><span class="nt-s">${esc(notes.length > 80 ? notes.slice(0, 79) + "…" : notes)}${it.date ? `<time>${esc(it.date)}</time>` : ""}</span></button>`;
+  }
   function ntHtml(it) {
     const when = `<time>${ago(it.at)}</time>`;
     let label, sub;
@@ -943,18 +954,18 @@
       <span class="nt-t">${label} ${esc(it.title)}</span><span class="nt-s">${sub}${when}</span></button>`;
   }
   function renderBell() {
-    const n = N.items.length;
+    const c = N.items.length, n = c + (newsNew() ? 1 : 0);  // 커뮤니티 탭 숫자(c)에는 업데이트 소식을 안 셈
     $("#bellBtn").classList.toggle("has", n > 0);
     $("#bellBtn").setAttribute("aria-label", n ? `알림 ${n}개` : "알림");
-    for (const el of [$("#bellN"), $("#commN")]) { el.hidden = !n; el.textContent = n > 99 ? "99+" : String(n); }
+    for (const [el, k] of [[$("#bellN"), n], [$("#commN"), c]]) { el.hidden = !k; el.textContent = k > 99 ? "99+" : String(k); }
     if ($("#sheet").dataset.notify && !$("#sheet").hidden) renderNotifySheet();
   }
   function renderNotifySheet() {
-    const n = N.items.length;
+    const news = newsNew(), n = N.items.length + (news ? 1 : 0);
     $("#sheetBody").innerHTML = `<div class="sh-row"><h2>알림</h2><button class="close" type="button" data-act="close" aria-label="닫기">×</button></div>
-      <div class="nt-list">${n ? N.items.map(ntHtml).join("") : `<div class="empty">${N.error ? esc(N.error) : N.loading && !N.raw ? "확인하는 중…" : "새 알림이 없어요."}</div>`}</div>
+      <div class="nt-list">${n ? (news ? newsNtHtml() : "") + N.items.map(ntHtml).join("") : `<div class="empty">${N.error ? esc(N.error) : N.loading && !N.raw ? "확인하는 중…" : "새 알림이 없어요."}</div>`}</div>
       ${n ? `<div class="links"><button class="btn small" type="button" data-act="nt-all">모두 읽음</button></div>` : ""}
-      <p class="fine">알려 주는 것: 내 글·내가 댓글 단 글의 새 댓글, 내 답 채택, 관리자가 내 글을 수정함${C.admin ? ", 새 버그 신고(관리자)" : ""}.
+      <p class="fine">알려 주는 것: 내 글·내가 댓글 단 글의 새 댓글, 내 답 채택, 관리자가 내 글을 수정함${C.admin ? ", 새 버그 신고(관리자)" : ""}, 안 읽은 업데이트 소식.
         앱을 열었을 때 확인해요 (앱을 닫아 두면 휴대폰 알림은 오지 않아요). 공지는 목록에서 안 읽은 것만 표시해요.</p>`;
   }
   function openNotifySheet() {
@@ -2052,8 +2063,14 @@
   // ------------------------------------------------------------------ 업데이트 소식 (data/changelog.json = PC 와 같은 내용)
   let NEWS = null;
   const newsNew = () => !!NEWS?.length && store.get("wfm.newsSeen") !== NEWS[0].version;
-  function newsBadge() { $("#newsN").hidden = !newsNew(); }
-  fetch("data/changelog.json").then((r) => r.json()).then((d) => { NEWS = d.items || []; newsBadge(); }).catch(() => {});
+  let newsWant = false;  // 앱 알림(업데이트 소식)을 눌러서 열렸는데 아직 소식을 못 받았을 때
+  function newsBadge() { $("#newsN").hidden = !newsNew(); renderBell(); }
+  appCall("setNews", String(store.get("wfm.newsSeen") || ""));
+  fetch("data/changelog.json").then((r) => r.json()).then((d) => {
+    NEWS = d.items || [];
+    newsBadge();
+    if (newsWant) { newsWant = false; openNews(); }
+  }).catch(() => {});
   function openNews() {
     if (!NEWS) return;
     delete $("#sheet").dataset.post; delete $("#sheet").dataset.key; delete $("#sheet").dataset.notify;
@@ -2080,6 +2097,7 @@
   let appPost = null;  // 화면이 다 뜨기 전에 알림을 눌렀으면 뜬 다음에 연다
   window.wfmOpenPost = (id) => {
     if (!id) return;
+    if (id === "news") { if (NEWS) openNews(); else newsWant = true; return; }  // 업데이트 소식 알림
     if (!META || !LOGIN || !S.data) { appPost = String(id); return; }
     setView("community");
     openPost(String(id));

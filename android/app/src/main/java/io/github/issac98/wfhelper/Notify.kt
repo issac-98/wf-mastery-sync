@@ -14,6 +14,7 @@ import java.time.OffsetDateTime
  *  - 내 답 채택 (읽음 기록 acc 에 없는 것)
  *  - (관리자) 새 버그 신고
  *  - 관리자가 내 글을 고침 (post_edits.by_admin, 서버 설정 v10)
+ *  - 안 읽은 업데이트 소식 (사이트의 data/changelog.json 맨 위 버전, 웹에서 본 버전 = setNews 와 다르면 버전마다 한 번)
  * 읽음 기록 {base, read, nread, acc} 은 내 저장 공간(wf_load_data 의 notify)과 이 휴대폰 웹앱이 넘겨준 것을 합친다.
  * 이미 휴대폰 알림을 띄운 것은 alerted 에 적어 두고 다시 안 띄운다 (읽음 처리는 웹 화면에서만).
  */
@@ -89,8 +90,34 @@ object Notify {
     private fun ids(a: JSONArray, field: String = "id"): List<String> = (0 until a.length()).map { a.getJSONObject(it).getString(field) }
     private fun objs(a: JSONArray): List<JSONObject> = (0 until a.length()).map { a.getJSONObject(it) }
 
+    // ---------------------------------------------------------------- 업데이트 소식
+    /** 아직 안 본(웹 기준) 새 업데이트 소식. 6시간에 한 번만 받고, 버전마다 한 번만 띄움 */
+    private fun news(ctx: Context): Item? {
+        val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (System.currentTimeMillis() - p.getLong("newsAt", 0) < 6 * 3600000L) return null
+        val top = JSONObject(Net.get(Net.SITE + "data/changelog.json")).optJSONArray("items")?.optJSONObject(0) ?: return null
+        p.edit().putLong("newsAt", System.currentTimeMillis()).apply()
+        val v = top.optString("version")
+        if (v.isEmpty() || v == p.getString("newsSeen", null) || v == p.getString("newsAlerted", null)) return null
+        p.edit().putString("newsAlerted", v).apply()
+        val notes = top.optJSONArray("notes")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList()
+        val title = if (v.firstOrNull()?.isDigit() == true) "v$v" else v
+        return Item("news", "news", title, "", 1, "", notes.joinToString(" · ").ifEmpty { "새 버전에서 바뀐 것을 확인해 보세요" }, 1, "news:$v")
+    }
+
+    fun setNewsSeen(ctx: Context, version: String) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("newsSeen", version).apply()
+    }
+
     // ---------------------------------------------------------------- 확인 → 새로 띄울 알림
     fun check(ctx: Context): List<Item> {
+        if (SecureStore.get(ctx, "login") == null) return emptyList()
+        val n = try { news(ctx) } catch (e: Exception) { null }  // 소식을 못 받아도 커뮤니티 알림은 그대로
+        val c = try { community(ctx) } catch (e: Exception) { if (n == null) throw e else emptyList() }  // 소식은 이미 '띄움'으로 적었으니 꼭 보냄
+        return listOfNotNull(n) + c
+    }
+
+    private fun community(ctx: Context): List<Item> {
         val login = SecureStore.get(ctx, "login")?.let { JSONObject(it) } ?: return emptyList()
         val secret = login.optString("secret")
         if (secret.length < 32) return emptyList()

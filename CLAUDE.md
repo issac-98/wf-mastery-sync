@@ -11,7 +11,7 @@
 - **커뮤니티·동기화**: Supabase(PostgREST) — 공개(publishable) 키만 쓰고, 쓰기는 전부 `supabase/setup.sql`의 `wf_…` 함수(SECURITY DEFINER)로.
 - **휴대폰 웹앱**: `docs/` (GitHub Pages: `main` 브랜치 `/docs`, 주소 https://issac-98.github.io/wf-mastery-sync/).
   PC와 같은 비밀번호로 연결해 컬렉션·체크·숙제·월드·커뮤니티·알림을 쓴다. 빌드 도구 없음(순수 HTML/JS/CSS).
-- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.17.0), Supabase 설정 **v14** (`supabase/setup.sql` 맨 위).
+- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.17.1), Supabase 설정 **v14** (`supabase/setup.sql` 맨 위).
 - UI·주석·커밋 설명은 한국어. 화면 문구는 쉬운 존댓말("~해요"), 컴퓨터를 잘 모르는 친구도 쓰게 선택지는 적게.
 
 ## 명령 (윈도우)
@@ -121,6 +121,11 @@ python tools\build_exalted.py <export-plus 폴더> <WFCD json 폴더>  :: data\e
   사람은 `author_id`(열쇠 앞 16글자)로 가리킴 → `_wf_key_of`. 표 `wf_tags`(공개 열: author_id·tag·color), 열쇠 옮길 때(`_wf_move_key`)
   태그·owner도 옮김. `wf_whoami`에 `owner`. PC: ⋯ → 커뮤니티 관리자 창의 '사람 관리'(`builds.js` `renderPeople`),
   이름 옆 태그 `utag`. 휴대폰: 이름 옆 태그만 (관리는 PC에서), `loadTags` 5분 기억. 예전 버전은 태그 없이 보임.
+
+- 2.17.1 안 읽은 업데이트 소식 알림: PC는 커뮤니티 알림 목록 맨 위(`app.js` `window.wfNews` ↔ `builds.js` `newsUnread`,
+  이벤트 `wf-news`, '모두 읽음'은 `wfNews.seen()`), 휴대폰은 종 숫자·목록 맨 위(커뮤니티 탭 숫자엔 안 셈, `nReadAll`도 `wfm.newsSeen`),
+  안드로이드는 `Notify.news()` — `docs/data/changelog.json` 맨 위 버전이 웹에서 본 버전(`setNews`)과 다르면 버전마다 한 번 (6시간에 한 번 확인),
+  누르면 `wfmOpenPost("news")` → 소식 창. 커뮤니티 알림 규칙(세 군데 같게)과는 따로.
 
 ## 그다음 작업 순서 (사용자와 정함, 2026-12-01)
 

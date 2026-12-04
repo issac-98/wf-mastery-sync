@@ -851,10 +851,24 @@
     if (seen !== r.version) {
       await api("/api/settings", { newsSeen: r.version });
       if (STATE?.settings) STATE.settings.newsSeen = r.version;
+      window.dispatchEvent(new Event("wf-news"));  // builds.js 알림 목록에서 '업데이트 소식' 빼기
     }
   }
+  // 안 읽은 업데이트 소식 → 커뮤니티 알림 목록에도 (builds.js 가 씀)
+  window.wfNews = {
+    unread: () => !!STATE?.version && (STATE.settings?.newsSeen || "") !== STATE.version,
+    version: () => STATE?.version || "",
+    open: () => openNews(),
+    async seen() {  // '모두 읽음' — 창은 안 띄우고 본 것으로만
+      if (!STATE?.version) return;
+      await api("/api/settings", { newsSeen: STATE.version });
+      if (STATE.settings) STATE.settings.newsSeen = STATE.version;
+      window.dispatchEvent(new Event("wf-news"));
+    },
+  };
 
   reloadAll().then(() => {
+    window.dispatchEvent(new Event("wf-news"));
     if (!STATE.account.connected) openConnect();
     else if ((STATE.settings?.newsSeen || "") !== STATE.version) openNews(true);  // 업데이트한 뒤 처음 켤 때
   });

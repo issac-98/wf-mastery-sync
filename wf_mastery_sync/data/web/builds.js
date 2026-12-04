@@ -299,7 +299,13 @@
     accepted: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>`,
     bug: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8a4 4 0 0 1 4 4v3a4 4 0 0 1-8 0v-3a4 4 0 0 1 4-4zM9 6l1.5 2M15 6l-1.5 2M4 12h4M16 12h4M5 18l3-1.5M19 18l-3-1.5"/></svg>`,
     edited: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></svg>`,
+    news: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.5 5.5L20 9.5l-4 4 1 6-5-3-5 3 1-6-4-4 5.5-1z"/></svg>`,
   };
+  const newsUnread = () => !!window.wfNews?.unread();  // 안 읽은 업데이트 소식 (app.js)
+  const newsItemHtml = () => `<button type="button" class="np-item news" data-news="1">
+      <span class="np-ico">${NT_ICON.news}</span>
+      <span class="np-title"><span class="tag hot">업데이트 소식</span> v${esc(window.wfNews.version())}</span>
+      <span class="np-sub">새 버전에서 바뀐 것을 확인해 보세요</span></button>`;
   // 수정 기록 한 줄: "샤드 추가, 모드 변경" (notify.py 의 edit_text 와 같게)
   const EDIT_F = { title: "제목", body: "내용", mods: "모드", arcanes: "아케인", shards: "샤드", forma: "포르마", link: "링크", images: "사진" };
   const EDIT_OP = { add: "추가", mod: "변경", del: "삭제" };
@@ -335,7 +341,7 @@
       <span class="np-sub">${sub}${when}</span></button>`;
   }
   function renderNotify() {
-    const n = NT.count || 0;
+    const news = newsUnread(), n = (NT.count || 0) + (news ? 1 : 0);
     for (const el of [$("#notifyBadge"), $("#notifyN")]) {
       el.hidden = !n;
       el.textContent = n > 99 ? "99+" : String(n);
@@ -346,7 +352,7 @@
     $("#notifyAdminNote").hidden = !NT.admin;
     $("#notifyAll").hidden = !n;
     $("#notifyWhen").textContent = NT.error ? "확인하지 못했어요" : NT.checked ? `${ago(new Date(NT.checked).toISOString())} 확인` : "";
-    $("#notifyList").innerHTML = NT.items.length ? NT.items.map(notifyItemHtml).join("")
+    $("#notifyList").innerHTML = NT.items.length || news ? (news ? newsItemHtml() : "") + NT.items.map(notifyItemHtml).join("")
       : `<div class="np-empty">${NT.error ? esc(NT.error) : NT.enabled === false ? "커뮤니티가 설정돼 있지 않아요." : "새 알림이 없어요."}</div>`;
   }
   function openNotify(on = true) {
@@ -1323,12 +1329,14 @@
     $("#lightbox").onclick = () => { $("#lightbox").hidden = true; };
     $("#notifyBtn").onclick = () => openNotify($("#notifyPanel").hidden);
     $("#notifyList").onclick = (e) => {
+      if (e.target.closest("[data-news]")) { openNotify(false); window.wfNews?.open(); return; }
       const b = e.target.closest("[data-post]");
       if (!b) return;
       openNotify(false);
       openPost(b.dataset.post);
     };
     $("#notifyAll").onclick = async () => {
+      if (newsUnread()) await window.wfNews.seen();
       const r = await api("/api/notify/read-all", {});
       if (r?.ok) { NT = { ...r, loaded: true, bugs: new Set(r.bugs || []), noticeRead: new Set(r.noticeRead || []) }; renderNotify(); refreshCards(); }
     };
@@ -1336,6 +1344,7 @@
     document.addEventListener("click", (e) => {  // 알림 창 바깥을 누르면 닫기
       if (!$("#notifyPanel").hidden && !e.target.closest(".notify-wrap")) openNotify(false);
     });
+    window.addEventListener("wf-news", renderNotify);
     let ntSeq = null, focusSeq = null;
     window.addEventListener("wf-notify", (e) => {  // app.js 의 신호(5초마다)에 알림 번호가 같이 온다
       const d = e.detail || {};

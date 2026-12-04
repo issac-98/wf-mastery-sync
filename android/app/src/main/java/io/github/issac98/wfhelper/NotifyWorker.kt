@@ -63,6 +63,7 @@ class NotifyWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params)
                     "accepted" -> "답 채택 · ${it.title}"
                     "bug" -> "버그 신고 · ${it.title}"
                     "edited" -> "내 글 수정됨 · ${it.title}"
+                    "news" -> "업데이트 소식 · ${it.title}"
                     else -> it.title
                 }
                 val n = NotificationCompat.Builder(ctx, CHANNEL)
