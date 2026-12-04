@@ -923,6 +923,9 @@ button.s-pol:hover { border-color: var(--accent); }
 .np-foot { border-top: 1px solid var(--border); padding: 10px 14px 12px; display: grid; gap: 4px; }
 .np-head .fine, .np-foot .fine { margin: 0; }
 .np-foot .fine { font-size: 11.5px; }
+.np-alerts { border-top: 1px dashed var(--border); margin-top: 6px; padding-top: 8px; display: grid; gap: 4px; }
+.np-alerts .al-row { display: flex; align-items: center; gap: 8px; }
+.np-alerts select { padding: 2px 6px; }
 .bcard.unread { border-color: color-mix(in srgb, var(--info) 55%, var(--border)); box-shadow: var(--shadow), inset 3px 0 0 var(--info); }
 .bcard.unread-notice { border-color: color-mix(in srgb, var(--bad) 60%, var(--border)); box-shadow: var(--shadow), inset 3px 0 0 var(--bad); }
 .tag.unread { background: var(--info); color: var(--surface); font-weight: 700; }

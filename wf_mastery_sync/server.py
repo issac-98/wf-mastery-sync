@@ -22,7 +22,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from . import __version__, catalog_update, chores, eelog, library, login, paths, profile as prof, store, winutil, world
-from . import cloudsync, diag, hotkey, market, modscan, net, notify, ocr, riven_session, settings, share, update
+from . import alerts, cloudsync, diag, hotkey, market, modscan, net, notify, ocr, riven_session, settings, share, update
 from .catalog import Catalog
 
 WEB_DIR = paths.DATA_DIR / "web"
@@ -400,6 +400,8 @@ def make_handler(app: AppState, token: str):
                                        "url": f"{base}#a={acc}" if base and acc else base})
                 if url.path == "/api/sync/status":
                     return self._json(app.cloud.status())
+                if url.path == "/api/alerts":  # 월드·숙제 알림 설정
+                    return self._json({"ok": True, "prefs": alerts.prefs()})
                 if url.path == "/api/notify":  # 커뮤니티 알림 (fresh=1 이면 서버에 다시 물음, 15초에 한 번까지)
                     if q.get("fresh", ["0"])[0] == "1":
                         return self._json(app.notifier.poll())
@@ -453,6 +455,8 @@ def make_handler(app: AppState, token: str):
                                        "focusSeq": app.focus_seq})
                 if p == "/api/notify/read-all":
                     return self._json(app.notifier.read_all())
+                if p == "/api/alerts":  # 월드·숙제 알림 설정 바꾸기 (여러 기기에서 맞춤)
+                    return self._json({"ok": True, "prefs": alerts.set_prefs(body)})
                 if p == "/api/notify/popup":  # 윈도우 알림 켜기·끄기
                     settings.update({"popup": bool(body.get("on"))})
                     return self._json(app.notifier.state())

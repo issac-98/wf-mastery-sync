@@ -1,6 +1,7 @@
 """커뮤니티 알림.
 
-알리는 것: 내 글에 달린 새 댓글, 내가 댓글 단 글의 새 댓글, 내 답이 채택됨, (관리자만) 새 버그 신고.
+알리는 것: 내 글에 달린 새 댓글, 내가 댓글 단 글의 새 댓글, 내 답이 채택됨, (관리자만) 새 버그 신고·건의(2.19.0~).
+월드·숙제 알림은 alerts.py (같은 2분 확인에서 함께).
 공지는 알리지 않고, 목록에서 '아직 안 읽은 공지'만 눈에 띄게 한다.
 PC: 켜져 있는 동안 2분마다 서버에 물어보고, 새 알림이 오면 윈도우 알림을 띄운다 (설정에서 끌 수 있음).
 휴대폰(docs/app.js)도 같은 규칙으로 계산한다.
@@ -20,7 +21,7 @@ import threading
 import time
 from datetime import datetime, timedelta, timezone
 
-from . import paths, settings, share
+from . import alerts, chores, paths, settings, share, world
 
 PERIOD = 120            # 초: 켜져 있는 동안 서버에 묻는 간격
 MIN_GAP = 15            # 초: 화면에서 '지금 확인'을 눌러도 이보다 자주는 안 물음
@@ -179,7 +180,7 @@ def fetch(st: dict, me: str, admin: bool) -> dict:
                                                 "created_at": "gt." + since, "order": "created_at.desc", "limit": "300"}) or []
     bugs = []
     if admin:
-        bugs = req("GET", "posts", {"select": "id,title,author,author_id,created_at", "board": "eq.bug",
+        bugs = req("GET", "posts", {"select": "id,title,board,author,author_id,created_at", "board": "in.(bug,idea)",
                                     "author_id": "neq." + me, "created_at": "gt." + since,
                                     "order": "created_at.desc", "limit": "50"}) or []
     edits = []  # 관리자가 내 글을 고침 (서버 설정 v10 전이면 표가 없어서 빈 목록)
@@ -235,7 +236,7 @@ def compute(raw: dict, st: dict, acc_seen: dict, now: int | None = None) -> list
         at = to_ms(b.get("created_at"))
         if at <= max(fl, read.get(b["id"], 0)):
             continue
-        items.append({"kind": "bug", "post_id": b["id"], "title": b.get("title", ""), "board": "bug",
+        items.append({"kind": "bug", "post_id": b["id"], "title": b.get("title", ""), "board": b.get("board") or "bug",
                       "who": [b.get("author") or ""], "lastWho": b.get("author") or "", "at": at})
     eg: dict[str, dict] = {}  # 관리자가 내 글을 고침: 글마다 하나로 (바뀐 부분은 합쳐서)
     for e in raw.get("edits") or []:
@@ -275,7 +276,7 @@ def line(it: dict) -> str:
     if it["kind"] == "accepted":
         return f"내 답이 채택되었습니다 · {it['title']}"
     if it["kind"] == "bug":
-        return f"새 버그 신고 · {it['lastWho']}: {it['title']}"
+        return f"{'새 건의' if it.get('board') == 'idea' else '새 버그 신고'} · {it['lastWho']}: {it['title']}"
     where = "내 글" if it.get("mine") else "댓글 단 글"
     n = f" {it['count']}개" if it["count"] > 1 else ""
     return f"{where}에 새 댓글{n} · {it['title']}"
@@ -295,7 +296,7 @@ def popup_text(new: list[dict]) -> tuple[str, str]:
             title = "관리자가 내 글을 수정했습니다"
             text = f"{it['title']}\n{it['lastWho']}: {edit_text(it.get('changes'))}"
         else:
-            title, text = "새 버그 신고", f"{it['lastWho']}: {it['title']}"
+            title, text = "새 건의" if it.get("board") == "idea" else "새 버그 신고", f"{it['lastWho']}: {it['title']}"
     else:
         title = f"커뮤니티 새 알림 {len(new)}개"
         text = "\n".join(_snip(line(it), 80) for it in new[:3]) + ("\n…" if len(new) > 3 else "")
@@ -446,7 +447,32 @@ class Notifier:
                 self.poll(force=True)
             except Exception:  # noqa: BLE001
                 pass
+            try:
+                self.check_alerts()
+            except Exception:  # noqa: BLE001 - 월드·숙제 알림은 덤
+                pass
             self._wake.wait(PERIOD)
+
+    def check_alerts(self) -> None:
+        """월드·숙제 알림 (alerts.py). 커뮤니티 설정과 상관없이, 윈도우 알림을 켜 둔 경우만"""
+        if not self.popup or not settings.load().get("popup", True):
+            return
+        try:
+            w = world.get()
+        except Exception:  # noqa: BLE001
+            w = None
+        new = alerts.check(w if isinstance(w, dict) and w.get("ok") else None, chores.raw())
+        if not new:
+            return
+        if len(new) == 1:
+            title, text = new[0]["title"], new[0]["text"]
+        else:
+            title = f"새 알림 {len(new)}개"
+            text = "\n".join(_snip(f"{it['title']} · {it['text']}", 80) for it in new[:3]) + ("\n…" if len(new) > 3 else "")
+        try:
+            self.popup(title[:63], text[:255])
+        except Exception:  # noqa: BLE001 - 알림 창은 덤
+            pass
 
 
 _one: Notifier | None = None

@@ -11,7 +11,7 @@
 - **커뮤니티·동기화**: Supabase(PostgREST) — 공개(publishable) 키만 쓰고, 쓰기는 전부 `supabase/setup.sql`의 `wf_…` 함수(SECURITY DEFINER)로.
 - **휴대폰 웹앱**: `docs/` (GitHub Pages: `main` 브랜치 `/docs`, 주소 https://issac-98.github.io/wf-mastery-sync/).
   PC와 같은 비밀번호로 연결해 컬렉션·체크·숙제·월드·커뮤니티·알림을 쓴다. 빌드 도구 없음(순수 HTML/JS/CSS).
-- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.18.0), Supabase 설정 **v15** (`supabase/setup.sql` 맨 위).
+- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.19.0), Supabase 설정 **v16** (`supabase/setup.sql` 맨 위).
 - UI·주석·커밋 설명은 한국어. 화면 문구는 "~입니다·~됩니다"(2.18.0부터, 사용자가 "~해요"는 AI 같다고 함), 부탁은 "~해 주세요"·"~하세요" 그대로.
   디스코드 봇 `/다운로드` 맨 아래 줄 "문제나 버그가 있으면 양윤석한테 카톡하셈"은 사용자가 정한 문구라 그대로. 컴퓨터를 잘 모르는 친구도 쓰게 선택지는 적게.
 
@@ -23,7 +23,7 @@ build_exe.bat
 
 :: 따로 할 때
 python -m pip install -r requirements.txt pyinstaller pytest
-python -m pytest -q tests                 :: 전부 통과해야 함 (지금 46개)
+python -m pytest -q tests                 :: 전부 통과해야 함 (지금 47개)
 python -m PyInstaller --noconfirm --clean wf-mastery-sync.spec
 python tools\make_release.py              :: release\wf-mastery-sync-v<버전>-windows.zip + SHA256SUMS.txt
 python tools\build_mobile.py              :: docs\data\*.json (휴대폰용 고정 데이터) — 버전 올릴 때마다
@@ -57,7 +57,10 @@ python tools\build_exalted.py <export-plus 폴더> <WFCD json 폴더>  :: data\e
 - **자동 업데이트(update.py)**: 새 exe를 켤 때 PyInstaller의 `_PYI_*` 환경 변수를 빼야 한다(`clean_env`).
   남아 있으면 새 exe가 지워진 임시 폴더를 찾다가 안 켜진다(v2.13.0까지의 버그). `--finish-update`는 **새 버전 쪽** 코드가
   처리하므로 앞으로도 빼면 안 된다. 진행 기록: `%APPDATA%\wf-mastery-sync\update\update.log`.
-- **알림 규칙은 세 군데**: PC `wf_mastery_sync/notify.py` ↔ 휴대폰 `docs/app.js`의 `nMerge·nCompute` ↔ 안드로이드 `Notify.kt`. 한쪽을 바꾸면 나머지도 똑같이.
+- **알림 규칙은 세 군데**: PC `wf_mastery_sync/notify.py` ↔ 휴대폰 `docs/app.js`의 `nMerge·nCompute` ↔ 안드로이드 `Notify.kt`
+  (+ 웹 푸시 서버 `supabase/functions/push/rules.js`의 `communityItems`). 한쪽을 바꾸면 나머지도 똑같이.
+  월드·숙제 알림은 PC `alerts.py` ↔ 안드로이드 `Notify.kt`(`worldAlerts`·`choresDue`) ↔ `push/rules.js` (2.19.0).
+  확인: 파이썬으로 만든 무작위 경우 600개를 브라우저에서 rules.js 로 돌려 같은지 비교함.
   시각 비교는 서버 시각 ms(1ms 아래 버림)로 해서 파이썬과 JS가 같은 결과를 내게 한다.
 - 커뮤니티에 게임 화면·기록(버그 신고)이 공개되는 건 괜찮다고 함 — 친구끼리만 쓰는 도구.
 
@@ -162,6 +165,17 @@ python tools\build_exalted.py <export-plus 폴더> <WFCD json 폴더>  :: data\e
   - 화면 문구 전체를 ~입니다 말투로 (PC·휴대폰·안드로이드·SQL 오류·Edge Function·얻는 법 자료 `acq_extra.json`·`weapons_catalog.json`·`exalted.json`).
     게임 공식 번역(`world.json`)은 그대로. 코드가 오류 글자로 판단하는 곳은 '설정'·'게시판'·'30개' 같은 낱말만 봐서 끝말이 바뀌어도 괜찮음.
   - 게시판을 빨리 바꾸면 늦게 온 예전 목록이 덮어쓰던 것 고침 (PC `feed.seq`, 휴대폰 `postSeq`).
+
+- 2.19.0 알림 더하기 (설정 v16, 안드로이드 1.2.0):
+  - 건의 알림: 관리자에게 새 건의(board `idea`)도 새 버그 신고처럼 (세 군데 모두 `board=in.(bug,idea)`, 항목 kind 는 `bug` + `board`).
+  - 월드·숙제 알림: `alerts.py` (위 규칙), 설정 `user_data.alerts` = PC 알림 창 '월드·숙제 알림'(`/api/alerts`) · 휴대폰 내 정보 '알림' ·
+    안드로이드는 웹에서 정한 것을 읽음. PC는 `alerts.json`(설정 + 띄운 것), 안드로이드 `wsent`, 웹 푸시 `wf_push.sent`로 한 번만.
+  - 아이폰 알림 = 웹 푸시: 휴대폰 내 정보 [휴대폰 알림 켜기] (아이폰은 '홈 화면에 추가'로 연 경우만, 안드로이드 앱 안에서는 안 보임)
+    → `wf_push_subscribe` (v16 표 `wf_push`, 밖에서 못 읽음, 한 사람 10기기) → Edge Function `push`(공개, 4분 안에 다시 부르면 그냥 끝)가
+    `supabase/push_cron.sql`(pg_cron + pg_net, 10분마다)로 돌며 user_data·world 로 알릴 것 계산 → `jsr:@negrel/webpush@0.5.0`로 보냄.
+    `docs/sw.js`가 `push`·`notificationclick`(→ `#open=<글 id|news|world|chores>`). 공개 VAPID 열쇠는 `docs/app.js` `VAPID_PUBLIC`,
+    **개인 열쇠는 Supabase 비밀값 `VAPID_KEYS`(JWK JSON)에만 — 저장소·채팅에 넣지 않는다.**
+    다시 배포: `functions deploy push --no-verify-jwt --use-api --remote=vqsbqnngvmjsprsnnowi --yes`
 
 ## 그다음 작업 순서 (사용자와 정함, 2026-12-01)
 

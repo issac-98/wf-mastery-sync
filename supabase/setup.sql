@@ -1,5 +1,5 @@
 -- =====================================================================
--- 워프레임 도우미: 커뮤니티 (빌드 · 질문·답변 · 공략·팁 · 버그 신고) + 댓글 + 추천 + 관리자 + 내 체크 저장 + 휴대폰(월드·커뮤니티) + 글 수정 기록 + 동반자·아크 빌드 + 닉네임 로그인 + 나눔 게시판 + 관리자 지정·이름 태그 + 건의함·자유게시판     [설정 v15]
+-- 워프레임 도우미: 커뮤니티 (빌드 · 질문·답변 · 공략·팁 · 버그 신고) + 댓글 + 추천 + 관리자 + 내 체크 저장 + 휴대폰(월드·커뮤니티) + 글 수정 기록 + 동반자·아크 빌드 + 닉네임 로그인 + 나눔 게시판 + 관리자 지정·이름 태그 + 건의함·자유게시판 + 휴대폰 알림(웹 푸시)     [설정 v16]
 -- Supabase → SQL Editor → New query → 이 파일 내용을 전부 붙여 넣기 → Run
 -- 여러 번 실행해도 괜찮습니다. 예전(v1) 빌드·댓글·추천이 있으면 새 표로 옮겨 줍니다.
 --
@@ -928,6 +928,7 @@ begin
   if not exists (select 1 from public.user_data where owner_key = kn) then  -- 체크 (새 쪽에 없을 때만 옮김)
     update public.user_data set owner_key = kn where owner_key = ko;
   end if;
+  update public.wf_push set owner_key = kn where owner_key = ko;  -- v16: 휴대폰 알림 구독도
   return jsonb_build_object('moved_posts', mp, 'moved_comments', mc, 'moved_likes', ml);
 end $$;
 
@@ -1106,6 +1107,55 @@ begin
   return '관리자로 등록했습니다. 프로그램의 관리자 등록 창에서 [확인]을 누르세요.';
 end $$;
 
+-- ---------------------------------------------------------------- v16: 휴대폰 알림 (웹 푸시: 아이폰 '홈 화면에 추가' 앱 등)
+-- 휴대폰이 알림을 켜면 그 기기의 구독 정보(푸시 주소 + 암호 열쇠)를 내 열쇠로 적어 둔다.
+-- 보내기는 Edge Function push (supabase/functions/push, pg_cron 으로 10분마다 = supabase/push_cron.sql). 밖에서는 못 읽음.
+create table if not exists public.wf_push (
+  endpoint    text primary key,
+  owner_key   text not null,
+  sub         jsonb not null,
+  sent        jsonb not null default '{}'::jsonb,    -- 이미 보낸 알림 {key: 시각}
+  fails       integer not null default 0,
+  created_at  timestamptz not null default now(),
+  last_ok     timestamptz not null default now()
+);
+create index if not exists wf_push_owner on public.wf_push (owner_key);
+alter table public.wf_push enable row level security;
+revoke all on public.wf_push from anon, authenticated;
+
+create or replace function public.wf_push_subscribe(p_secret text, p_account text, p_sub jsonb) returns boolean
+language plpgsql security definer set search_path = '' as $$
+declare
+  k text := public._wf_key(p_secret);
+  ep text := p_sub ->> 'endpoint';
+begin
+  perform public._wf_check_user(p_secret, null);
+  perform public._wf_account_ok(p_account, k, null);
+  if p_sub is null or jsonb_typeof(p_sub) <> 'object' or length(p_sub::text) > 4000
+     or ep is null or ep !~ '^https://' or length(ep) > 1000
+     or coalesce(p_sub #>> '{keys,p256dh}', '') = '' or coalesce(p_sub #>> '{keys,auth}', '') = '' then
+    raise exception '알림 구독 정보가 올바르지 않습니다' using errcode = 'P0001';
+  end if;
+  insert into public.wf_push (endpoint, owner_key, sub)
+    values (ep, k, jsonb_build_object('endpoint', ep, 'keys', p_sub -> 'keys'))
+    on conflict (endpoint) do update
+      set sub = excluded.sub, fails = 0, last_ok = now(),
+          sent = case when public.wf_push.owner_key = excluded.owner_key then public.wf_push.sent else '{}'::jsonb end,
+          owner_key = excluded.owner_key;
+  -- 한 사람에 기기 10개까지 (오래된 것부터 지움)
+  delete from public.wf_push where owner_key = k and endpoint in (
+    select endpoint from public.wf_push where owner_key = k order by last_ok desc offset 10);
+  return true;
+end $$;
+
+create or replace function public.wf_push_unsubscribe(p_secret text, p_endpoint text) returns boolean
+language plpgsql security definer set search_path = '' as $$
+begin
+  perform public._wf_check_user(p_secret, null);
+  delete from public.wf_push where endpoint = p_endpoint and owner_key = public._wf_key(p_secret);
+  return found;
+end $$;
+
 -- ---------------------------------------------------------------- 함수 권한
 revoke all on function public._wf_key(text) from public, anon, authenticated;
 revoke all on function public._wf_is_admin(text) from public, anon, authenticated;
@@ -1144,6 +1194,8 @@ revoke all on function public.wf_reset_account(text, text) from public;
 revoke all on function public.wf_set_images(uuid, text, jsonb) from public;
 revoke all on function public.wf_set_files(uuid, text, jsonb) from public;
 revoke all on function public.wf_load_data(text, text, text) from public;
+revoke all on function public.wf_push_subscribe(text, text, jsonb) from public;
+revoke all on function public.wf_push_unsubscribe(text, text) from public;
 revoke all on function public.wf_save_data(text, text, integer, jsonb) from public;
 
 grant execute on function public.wf_whoami(text) to anon, authenticated;
@@ -1171,6 +1223,8 @@ grant execute on function public.wf_reset_account(text, text) to anon, authentic
 grant execute on function public.wf_set_images(uuid, text, jsonb) to anon, authenticated;
 grant execute on function public.wf_set_files(uuid, text, jsonb) to anon, authenticated;
 grant execute on function public.wf_load_data(text, text, text) to anon, authenticated;
+grant execute on function public.wf_push_subscribe(text, text, jsonb) to anon, authenticated;
+grant execute on function public.wf_push_unsubscribe(text, text) to anon, authenticated;
 grant execute on function public.wf_save_data(text, text, integer, jsonb) to anon, authenticated;
 
 -- 프로그램이 새 함수를 바로 알아보게

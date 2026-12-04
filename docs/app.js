@@ -114,6 +114,7 @@
       chores: (rt > lt || (!lt && rt)) ? remote.chores : local.chores,
       snapshot: rs >= ls ? remote.snapshot : local.snapshot,
       notify: nMerge(local.notify, remote.notify),
+      alerts: alMerge(local.alerts, remote.alerts),
     };
   }
   function normalize(d) {
@@ -826,7 +827,7 @@
   }
 
   // ------------------------------------------------------------------ 알림 (PC notify.py 와 같은 규칙)
-  // 내 글·내가 댓글 단 글의 새 댓글, 내 답 채택, (관리자) 새 버그 신고. 공지는 목록에서 '안 읽은 공지'만 표시.
+  // 내 글·내가 댓글 단 글의 새 댓글, 내 답 채택, (관리자) 새 버그 신고·건의. 공지는 목록에서 '안 읽은 공지'만 표시.
   // 읽음 기록 {base, read, nread, acc} 은 내 저장 공간(notify)으로 PC·다른 휴대폰과 맞춘다.
   const N_WINDOW = 30 * 86400000;
   const N = { items: [], byPost: {}, bugs: new Set(), raw: null, at: 0, loading: false, error: "", accSeen: store.get("wfm.accseen") || {} };
@@ -874,7 +875,7 @@
     const [comments, bugs, edits] = await Promise.all([
       watch.length ? rest("post_comments", { select: "id,post_id,author,author_id,created_at,body", post_id: `in.(${watch.join(",")})`,
         author_id: "neq." + me, created_at: "gt." + since, order: "created_at.desc", limit: "300" }) : [],
-      admin ? rest("posts", { select: "id,title,author,author_id,created_at", board: "eq.bug", author_id: "neq." + me,
+      admin ? rest("posts", { select: "id,title,board,author,author_id,created_at", board: "in.(bug,idea)", author_id: "neq." + me,
         created_at: "gt." + since, order: "created_at.desc", limit: "50" }) : [],
       // 관리자가 내 글을 고침 (서버 설정 v10 전이면 표가 없어서 빈 목록)
       mine.length ? rest("post_edits", { select: "id,post_id,created_at,editor,changes", post_id: `in.(${mine.map((p) => p.id).join(",")})`,
@@ -913,7 +914,7 @@
     for (const b of raw.bugs) {
       const at = Date.parse(b.created_at);
       if (!(at > Math.max(fl, read[b.id] || 0))) continue;
-      items.push({ kind: "bug", post_id: b.id, title: b.title || "", board: "bug", who: [b.author || ""], lastWho: b.author || "", at });
+      items.push({ kind: "bug", post_id: b.id, title: b.title || "", board: b.board || "bug", who: [b.author || ""], lastWho: b.author || "", at });
     }
     const eg = {};  // 관리자가 내 글을 고침: 글마다 하나로 (바뀐 부분은 합쳐서)
     for (const e of raw.edits || []) {
@@ -1003,7 +1004,10 @@
     const when = `<time>${ago(it.at)}</time>`;
     let label, sub;
     if (it.kind === "accepted") { label = `<span class="tag ok">채택</span>`; sub = "내 답이 채택되었습니다"; }
-    else if (it.kind === "bug") { label = `<span class="tag b-bug">버그 신고</span>`; sub = `${esc(it.lastWho)} 님이 올렸습니다`; }
+    else if (it.kind === "bug") {  // 새 버그 신고·건의 (관리자)
+      label = it.board === "idea" ? `<span class="tag b-idea">건의</span>` : `<span class="tag b-bug">버그 신고</span>`;
+      sub = `${esc(it.lastWho)} 님이 올렸습니다`;
+    }
     else if (it.kind === "edited") {
       label = `<span class="tag pin">내 글 수정됨</span>`;
       sub = `관리자 <b>${esc(it.lastWho)}</b> 님이 내 글을 수정했습니다 · ${esc(editText(it.changes))}`;
@@ -1028,8 +1032,8 @@
     $("#sheetBody").innerHTML = `<div class="sh-row"><h2>알림</h2><button class="close" type="button" data-act="close" aria-label="닫기">×</button></div>
       <div class="nt-list">${n ? (news ? newsNtHtml() : "") + N.items.map(ntHtml).join("") : `<div class="empty">${N.error ? esc(N.error) : N.loading && !N.raw ? "확인하는 중…" : "새 알림이 없습니다."}</div>`}</div>
       ${n ? `<div class="links"><button class="btn small" type="button" data-act="nt-all">모두 읽음</button></div>` : ""}
-      <p class="fine">알려 주는 것: 내 글·내가 댓글 단 글의 새 댓글, 내 답 채택, 관리자가 내 글을 수정함${C.admin ? ", 새 버그 신고(관리자)" : ""}, 안 읽은 업데이트 소식.
-        앱을 열었을 때 확인합니다 (앱을 닫아 두면 휴대폰 알림은 오지 않습니다). 공지는 목록에서 안 읽은 것만 표시합니다.</p>`;
+      <p class="fine">알려 주는 것: 내 글·내가 댓글 단 글의 새 댓글, 내 답 채택, 관리자가 내 글을 수정함${C.admin ? ", 새 버그 신고·건의(관리자)" : ""}, 안 읽은 업데이트 소식.
+        이 목록은 앱을 열었을 때 확인합니다. 앱을 닫아 두어도 휴대폰 알림을 받으려면 내 정보 → 알림에서 켜 주세요. 공지는 목록에서 안 읽은 것만 표시합니다.</p>`;
   }
   function openNotifySheet() {
     const sh = $("#sheet");
@@ -1140,7 +1144,7 @@
     el.innerHTML = guide + C.posts.map((p) => {
       const nNew = N.byPost[p.id] || 0, newBug = N.bugs.has(p.id), newNotice = p.pinned && !nread[p.id];
       const unread = (newNotice ? `<span class="tag unread notice">새 공지</span>` : "")
-        + (nNew ? `<span class="tag unread">새 ${p.board === "qna" ? "답변" : "댓글"} ${nNew}</span>` : "") + (newBug ? `<span class="tag unread">새 신고</span>` : "");
+        + (nNew ? `<span class="tag unread">새 ${p.board === "qna" ? "답변" : "댓글"} ${nNew}</span>` : "") + (newBug ? `<span class="tag unread">${p.board === "idea" ? "새 건의" : "새 신고"}</span>` : "");
       return `<article class="post ${newNotice ? "unread-notice" : nNew || newBug ? "unread" : ""}" data-post="${esc(p.id)}">
         <div class="p-top">${unread}${tagsOf(p, newNotice)}${p.item_name ? `<b class="p-item">${esc(p.item_name)}</b>` : ""}${p.image_count ? `<span class="tag">사진 ${p.image_count}</span>` : ""}</div>
         <div class="p-title">${esc(p.title)}</div>
@@ -1924,7 +1928,127 @@
     });
     $("#wPickQ").addEventListener("input", searchPick);
     $("#sheetBody").addEventListener("submit", (e) => { if (e.target.id === "cmtForm") addComment(e); });
+    $("#settingsCard").addEventListener("change", (e) => {  // 알림 설정
+      const t = e.target.closest("[data-al]");
+      if (t) alSet(t.dataset.al, t.type === "checkbox" ? t.checked : t.value);
+    });
+    // 휴대폰 알림(웹 푸시)을 누름 → 서비스 워커가 알려 줌 (창이 이미 열려 있을 때)
+    navigator.serviceWorker?.addEventListener("message", (e) => { if (e.data?.open) openTarget(e.data.open); });
     $("#lightbox").addEventListener("click", () => { $("#lightbox").hidden = true; });
+  }
+
+  // ------------------------------------------------------------------ 월드·숙제 알림 설정 + 휴대폰 알림(웹 푸시)
+  // 설정은 내 저장 공간(alerts, at 이 더 나중 것)으로 PC·안드로이드 앱·서버가 같이 쓴다 (PC alerts.py 와 같은 모양)
+  // 웹 푸시: 서버(Supabase Edge Function push)가 10분마다 확인해서 보낸다. 아이폰은 '홈 화면에 추가'한 아이콘으로 열었을 때만 (iOS 16.4+)
+  const AL_DEF = { arb: "S", reward: true, baro: true, chores: true };
+  function alClean(p) {
+    p = p && typeof p === "object" ? p : {};
+    const out = { at: nInt(p.at), arb: ["S", "SA", "off"].includes(p.arb) ? p.arb : AL_DEF.arb };
+    for (const k of ["reward", "baro", "chores"]) out[k] = typeof p[k] === "boolean" ? p[k] : AL_DEF[k];
+    return out;
+  }
+  function alMerge(a, b) {
+    const ok = (x) => x && typeof x === "object";
+    if (!ok(a) && !ok(b)) return a ?? b;
+    const x = alClean(a), y = alClean(b);
+    return y.at > x.at ? y : x;
+  }
+  function alSet(k, v) {
+    if (!S.data) return;
+    S.data.alerts = { ...alClean(S.data.alerts), [k]: v, at: Date.now() };
+    changed();
+  }
+  const VAPID_PUBLIC = "BA72Xlo3HmQtQ0dF7LN3WuM18prSBqp8UF5InNGgQveqp3x6xtJNCgK6DGnKPjB2FAOq4VcvXUlclOAWEKSMdTc";
+  const PUSH = { on: null, busy: false, msg: "" };
+  const isIOS = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const isStandalone = () => !!navigator.standalone || matchMedia("(display-mode: standalone)").matches;
+  function pushKind() {
+    if (window.WfmAndroid) return "app";  // 안드로이드 앱은 앱이 직접 알림
+    if (isIOS() && !isStandalone()) return "ios-home";
+    if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window) || location.protocol !== "https:") return "none";
+    return "ok";
+  }
+  function b64uBytes(s) {
+    const b = atob(s.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - s.length % 4) % 4));
+    return Uint8Array.from(b, (c) => c.charCodeAt(0));
+  }
+  async function pushSub() {
+    const reg = await navigator.serviceWorker.ready;
+    return { reg, sub: await reg.pushManager.getSubscription() };
+  }
+  async function pushCheck() {  // 지금 이 기기가 알림을 받는 중인지 (받는 중이면 서버에도 다시 알려 둠: 주소가 바뀌었을 수 있음)
+    if (pushKind() !== "ok" || !LOGIN) return;
+    try {
+      const { sub } = await pushSub();
+      PUSH.on = !!sub && Notification.permission === "granted";
+      if (PUSH.on) rpc("wf_push_subscribe", { p_secret: LOGIN.secret, p_account: LOGIN.acct, p_sub: sub.toJSON() }).catch(() => {});
+    } catch { PUSH.on = false; }
+    if (ui.view === "settings") renderSettings();
+  }
+  async function pushToggle() {
+    if (PUSH.busy || !LOGIN) return;
+    PUSH.busy = true; PUSH.msg = "";
+    renderSettings();
+    try {
+      if (PUSH.on) {
+        const { sub } = await pushSub();
+        if (sub) {
+          await rpc("wf_push_unsubscribe", { p_secret: LOGIN.secret, p_endpoint: sub.endpoint }).catch(() => {});
+          await sub.unsubscribe().catch(() => {});
+        }
+        PUSH.on = false;
+        PUSH.msg = "이 휴대폰의 알림을 껐습니다.";
+      } else {
+        const perm = await Notification.requestPermission();
+        if (perm !== "granted") throw new Error("알림이 허용되지 않았습니다. 휴대폰 설정 → 알림에서 'WF 도우미'를 허용한 뒤 다시 눌러 주세요.");
+        const { reg } = await pushSub();
+        let sub = await reg.pushManager.getSubscription();
+        if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uBytes(VAPID_PUBLIC) });
+        await rpc("wf_push_subscribe", { p_secret: LOGIN.secret, p_account: LOGIN.acct, p_sub: sub.toJSON() }).catch((err) => {
+          sub.unsubscribe().catch(() => {});
+          if (err.missing) throw new Error("서버 설정이 아직 안 되었습니다. 만든 사람이 새 setup.sql(v16)을 실행해야 합니다.");
+          throw err;
+        });
+        PUSH.on = true;
+        PUSH.msg = "알림을 켰습니다. 앱을 닫아 두어도 10분 안에 알려 줍니다.";
+      }
+    } catch (err) {
+      PUSH.msg = err.message || "알림을 켜지 못했습니다.";
+    } finally {
+      PUSH.busy = false;
+      renderSettings();
+    }
+  }
+  async function pushOffOnLogout(secret) {  // 연결을 끊으면 이 기기 알림도 끔
+    if (pushKind() !== "ok") return;
+    try {
+      const { sub } = await pushSub();
+      if (!sub) return;
+      await rpc("wf_push_unsubscribe", { p_secret: secret, p_endpoint: sub.endpoint }).catch(() => {});
+      await sub.unsubscribe();
+    } catch { /* 무시 */ }
+    PUSH.on = false;
+  }
+  function alertsHtml() {
+    const p = alClean(S.data?.alerts), k = pushKind();
+    const chk = (key, label) => `<label class="set-row al-row"><span>${label}</span><input type="checkbox" data-al="${key}" ${p[key] ? "checked" : ""}></label>`;
+    let push;
+    if (k === "app") push = `<p class="fine">이 앱은 앱을 닫아 두어도 알림을 보냅니다 (15분마다 확인).</p>`;
+    else if (k === "ios-home") push = `<p class="fine">아이폰에서 앱을 닫아 두어도 알림을 받으려면: 사파리 아래 공유 버튼 → <b>홈 화면에 추가</b> →
+      홈 화면의 'WF 도우미' 아이콘으로 열고 여기서 [휴대폰 알림 켜기]를 눌러 주세요 (iOS 16.4 이상).</p>`;
+    else if (k === "none") push = `<p class="fine">이 브라우저는 휴대폰 알림(웹 푸시)을 지원하지 않습니다. 알림은 앱을 열었을 때 종 모양에서 볼 수 있습니다.</p>`;
+    else push = `<div class="links"><button class="btn ${PUSH.on ? "" : "primary"}" type="button" data-act="push" ${PUSH.busy || PUSH.on === null ? "disabled" : ""}>
+        ${PUSH.busy ? "확인하는 중…" : PUSH.on ? "휴대폰 알림 끄기" : "휴대폰 알림 켜기"}</button></div>
+      <p class="fine">${PUSH.msg ? esc(PUSH.msg) + " " : ""}${PUSH.on ? "이 휴대폰으로 알림을 받는 중입니다." : "켜면 앱을 닫아 두어도 커뮤니티 알림과 아래 알림이 휴대폰에 옵니다."}</p>`;
+    return `<h2 class="al-h">알림</h2>
+      <label class="set-row al-row"><span>중재 (시작 1시간 전)</span><select data-al="arb">
+        <option value="off" ${p.arb === "off" ? "selected" : ""}>끄기</option><option value="S" ${p.arb === "S" ? "selected" : ""}>S티어</option>
+        <option value="SA" ${p.arb === "SA" ? "selected" : ""}>S·A티어</option></select></label>
+      ${chk("reward", "좋은 보상 얼럿 (포르마·카탈리스트·리액터 등)")}
+      ${chk("baro", "바로 키티어 도착")}
+      ${chk("chores", "주간 숙제 마감 12시간 전 (남은 것이 있을 때)")}
+      <p class="fine">이 설정은 PC 프로그램·다른 휴대폰과 같이 씁니다.</p>
+      ${push}`;
   }
 
   // ------------------------------------------------------------------ 내 정보
@@ -1941,7 +2065,8 @@
       <p class="fine">마스터리는 워프레임 공식 프로필에서 불러옵니다 (PC 프로그램의 [동기화]와 같은 정보, 서버 보호를 위해 30분에 한 번).
         하루 넘게 안 불러왔으면 앱을 열 때 저절로 불러옵니다. 월드는 서버가 10분마다 새로 받습니다.</p>
       <div class="links"><button class="btn ${newsNew() ? "primary" : ""}" type="button" data-act="news">업데이트 소식${newsNew() ? " (새 소식)" : ""}</button></div>
-      <div class="links"><button class="btn" type="button" data-act="refresh">지금 새로 받기</button><button class="btn" type="button" data-act="logout">이 휴대폰에서 연결 끊기</button></div>`;
+      <div class="links"><button class="btn" type="button" data-act="refresh">지금 새로 받기</button><button class="btn" type="button" data-act="logout">이 휴대폰에서 연결 끊기</button></div>
+      ${alertsHtml()}`;
   }
 
   // ------------------------------------------------------------------ 로그인
@@ -2079,6 +2204,7 @@
   }
 
   function logout() {
+    if (LOGIN) pushOffOnLogout(LOGIN.secret);
     LOGIN = null;
     store.del("wfm.login");
     appCall("clearLogin");
@@ -2102,6 +2228,7 @@
     if (cache?.data && !S.data) { S.data = normalize(cache.data); S.rev = Number(cache.rev || 0); }
     setView(ui.view === "login" ? "collection" : ui.view);
     load().then(() => nPoll(true));
+    pushCheck();
   }
   function bind() {
     $("#loginForm").addEventListener("submit", doLogin);
@@ -2136,6 +2263,7 @@
         if (["like", "del-post", "solve", "accept", "del-cmt"].includes(act)) { postAct(act, a); return; }
         if (act === "nt-all") { nReadAll(); return; }
         if (act === "game-sync") { gameSync(true); return; }
+        if (act === "push") { pushToggle(); return; }
         if (act === "news") { openNews(); return; }
         if (act === "write-close") { closeWriter(); return; }
         if (act === "more") { ui.limit += 120; renderCollection(); }
@@ -2201,6 +2329,12 @@
       history.replaceState(null, "", location.pathname + location.search);
       window.wfmOpenPost(linkPost);
     }
+    // 휴대폰 알림(웹 푸시)을 눌러서 열림 (…/#open=<글 id|news|world|chores>)
+    const linkOpen = new URLSearchParams(location.hash.slice(1)).get("open");
+    if (linkOpen) {
+      history.replaceState(null, "", location.pathname + location.search);
+      openTarget(linkOpen);
+    }
   }
   // ------------------------------------------------------------------ 업데이트 소식 (data/changelog.json = PC 와 같은 내용)
   let NEWS = null;
@@ -2241,9 +2375,15 @@
     if (!id) return;
     if (id === "news") { if (NEWS) openNews(); else newsWant = true; return; }  // 업데이트 소식 알림
     if (!META || !LOGIN || !S.data) { appPost = String(id); return; }
+    if (id === "world" || id === "chores") { showSheet(false); setView(id); return; }  // 월드·숙제 알림
     setView("community");
     openPost(String(id));
   };
+  // 알림이 가리키는 곳: 글 id · news(업데이트 소식) · world(월드 탭) · chores(숙제 탭)
+  function openTarget(t) {
+    t = String(t || "");
+    if (["news", "world", "chores"].includes(t) || /^[0-9a-f-]{36}$/i.test(t)) window.wfmOpenPost(t);
+  }
   setInterval(() => { if (appPost && META && LOGIN && S.data) { const id = appPost; appPost = null; window.wfmOpenPost(id); } }, 500);
   boot();
 })();

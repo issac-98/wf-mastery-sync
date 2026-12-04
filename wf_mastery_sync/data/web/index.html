@@ -288,8 +288,17 @@
           <div class="np-list" id="notifyList"></div>
           <div class="np-foot">
             <label class="check inline"><input type="checkbox" id="notifyPopup"> 새 알림이 오면 윈도우 알림 띄우기</label>
-            <div class="fine">알려 주는 것: 내 글·내가 댓글 단 글의 새 댓글, 내 답 채택<span id="notifyAdminNote" hidden>, 새 버그 신고(관리자)</span>.
+            <div class="fine">알려 주는 것: 내 글·내가 댓글 단 글의 새 댓글, 내 답 채택<span id="notifyAdminNote" hidden>, 새 버그 신고·건의(관리자)</span>.
               공지는 목록에서 안 읽은 것만 표시합니다.</div>
+            <div class="np-alerts">
+              <b>월드·숙제 알림</b>
+              <label class="al-row">중재 <select id="alArb"><option value="off">끄기</option><option value="S">S티어</option><option value="SA">S·A티어</option></select>
+                <span class="fine">시작 1시간 전</span></label>
+              <label class="check inline"><input type="checkbox" id="alReward"> 좋은 보상 얼럿 (포르마·카탈리스트·리액터·엑실러스·니타인)</label>
+              <label class="check inline"><input type="checkbox" id="alBaro"> 바로 키티어 도착</label>
+              <label class="check inline"><input type="checkbox" id="alChores"> 주간 숙제 마감 12시간 전 (남은 것이 있을 때)</label>
+              <div class="fine">휴대폰·안드로이드 앱과 같은 설정입니다 (여러 PC에서 쓰기를 켠 경우).</div>
+            </div>
           </div>
         </div>
       </div>

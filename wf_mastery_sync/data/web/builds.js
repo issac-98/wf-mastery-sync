@@ -331,7 +331,7 @@
       label = `<span class="tag solved">채택</span>`;
       sub = "내 답이 채택되었습니다";
     } else if (it.kind === "bug") {
-      label = `<span class="tag b-bug">버그 신고</span>`;
+      label = it.board === "idea" ? `<span class="tag b-idea">건의</span>` : `<span class="tag b-bug">버그 신고</span>`;
       sub = `${esc(it.lastWho)} 님이 올렸습니다`;
     } else if (it.kind === "edited") {
       label = `<span class="tag hot">내 글 수정됨</span>`;
@@ -365,7 +365,19 @@
     const panel = $("#notifyPanel");
     panel.hidden = !on;
     $("#notifyBtn").setAttribute("aria-expanded", String(on));
-    if (on) { renderNotify(); loadNotify(true); }
+    if (on) { renderNotify(); loadNotify(true); loadAlerts(); }
+  }
+  // 월드·숙제 알림 설정 (alerts.py, 휴대폰·안드로이드·아이폰 알림과 같이 씀)
+  async function loadAlerts() {
+    const r = await api("/api/alerts");
+    if (!r.ok) return;
+    $("#alArb").value = r.prefs.arb;
+    $("#alReward").checked = r.prefs.reward;
+    $("#alBaro").checked = r.prefs.baro;
+    $("#alChores").checked = r.prefs.chores;
+  }
+  function saveAlerts() {
+    api("/api/alerts", { arb: $("#alArb").value, reward: $("#alReward").checked, baro: $("#alBaro").checked, chores: $("#alChores").checked });
   }
 
   function renderPost() {
@@ -1353,6 +1365,7 @@
       if (!$("#notifyPanel").hidden && !e.target.closest(".notify-wrap")) openNotify(false);
     });
     window.addEventListener("wf-news", renderNotify);
+    for (const id of ["#alArb", "#alReward", "#alBaro", "#alChores"]) $(id).onchange = saveAlerts;
     let ntSeq = null, focusSeq = null;
     window.addEventListener("wf-notify", (e) => {  // app.js 의 신호(5초마다)에 알림 번호가 같이 온다
       const d = e.detail || {};

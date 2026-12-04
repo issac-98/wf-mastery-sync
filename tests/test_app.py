@@ -782,6 +782,13 @@ def test_community_notify():
             share._admin_cache.update(at=0.0)
             st = n.poll(force=True)
             assert st["admin"] and st["bugs"] == [bug] and pops[-1][0] == "새 버그 신고"
+            # 건의함 새 글도 관리자에게 (2.19.0)
+            idea = friend_post("idea", "검색 기능 추가해 주세요")
+            st = n.poll(force=True)
+            assert idea in st["bugs"] and pops[-1][0] == "새 건의" and "검색 기능" in pops[-1][1]
+            assert next(i for i in st["items"] if i["post_id"] == idea)["board"] == "idea"
+            g = share.get_post(idea)
+            n.saw_post(g["post"], g["comments"])
             # 윈도우 알림 끄기
             settings.update({"popup": False})
             friend_comment(mine, "꺼도 목록에는")
@@ -822,6 +829,77 @@ def test_community_notify():
     finally:
         share._req = old
         os.environ.pop("WFMS_SHARE_REST", None)
+
+
+def test_world_and_chore_alerts():
+    """월드·숙제 알림 규칙 (alerts.py = Notify.kt = push/rules.js), 설정 저장·맞추기, 한 번만 띄우기"""
+    from datetime import datetime, timezone
+    from wf_mastery_sync import alerts, cloudsync, notify, share
+    ms = lambda *a: int(datetime(*a, tzinfo=timezone.utc).timestamp() * 1000)  # noqa: E731
+    now = ms(2026, 12, 6, 12, 0)  # 일요일 12시(UTC) = 초기화 12시간 전
+    assert alerts.week_key(now) == "W2026-11-30" and alerts.week_key(ms(2026, 11, 30, 0, 0)) == "W2026-11-30"
+    assert alerts.week_key(ms(2026, 11, 29, 23, 59)) == "W2026-11-23"
+
+    def arb(start, tier):
+        return {"node": "카라 (화성)", "mission": "생존", "enemy": "그리니어", "start": start, "expiry": start + 3600_000, "tier": tier}
+    w = {"fetchedAt": now - 60_000,
+         "arbitration": {"current": arb(now - 600_000, "B"), "next": [arb(now + 30 * 60_000, "S"), arb(now + 90 * 60_000, "S")],
+                         "best": [arb(now + 30 * 60_000, "S"), arb(now + 5 * 3600_000, "A")]},
+         "alerts": [{"node": "A", "mission": "섬멸", "rewards": ["오로킨 카탈리스트 설계도"], "expiry": now + 3600_000},
+                    {"node": "B", "mission": "방어", "rewards": ["크레딧 5000"], "expiry": now + 3600_000},
+                    {"node": "C", "mission": "방어", "rewards": ["Forma Blueprint"], "expiry": now - 1}],
+         "baro": {"activation": now - 3600_000, "expiry": now + 86400_000, "location": "키티어 (지구)", "items": [{"name": "x"}] * 3}}
+    got = alerts.world_alerts(w, {}, now)
+    assert [g["key"] for g in got] == [f"arb:{now + 30 * 60_000}", f"alert:A:{now + 3600_000}", f"baro:{now - 3600_000}"]
+    assert got[0]["title"] == "S티어 중재 · 30분 뒤 시작" and got[2]["text"] == "키티어 (지구) · 물건 3개"
+    sa = alerts.world_alerts({**w, "fetchedAt": now + 4 * 3600_000}, {"arb": "SA", "reward": False, "baro": False}, now + 4 * 3600_000 + 1)
+    assert [g["title"] for g in sa] == ["A티어 중재 · 60분 뒤 시작"]
+    assert alerts.world_alerts(w, {"arb": "off", "reward": False, "baro": False}, now) == []
+    assert alerts.world_alerts({**w, "fetchedAt": now - 31 * 60_000}, {}, now) == []  # 오래된 월드 정보
+    # 숙제: 초기화 12시간 전부터, 남은 주간 숙제
+    d = {"items": [{"id": "a", "name": "주간 A", "cycle": "weekly", "max": 1}, {"id": "b", "name": "주간 B", "cycle": "weekly", "max": 3},
+                   {"id": "c", "name": "다 한 것", "cycle": "weekly", "max": 1}, {"id": "e", "name": "졸업", "cycle": "weekly", "graduated": True},
+                   {"id": "t", "name": "입장권", "cycle": "tickets", "perWeek": 3, "cap": 6}, {"id": "x", "name": "일일", "cycle": "daily"}],
+         "progress": {"b": {"period": "W2026-11-30", "count": 2}, "c": {"period": "W2026-11-30", "count": 1},
+                      "t": {"left": 5, "week": "W2026-11-30"}},
+         "pulses": {"period": "W2026-11-30", "netracell": 1, "deepArchimedea": True}}
+    assert alerts.chores_left(d, now) == ["주간 A", "주간 B", "입장권 (2장)", "탐색 펄스 2개"]
+    due = alerts.chores_due(d, {}, now)
+    assert due == [{"key": "chores:W2026-11-30", "title": "주간 숙제 마감까지 12시간", "text": "남은 것: 주간 A, 주간 B, 입장권 (2장), 탐색 펄스 2개"}]
+    assert alerts.chores_due(d, {}, now - 1) == [] and alerts.chores_due(d, {"chores": False}, now) == []
+    assert alerts.chores_due(d, {}, ms(2026, 12, 7, 0, 0)) == []  # 새 주
+    # 설정: 저장·맞추기 (at 이 더 나중 것), 한 번만 띄우기
+    with TempAppData():
+        assert alerts.prefs() == {"at": 0, "arb": "S", "reward": True, "baro": True, "chores": True} and alerts.export() is None
+        p = alerts.set_prefs({"arb": "SA", "baro": False, "junk": 1})
+        assert p["arb"] == "SA" and not p["baro"] and "junk" not in p and p["at"] > 0
+        assert alerts.merge_remote({"at": p["at"] - 1, "arb": "off"})["arb"] == "SA"
+        assert alerts.merge_remote({"at": p["at"] + 1, "arb": "off", "baro": True})["arb"] == "off" and alerts.prefs()["arb"] == "off"
+        alerts.set_prefs({"arb": "S", "baro": True})
+        first = alerts.check(w, d, now)
+        assert {x["key"] for x in first} == {g["key"] for g in got} | {"chores:W2026-11-30"}
+        assert alerts.check(w, d, now + 60_000) == []  # 같은 것은 한 번만
+        # 여러 기기: 설정이 내 저장 공간(alerts)으로
+        fake = FakeRest()
+        old = share._req
+        share._req = fake
+        os.environ["WFMS_SHARE_REST"] = "http://fake"
+        try:
+            _synced(Path(os.environ["APPDATA"]), "Yundol")
+            share.link_account("내비밀번호1")
+            sync = cloudsync.Syncer()
+            sync.sync_once()
+            key = fake.key(share._identity()["secret"])
+            assert fake.userdata[key]["data"]["alerts"]["arb"] == "S"
+            data = fake.userdata[key]["data"]
+            data["alerts"] = {**data["alerts"], "arb": "off", "at": data["alerts"]["at"] + 5}  # 휴대폰에서 바꿈
+            fake.userdata[key] = {"rev": fake.userdata[key]["rev"] + 1, "data": data}
+            sync.sync_once()
+            assert alerts.prefs()["arb"] == "off"
+        finally:
+            share._req = old
+            os.environ.pop("WFMS_SHARE_REST", None)
+    assert notify  # (커뮤니티 알림과 같은 2분 확인에서 함께)
 
 
 def update_version_in(info: str) -> bool:

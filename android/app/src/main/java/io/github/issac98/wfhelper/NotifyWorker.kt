@@ -20,7 +20,7 @@ import androidx.work.Worker
 import androidx.work.WorkerParameters
 import java.util.concurrent.TimeUnit
 
-/** 앱을 닫아도 15분쯤마다 커뮤니티를 확인해서 휴대폰 알림을 띄운다 (푸시 서버 없이). */
+/** 앱을 닫아도 15분쯤마다 커뮤니티·월드·숙제를 확인해서 휴대폰 알림을 띄운다 (푸시 서버 없이). */
 class NotifyWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
     override fun doWork(): Result = try {
         show(applicationContext, Notify.check(applicationContext))
@@ -61,7 +61,8 @@ class NotifyWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params)
             for (it in shown) {
                 val title = when (it.kind) {
                     "accepted" -> "답 채택 · ${it.title}"
-                    "bug" -> "버그 신고 · ${it.title}"
+                    "bug" -> "${if (it.board == "idea") "건의" else "버그 신고"} · ${it.title}"
+                    "world", "chores" -> it.title
                     "edited" -> "내 글 수정됨 · ${it.title}"
                     "news" -> "업데이트 소식 · ${it.title}"
                     else -> it.title

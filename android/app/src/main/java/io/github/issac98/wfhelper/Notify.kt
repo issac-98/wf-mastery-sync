@@ -6,17 +6,21 @@ import org.json.JSONObject
 import java.security.MessageDigest
 import java.time.Instant
 import java.time.OffsetDateTime
+import java.time.ZoneOffset
 
 /**
  * 커뮤니티 알림 계산 — 휴대폰 웹앱 docs/app.js 의 nMerge · nFetch · nCompute (= PC notify.py) 와 같은 규칙.
  * 한쪽 규칙을 바꾸면 여기도 똑같이 바꿔야 한다.
  *  - 내 글·내가 댓글 단 글의 새 댓글 (글마다 하나로 묶음)
  *  - 내 답 채택 (읽음 기록 acc 에 없는 것)
- *  - (관리자) 새 버그 신고
+ *  - (관리자) 새 버그 신고·건의 (건의함 board idea)
  *  - 관리자가 내 글을 고침 (post_edits.by_admin, 서버 설정 v10)
  *  - 안 읽은 업데이트 소식 (사이트의 data/changelog.json 맨 위 버전, 웹에서 본 버전 = setNews 와 다르면 버전마다 한 번)
  * 읽음 기록 {base, read, nread, acc} 은 내 저장 공간(wf_load_data 의 notify)과 이 휴대폰 웹앱이 넘겨준 것을 합친다.
  * 이미 휴대폰 알림을 띄운 것은 alerted 에 적어 두고 다시 안 띄운다 (읽음 처리는 웹 화면에서만).
+ *
+ * 월드·숙제 알림 (worldAlerts · choresDue) = PC alerts.py · 서버 supabase/functions/push/rules.js 와 같은 규칙.
+ * 설정은 내 저장 공간의 alerts {at, arb, reward, baro, chores}.
  */
 object Notify {
     private const val WINDOW = 30L * 86400000L
@@ -64,7 +68,7 @@ object Notify {
     /** PostgREST 시각 → ms (1ms 아래 버림, JS Date.parse 와 같게) */
     fun ms(iso: String?): Long = try { OffsetDateTime.parse(iso).toInstant().toEpochMilli() } catch (e: Exception) { 0L }
 
-    class Api(private val rest: String, private val key: String) {
+    class Api(private val rest: String, private val key: String, val base: String = "") {
         private val h = mapOf("apikey" to key)
         fun rest(path: String, params: List<Pair<String, String>>): JSONArray = JSONArray(Net.get("$rest/$path?" + Net.query(params), h))
         fun rpc(name: String, args: JSONObject): String = Net.post("$rest/rpc/$name", h, args.toString())
@@ -84,7 +88,7 @@ object Notify {
         }
         val sb = JSONObject(meta!!).getJSONObject("supabase")
         val rest = sb.optString("rest").ifEmpty { sb.getString("url").trimEnd('/') + "/rest/v1" }
-        return Api(rest, sb.getString("key"))
+        return Api(rest, sb.getString("key"), sb.optString("url").trimEnd('/'))
     }
 
     private fun ids(a: JSONArray, field: String = "id"): List<String> = (0 until a.length()).map { a.getJSONObject(it).getString(field) }
@@ -111,14 +115,19 @@ object Notify {
 
     // ---------------------------------------------------------------- 확인 → 새로 띄울 알림
     fun check(ctx: Context): List<Item> {
-        if (SecureStore.get(ctx, "login") == null) return emptyList()
+        val login = SecureStore.get(ctx, "login")?.let { JSONObject(it) } ?: return emptyList()
         val n = try { news(ctx) } catch (e: Exception) { null }  // 소식을 못 받아도 커뮤니티 알림은 그대로
-        val c = try { community(ctx) } catch (e: Exception) { if (n == null) throw e else emptyList() }  // 소식은 이미 '띄움'으로 적었으니 꼭 보냄
-        return listOfNotNull(n) + c
+        // 내 저장 공간 (읽음 기록·숙제·알림 설정). 못 받으면 null
+        val data = try {
+            JSONObject(api(ctx).rpc("wf_load_data", JSONObject().put("p_secret", login.optString("secret"))
+                .put("p_account", login.optString("acct")).put("p_name", ""))).optJSONObject("data")
+        } catch (e: Exception) { null }
+        val w = try { worldAndChores(ctx, data) } catch (e: Exception) { emptyList() }
+        val c = try { community(ctx, login, data) } catch (e: Exception) { if (n == null && w.isEmpty()) throw e else emptyList() }  // 소식·월드는 이미 '띄움'으로 적었으니 꼭 보냄
+        return listOfNotNull(n) + w + c
     }
 
-    private fun community(ctx: Context): List<Item> {
-        val login = SecureStore.get(ctx, "login")?.let { JSONObject(it) } ?: return emptyList()
+    private fun community(ctx: Context, login: JSONObject, data: JSONObject?): List<Item> {
         val secret = login.optString("secret")
         if (secret.length < 32) return emptyList()
         val api = api(ctx)
@@ -127,10 +136,7 @@ object Notify {
 
         // 읽음 기록: 이 휴대폰(웹앱이 넘겨줌) + 내 저장 공간
         var st = clean(prefs.getString("local", null)?.let { JSONObject(it) })
-        try {
-            val r = JSONObject(api.rpc("wf_load_data", JSONObject().put("p_secret", secret).put("p_account", login.optString("acct")).put("p_name", "")))
-            st = merge(st, clean(r.optJSONObject("data")?.optJSONObject("notify")))
-        } catch (e: Exception) { /* 못 받으면 이 휴대폰 것만 */ }
+        if (data != null) st = merge(st, clean(data.optJSONObject("notify")))
         if (st.base == 0L) return emptyList()  // 아직 앱(웹 화면)에서 알림을 한 번도 안 봄 → 기준 시각이 없음
 
         val admin = try {
@@ -152,7 +158,7 @@ object Notify {
             "select" to "id,post_id,author,author_id,created_at,body", "post_id" to "in.(${watch.joinToString(",")})",
             "author_id" to "neq.$me", "created_at" to "gt.$since", "order" to "created_at.desc", "limit" to "300"))
         val bugs = if (!admin) JSONArray() else api.rest("posts", listOf(
-            "select" to "id,title,author,author_id,created_at", "board" to "eq.bug", "author_id" to "neq.$me",
+            "select" to "id,title,board,author,author_id,created_at", "board" to "in.(bug,idea)", "author_id" to "neq.$me",
             "created_at" to "gt.$since", "order" to "created_at.desc", "limit" to "50"))
         val edits = if (mineIds.isEmpty()) JSONArray() else try {
             api.rest("post_edits", listOf("select" to "id,post_id,created_at,editor,changes", "post_id" to "in.(${mineIds.joinToString(",")})",
@@ -190,8 +196,9 @@ object Notify {
         for (b in objs(bugs)) {
             val at = ms(b.optString("created_at"))
             if (at <= maxOf(floor, st.read[b.getString("id")] ?: 0)) continue
-            items += Item("bug", b.getString("id"), b.optString("title"), "bug", at, b.optString("author"),
-                "새 버그 신고 · ${b.optString("author")} 님", 1, "bug:${b.getString("id")}")
+            val idea = b.optString("board") == "idea"
+            items += Item("bug", b.getString("id"), b.optString("title"), if (idea) "idea" else "bug", at, b.optString("author"),
+                "${if (idea) "새 건의" else "새 버그 신고"} · ${b.optString("author")} 님", 1, "bug:${b.getString("id")}")
         }
         objs(edits).groupBy { it.getString("post_id") }.forEach { (pid, es) ->
             val p = posts[pid] ?: return@forEach
@@ -215,6 +222,162 @@ object Notify {
         }
         prefs.edit().putString("alerted", alerted.toString()).apply()
         return out.sortedByDescending { it.at }
+    }
+
+    // ---------------------------------------------------------------- 월드·숙제 알림 (PC alerts.py 와 같은 규칙)
+    private const val LEAD = 60L * 60000L            // 중재: 시작 1시간 전부터
+    private const val CHORE_LEAD = 12L * 3600000L    // 숙제: 주간 초기화 12시간 전부터
+    private const val STALE = 30L * 60000L           // 이보다 오래된 월드 정보로는 알리지 않음
+    private val WORDS = listOf("카탈리스트", "리액터", "포르마", "엑실러스", "니타인", "catalyst", "reactor", "forma", "exilus", "nitain")
+    private val PULSE_COST = mapOf("netracell" to 1, "deepArchimedea" to 2, "temporalArchimedea" to 2)
+
+    data class Prefs(val arb: String = "S", val reward: Boolean = true, val baro: Boolean = true, val chores: Boolean = true)
+
+    fun prefsOf(o: JSONObject?): Prefs {
+        if (o == null) return Prefs()
+        fun b(k: String) = if (o.opt(k) is Boolean) o.getBoolean(k) else true
+        val arb = o.optString("arb").takeIf { it in listOf("S", "SA", "off") } ?: "S"
+        return Prefs(arb, b("reward"), b("baro"), b("chores"))
+    }
+
+    private fun tiersOf(arb: String) = when (arb) { "SA" -> setOf("S", "A"); "off" -> emptySet(); else -> setOf("S") }
+
+    private fun ceilDiv(a: Long, b: Long): Long = Math.ceil(a.toDouble() / b).toLong()
+
+    fun weekStart(now: Long): Long {
+        val d = Instant.ofEpochMilli(now).atZone(ZoneOffset.UTC).toLocalDate()
+        return d.minusDays((d.dayOfWeek.value - 1).toLong()).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+    }
+
+    fun weekKey(now: Long): String = "W" + Instant.ofEpochMilli(weekStart(now)).atZone(ZoneOffset.UTC).toLocalDate().toString()
+
+    /** 월드 정보 → 지금 알릴 것 (key 마다 한 번) */
+    fun worldAlerts(w: JSONObject?, p: Prefs, now: Long): List<Item> {
+        if (w == null || now - toLong(w.opt("fetchedAt")) > STALE) return emptyList()
+        val out = mutableListOf<Item>()
+        val tiers = tiersOf(p.arb)
+        val a = w.optJSONObject("arbitration")
+        val list = mutableListOf<JSONObject>()
+        a?.optJSONObject("current")?.let { list += it }
+        for (k in listOf("next", "best")) a?.optJSONArray(k)?.let { arr -> (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.forEach { list += it } }
+        val seen = mutableSetOf<Long>()
+        for (x in list) {
+            val start = toLong(x.opt("start")); val exp = toLong(x.opt("expiry"))
+            if (start in seen || x.optString("tier") !in tiers || !(start - now <= LEAD && now < exp)) continue
+            seen += start
+            val whenTxt = if (start > now) "${ceilDiv(start - now, 60000L)}분 뒤 시작" else "진행 중"
+            out += Item("world", "world", "${x.optString("tier")}티어 중재 · $whenTxt", "", 1, "",
+                "${x.optString("mission")} · ${x.optString("node")} · ${x.optString("enemy")}", 1, "arb:$start")
+        }
+        if (p.reward) w.optJSONArray("alerts")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val x = arr.optJSONObject(i) ?: continue
+                val exp = toLong(x.opt("expiry"))
+                if (exp <= now) continue
+                val rw = x.optJSONArray("rewards")?.let { r -> (0 until r.length()).map { r.opt(it).toString() } } ?: emptyList()
+                val low = rw.joinToString(" ").lowercase()
+                if (WORDS.any { low.contains(it) })
+                    out += Item("world", "world", "좋은 보상 얼럿", "", 1, "",
+                        "${rw.joinToString(", ")} · ${x.optString("mission")} · ${x.optString("node")}", 1, "alert:${x.optString("node")}:$exp")
+            }
+        }
+        val b = w.optJSONObject("baro")
+        if (p.baro && b != null && toLong(b.opt("activation")) <= now && now < toLong(b.opt("expiry"))) {
+            val n = b.optJSONArray("items")?.length() ?: 0
+            out += Item("world", "world", "바로 키티어 도착", "", 1, "",
+                b.optString("location") + (if (n > 0) " · 물건 ${n}개" else ""), 1, "baro:${toLong(b.opt("activation"))}")
+        }
+        return out
+    }
+
+    private fun weeksBetween(a: String, b: String): Long = try {
+        maxOf(0L, java.time.temporal.ChronoUnit.DAYS.between(java.time.LocalDate.parse(a.drop(1)), java.time.LocalDate.parse(b.drop(1))) / 7)
+    } catch (e: Exception) { 0L }
+
+    /** 남은 주간 숙제 이름 (PC chores.py 의 주간·입장권·탐색 펄스 계산과 같게) */
+    fun choresLeft(d: JSONObject?, now: Long): List<String> {
+        if (d == null) return emptyList()
+        val items = d.optJSONArray("items") ?: return emptyList()
+        val wk = weekKey(now)
+        val prog = d.optJSONObject("progress") ?: JSONObject()
+        val left = mutableListOf<String>()
+        for (i in 0 until items.length()) {
+            val x = items.optJSONObject(i) ?: continue
+            if (x.optBoolean("graduated")) continue
+            val p = prog.optJSONObject(x.optString("id")) ?: JSONObject()
+            when (x.optString("cycle")) {
+                "weekly" -> {
+                    val cnt = if (p.optString("period") == wk) toLong(p.opt("count")) else 0L
+                    if (cnt < maxOf(1L, toLong(x.opt("max")).takeIf { v -> v > 0 } ?: 1L)) left += x.optString("name")
+                }
+                "tickets" -> {
+                    val per = minOf(20L, maxOf(1L, toLong(x.opt("perWeek")).takeIf { v -> v > 0 } ?: 3L))
+                    val cap = maxOf(per, minOf(99L, toLong(x.opt("cap")).takeIf { v -> v > 0 } ?: per * 2))
+                    var tickets: Long
+                    if (!p.has("left")) tickets = per
+                    else {
+                        tickets = toLong(p.opt("left"))
+                        val weeks = weeksBetween(p.optString("week").ifEmpty { wk }, wk)
+                        if (weeks > 0) tickets = minOf(cap, tickets + per * weeks)
+                        tickets = maxOf(0L, minOf(cap, tickets))
+                    }
+                    val must = maxOf(0L, tickets + per - cap)
+                    if (must > 0) left += "${x.optString("name")} (${must}장)"
+                }
+            }
+        }
+        val pu = d.optJSONObject("pulses") ?: JSONObject()
+        var used = 0L
+        if (pu.optString("period") == wk) {
+            used = toLong(pu.opt("netracell")) * PULSE_COST["netracell"]!! +
+                (if (pu.optBoolean("deepArchimedea")) PULSE_COST["deepArchimedea"]!! else 0) +
+                (if (pu.optBoolean("temporalArchimedea")) PULSE_COST["temporalArchimedea"]!! else 0)
+        }
+        if (5 - used > 0) left += "탐색 펄스 ${5 - used}개"
+        return left
+    }
+
+    /** 주간 초기화 12시간 전부터 남은 주간 숙제가 있으면 (그 주에 한 번) */
+    fun choresDue(d: JSONObject?, p: Prefs, now: Long): List<Item> {
+        if (!p.chores) return emptyList()
+        val reset = weekStart(now) + 7L * 86400000L
+        if (!(reset - CHORE_LEAD <= now && now < reset)) return emptyList()
+        val left = choresLeft(d, now)
+        if (left.isEmpty()) return emptyList()
+        val more = if (left.size > 4) " 외 ${left.size - 4}개" else ""
+        return listOf(Item("chores", "chores", "주간 숙제 마감까지 ${ceilDiv(reset - now, 3600000L)}시간", "", 1, "",
+            "남은 것: " + left.take(4).joinToString(", ") + more, 1, "chores:${weekKey(now)}"))
+    }
+
+    /** 월드 정보(서버 world_cache, 10분보다 오래됐으면 Edge Function world) + 내 숙제 → 아직 안 띄운 것 */
+    private fun worldAndChores(ctx: Context, data: JSONObject?): List<Item> {
+        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        data?.optJSONObject("alerts")?.let { prefs.edit().putString("alerts", it.toString()).apply() }  // 못 받을 때를 위해 기억
+        val p = prefsOf(data?.optJSONObject("alerts") ?: prefs.getString("alerts", null)?.let { JSONObject(it) })
+        val now = System.currentTimeMillis()
+        val items = mutableListOf<Item>()
+        if (p.arb != "off" || p.reward || p.baro) {
+            val api = api(ctx)
+            var w: JSONObject? = null
+            var at = 0L
+            try {
+                val r = JSONObject(api.rpc("wf_get_world", JSONObject()))
+                w = r.optJSONObject("data"); at = toLong(r.opt("fetched_at"))
+            } catch (e: Exception) { /* 아래에서 새로 */ }
+            if ((w == null || now - at > 10 * 60000L) && api.base.isNotEmpty()) try {
+                val r = JSONObject(Net.get(api.base + "/functions/v1/world"))
+                if (toLong(r.opt("fetched_at")) > at) w = r.optJSONObject("data")
+            } catch (e: Exception) { /* 예전 것 그대로 */ }
+            items += worldAlerts(w, p, now)
+        }
+        if (data != null) items += choresDue(data.optJSONObject("chores"), p, now)
+        // 이미 띄운 것 빼기 (key 마다 한 번, 2주 지난 기록은 지움)
+        val sent = prefs.getString("wsent", null)?.let { JSONObject(it) } ?: JSONObject()
+        val out = items.filter { !sent.has(it.key) }
+        out.forEach { sent.put(it.key, now) }
+        sent.keys().asSequence().toList().filter { now - sent.optLong(it) > 14 * 86400000L }.forEach { sent.remove(it) }
+        prefs.edit().putString("wsent", sent.toString()).apply()
+        return out
     }
 
     private val EDIT_F = mapOf("title" to "제목", "body" to "내용", "mods" to "모드", "arcanes" to "아케인", "shards" to "샤드",
