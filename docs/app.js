@@ -663,7 +663,8 @@
     changed();
   }
 
-  // ------------------------------------------------------------------ 월드 (켜져 있는 PC가 받아 올린 것)
+  // ------------------------------------------------------------------ 월드 (켜져 있는 PC가 받아 올린 것, 10분보다 오래됐으면
+  //  Supabase Edge Function 'world' 가 공식 월드 상태를 새로 받아서 정리하고 서버에도 올림 → PC 없이도 됨)
   const W = { data: null, at: 0, loaded: false, error: "", kind: "normal", loading: false };
   async function loadWorld() {
     if (W.loading) return;
@@ -675,10 +676,16 @@
       W.error = "";
     } catch (e) {
       W.error = e.message;
-    } finally {
-      W.loading = false;
-      W.loaded = true;
     }
+    if (!W.data || Date.now() - W.at > 10 * 60000) {
+      try {
+        const base = String(META.supabase.url || "").replace(/\/$/, "");
+        const r = await (await fetch(`${base}/functions/v1/world`)).json();
+        if (r?.data && Number(r.fetched_at) > W.at) { W.data = r.data; W.at = Number(r.fetched_at); W.error = ""; }
+      } catch { /* 예전 서버 것 그대로 */ }
+    }
+    W.loading = false;
+    W.loaded = true;
     if (ui.view === "world") renderWorld();
   }
   const until = (ms) => (ms > Date.now() ? untilText(ms) : "끝남");
@@ -690,14 +697,13 @@
     const el = $("#world");
     if (!W.loaded) { el.innerHTML = `<div class="empty">불러오는 중…</div>`; return; }
     if (!W.data) {
-      el.innerHTML = `<div class="card"><b>아직 월드 정보가 없어요.</b><p class="fine">월드 정보는 '여러 PC에서 쓰기'를 켠 PC가 켜져 있을 때 10분마다 올라와요.
-        친구 중 한 명이라도 PC 프로그램(2.12 이상)을 켜 두면 여기서 볼 수 있어요.${W.error ? `<br>${esc(W.error)}` : ""}</p></div>`;
+      el.innerHTML = `<div class="card"><b>월드 정보를 받지 못했어요.</b><p class="fine">인터넷 연결을 확인하고 잠시 뒤 다시 열어 주세요.${W.error ? `<br>${esc(W.error)}` : ""}</p></div>`;
       return;
     }
     const d = W.data, now = Date.now();
     const age = now - W.at;
     const head = `<div class="w-age ${age > 30 * 60000 ? "old" : ""}">${ago(W.at)} 받은 정보${age > 30 * 60000
-      ? " · 켜진 PC가 없어서 오래됐어요 (끝난 것은 빼고 보여 줘요)" : " · 켜져 있는 PC에서 받아요"}</div>`;
+      ? " · 새로 받지 못해서 오래됐어요 (끝난 것은 빼고 보여 줘요)" : ""}</div>`;
     // 균열
     const fis = (d.fissures || []).filter((f) => f.expiry > now);
     const pick = { normal: (f) => !f.hard && !f.storm, hard: (f) => f.hard, storm: (f) => f.storm };
@@ -1894,6 +1900,7 @@
     m.hidden = !msg;
     m.className = "msg";
     m.textContent = msg || "";
+    signupMode(null);
     renderTop();
   }
   async function doLogin(e) {
@@ -1928,18 +1935,80 @@
         bad: "계정 번호나 비밀번호를 확인해 주세요.",
       }[r];
       if (r !== "ok") return say(why || "연결하지 못했어요.");
-      LOGIN = { id, secret, acct, ...(name ? { name, reg: 1 } : {}) };
-      store.set("wfm.login", LOGIN);
-      appCall("setLogin", JSON.stringify(LOGIN));
       f.pw.value = "";
-      if (location.hash) history.replaceState(null, "", location.pathname + location.search);
-      start();
+      loginDone({ id, secret, acct, ...(name ? { name, reg: 1 } : {}) });
     } catch (err) {
       say(err.message);
     } finally {
       $("#loginBtn").disabled = false;
     }
   }
+  function loginDone(L) {
+    LOGIN = L;
+    store.set("wfm.login", LOGIN);
+    appCall("setLogin", JSON.stringify(LOGIN));
+    if (location.hash) history.replaceState(null, "", location.pathname + location.search);
+    start();
+  }
+
+  // PC 없이 처음 시작하기 (안드로이드 앱만): 앱이 warframe.com 로그인으로 계정 번호·닉네임을 알아 오면 여기서 비밀번호를 정한다.
+  //  새 계정·관리자가 초기화한 계정은 wf_link_account(PC [여러 PC에서 쓰기]와 같은 함수)로 등록, 이미 있으면 그 비밀번호로 로그인.
+  //  wf_check_login 을 먼저 불러서 틀린 비밀번호는 잠금 규칙을 그대로 받음.
+  let SIGNUP = null;
+  const canWfLogin = () => typeof window.WfmAndroid?.wfLogin === "function";
+  function signupMode(acc) {
+    SIGNUP = acc;
+    $("#loginForm").hidden = !!acc;
+    $("#signupForm").hidden = !acc;
+    $("#pcLess").hidden = !!acc || !canWfLogin();
+    $("#signupMsg").hidden = true;
+    if (acc) {
+      $("#signupName").textContent = acc.name ? `${acc.name} 님` : "워프레임";
+      $("#signupForm").pw.value = $("#signupForm").pw2.value = "";
+      $("#signupForm").pw.focus();
+    }
+  }
+  window.wfmSignup = (acc) => {
+    const id = findId(acc?.id);
+    if (!id || LOGIN) return;
+    signupMode({ id, name: String(acc.name || "").trim().slice(0, 40) });
+  };
+  async function doSignup(e) {
+    e.preventDefault();
+    const f = $("#signupForm"), m = $("#signupMsg");
+    const say = (t, ok) => { m.hidden = false; m.className = `msg ${ok ? "ok" : ""}`; m.textContent = t; };
+    if (!SIGNUP) return;
+    const pw = f.pw.value;
+    if (pw.normalize("NFC").trim().length < 6) return say("비밀번호는 6자 이상으로 정해 주세요.");
+    if (pw !== f.pw2.value) return say("두 비밀번호가 달라요. 같게 넣어 주세요.");
+    if (!window.crypto?.subtle) return say("이 화면에서는 연결할 수 없어요.");
+    $("#signupBtn").disabled = true;
+    say("확인하는 중…", true);
+    try {
+      const { id, name } = SIGNUP;
+      const secret = await accountSecret(id, pw);
+      const acct = await accountHash(id);
+      const r = await rpc("wf_check_login", { p_secret: secret, p_account: acct });
+      if (r === "none" || r === "reset") {
+        await rpc("wf_link_account", { p_old: secret, p_new: secret, p_account: acct, p_name: name });
+      } else if (r !== "ok") {
+        return say({
+          wrong: "이 계정은 이미 다른 비밀번호를 정해 뒀어요. 처음 정한 비밀번호를 넣어 주세요. 잊어버렸다면 관리자에게 초기화를 부탁하세요.",
+          locked: "비밀번호를 여러 번 틀려서 잠시 막혔어요. 10분 뒤 다시 해 주세요.",
+        }[r] || "연결하지 못했어요.");
+      }
+      let reg = 0;
+      if (name) reg = await rpc("wf_set_login", { p_secret: secret, p_account_id: id, p_name: name }).then((ok) => (ok === false ? "taken" : 1)).catch(() => 0);
+      f.pw.value = f.pw2.value = "";
+      SIGNUP = null;
+      loginDone({ id, secret, acct, ...(name ? { name } : {}), ...(reg ? { reg } : {}) });
+    } catch (err) {
+      say(err.message);
+    } finally {
+      $("#signupBtn").disabled = false;
+    }
+  }
+
   function logout() {
     LOGIN = null;
     store.del("wfm.login");
@@ -1967,6 +2036,9 @@
   }
   function bind() {
     $("#loginForm").addEventListener("submit", doLogin);
+    $("#signupForm").addEventListener("submit", doSignup);
+    $("#signupBack").onclick = () => signupMode(null);
+    $("#wfLoginBtn").onclick = () => appCall("wfLogin");
     $("#tabbar").addEventListener("click", (e) => { const b = e.target.closest("[data-view]"); if (b) setView(b.dataset.view); });
     $("#refreshBtn").addEventListener("click", () => { load(); nPoll(false); });
     $("#bellBtn").addEventListener("click", openNotifySheet);

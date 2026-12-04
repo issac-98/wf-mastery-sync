@@ -1,0 +1,237 @@
+// 월드 상태 (PC 없이도) — 휴대폰 웹앱이 서버의 월드 정보(world_cache)가 오래됐을 때 부른다. Supabase Edge Function
+//  GET → { fetched_at, data }  (= wf_get_world 와 같은 모양. data 는 PC world.get() 에서 ok·error·detail·stale 를 뺀 것)
+//  - world_cache 가 10분보다 새것이면 그대로 돌려줌 (켜진 PC가 올린 것 포함). 아니면 공식 월드 상태를 받아서 정리하고 올림.
+//  - 정리 규칙은 PC wf_mastery_sync/world.py 의 parse() 를 그대로 옮긴 것 — 한쪽을 바꾸면 다른 쪽도.
+//  - 이름 번역·내장 중재 티어는 같은 폴더 names.json (tools/build_mobile.py 가 PC data/world.json 에서 만듦 — 바뀌면 다시 배포).
+//  - 읽기·쓰기는 함수 안에서만 보이는 SUPABASE_DB_URL(DB 직접 연결, Supabase가 넣어 주는 값, 저장소에 없음)로.
+//    (service_role 은 world_cache 권한이 없음 — setup.sql 이 표 권한을 막아 둬서. SQL 을 안 바꾸려고 DB 연결을 씀)
+//  - 배포: supabase functions deploy world --no-verify-jwt  (로그인 없이 공개)
+import NAMES_JSON from "./names.json" with { type: "json" };
+import postgres from "npm:postgres@3.4.5";
+const WS_URLS = ["https://api.warframe.com/cdn/worldState.php", "https://content.warframe.com/dynamic/worldState.php"];
+const ARBYS_URL = "https://browse.wf/arbys.txt";
+const TIERS_URL = "https://browse.wf/supplemental-data/arbyTiers.js";
+const FRESH = 10 * 60_000;      // 서버 것이 이보다 새것이면 새로 안 받음
+const MEM = 90_000;             // 이 함수가 받은 월드 상태 기억 (PC WORLD_TTL 과 같음)
+const DAY = 12 * 3600_000;      // 중재 일정·티어
+const sql = postgres(Deno.env.get("SUPABASE_DB_URL") || "", { prepare: false, max: 1, idle_timeout: 20 });
+const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET, OPTIONS", "Access-Control-Allow-Headers": "*" };
+const UA = { "User-Agent": "wf-helper (friends tool)", Accept: "application/json, text/plain, */*" };
+
+type Names = { nodes: Record<string, { name: string; enemy: string; type: string }>; missions: Record<string, string>;
+  factions: Record<string, string>; tiers: Record<string, string>; modifiers: Record<string, string>;
+  modifierDesc: Record<string, string>; bosses: Record<string, { name?: string; faction?: string }>; lang: Record<string, string>;
+  arbyTiers: Record<string, string> };
+const NAMES = NAMES_JSON as unknown as Names;
+let ARBYS: [number, string][] = [], arbysAt = 0;
+let TIERS: Record<string, string> | null = null;
+let last: { at: number; data: any } | null = null;
+let building: Promise<{ at: number; data: any }> | null = null;
+
+async function get(url: string, timeout = 20000): Promise<string> {
+  const r = await fetch(url, { headers: UA, signal: AbortSignal.timeout(timeout) });
+  if (!r.ok) throw new Error(`HTTP ${r.status} ${new URL(url).host}`);
+  return await r.text();
+}
+
+// ---------------------------------------------------------------- 중재 일정·티어 (world.py arbys · parse_tiers)
+const TIER_RE = /["']?([A-Za-z]+Node\d+)["']?\s*:\s*["']([SABCDF][+-]?)["']/g;
+function parseTiers(text: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const m of (text || "").matchAll(TIER_RE)) out[m[1]] = m[2];
+  return out;
+}
+async function arbys(): Promise<[number, string][]> {
+  if (ARBYS.length && Date.now() - arbysAt < DAY) return ARBYS;
+  try {
+    const rows: [number, string][] = [];
+    for (const line of (await get(ARBYS_URL, 30000)).split(/\r?\n/)) {
+      const parts = line.trim().split(",");
+      if (parts.length >= 2 && /^\d+$/.test(parts[0])) rows.push([parseInt(parts[0], 10), parts[1].trim()]);
+    }
+    rows.sort((a, b) => a[0] - b[0] || (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0));
+    ARBYS = rows;
+    arbysAt = Date.now();
+    try {
+      const t = parseTiers(await get(TIERS_URL, 30000));
+      if (Object.keys(t).length >= 10) TIERS = t;  // 이상한 걸 받았으면 안 씀
+    } catch { /* 티어는 덤 */ }
+  } catch { /* 일정을 못 받으면 예전 것 */ }
+  return ARBYS;
+}
+
+// ---------------------------------------------------------------- 이름 풀이
+function ms(v: any): number | null {
+  if (v && typeof v === "object") {
+    let d = "$date" in v ? v.$date : v;
+    if (d && typeof d === "object") d = d.$numberLong;
+    const n = typeof d === "string" ? (/^-?\d+$/.test(d.trim()) ? Number(d) : NaN) : typeof d === "number" ? Math.trunc(d) : NaN;
+    return Number.isFinite(n) ? n : null;
+  }
+  const n = typeof v === "string" ? (/^-?\d+$/.test(v.trim()) ? Number(v) : NaN) : typeof v === "number" ? Math.trunc(v) : NaN;
+  return Number.isFinite(n) ? n : null;
+}
+const title = (s: string) => s.toLowerCase().replace(/(^|[^a-z])([a-z])/g, (_m, p, c) => p + c.toUpperCase());  // 파이썬 str.title()
+
+function parse(ws: any, rows: [number, string][], tiers: Record<string, string>, d: Names, now = Date.now()) {
+  const nowMs = Math.trunc(now);
+  const node = (nid: string) => d.nodes[nid] || { name: nid, enemy: "", type: "" };
+  const mission = (mt: string) => d.missions[mt] || title(mt.replace("MT_", ""));
+  const faction = (fc: string) => d.factions[fc] || title(fc.replace("FC_", ""));
+  const itemName = (path: string) => {
+    if (!path) return "";
+    const low = path.toLowerCase();
+    for (const key of [low, low.replaceAll("/storeitems/", "/")]) if (key in d.lang) return d.lang[key];
+    const tail = path.replace(/\/+$/, "").split("/").pop() || "";
+    return tail.replace(/(?<=[a-z])(?=[A-Z])/g, " ").replaceAll("Blueprint", " 설계도").trim();
+  };
+  const rewards = (r: any) => {
+    r = r || {};
+    const out: string[] = [];
+    for (const c of r.countedItems || []) {
+      const n = itemName(c.ItemType || ""), cnt = c.ItemCount ?? 1;
+      out.push(cnt && cnt > 1 ? `${n} ×${cnt}` : n);
+    }
+    for (const it of r.items || []) out.push(itemName(it));
+    if (r.credits) out.push(`${Number(r.credits).toLocaleString("en-US")} 크레딧`);
+    return out;
+  };
+  const archonKo = (name: string) => {
+    const low = name.toLowerCase();
+    for (const [k, v] of [["amar", "집정관 아마르"], ["nira", "집정관 나이라"], ["boreal", "집정관 보리얼"]]) if (low.includes(k)) return v;
+    return name.replaceAll("Archon ", "집정관 ");
+  };
+  const tierNum = (t: string) => (/\d$/.test(t) ? Number(t.slice(-1)) : 9);
+  const live = (exp: number | null) => !(exp && exp < nowMs);
+
+  const fissures: any[] = [];
+  for (const m of ws.ActiveMissions || []) {
+    const exp = ms(m.Expiry);
+    if (!live(exp)) continue;
+    const n = node(m.Node || ""), tier = m.Modifier || "";
+    fissures.push({ tier: d.tiers[tier] ?? tier, tierNum: tierNum(tier), node: n.name, mission: mission(m.MissionType || "") || n.type,
+      enemy: n.enemy, expiry: exp, hard: !!m.Hard, storm: false });
+  }
+  for (const m of ws.VoidStorms || []) {
+    const exp = ms(m.Expiry);
+    if (!live(exp)) continue;
+    const n = node(m.Node || ""), tier = m.ActiveMissionTier || "";
+    fissures.push({ tier: d.tiers[tier] ?? tier, tierNum: tierNum(tier), node: n.name, mission: n.type || "레일잭",
+      enemy: n.enemy, expiry: exp, hard: false, storm: true });
+  }
+  fissures.sort((a, b) => a.tierNum - b.tierNum || (a.expiry || 0) - (b.expiry || 0));
+
+  const alerts: any[] = [];
+  for (const a of ws.Alerts || []) {
+    const exp = ms(a.Expiry);
+    if (!live(exp)) continue;
+    const mi = a.MissionInfo || {}, n = node(mi.location || "");
+    const lv = [mi.minEnemyLevel, mi.maxEnemyLevel];
+    alerts.push({ node: n.name, mission: mission(mi.missionType || ""), faction: faction(mi.faction || ""),
+      levels: lv[0] && lv[1] ? `${lv[0]}-${lv[1]}` : "", rewards: rewards(mi.missionReward), expiry: exp });
+  }
+
+  let sortie = null;
+  for (const s of ws.Sorties || []) {
+    const exp = ms(s.Expiry);
+    if (!live(exp)) continue;
+    const boss = d.bosses[s.Boss || ""] || {};
+    sortie = { boss: boss.name ?? s.Boss ?? "", faction: boss.faction ?? "", expiry: exp,
+      missions: (s.Variants || []).map((v: any) => ({ mission: mission(v.missionType || ""), node: node(v.node || "").name,
+        modifier: d.modifiers[v.modifierType || ""] ?? v.modifierType ?? "", desc: d.modifierDesc[v.modifierType || ""] ?? "" })) };
+    break;
+  }
+
+  let archon = null;
+  for (const s of ws.LiteSorties || []) {
+    const exp = ms(s.Expiry);
+    if (!live(exp)) continue;
+    const boss = d.bosses[s.Boss || ""] || {};
+    archon = { boss: archonKo(boss.name ?? s.Boss ?? ""), expiry: exp,
+      missions: (s.Missions || []).map((m: any) => ({ mission: mission(m.missionType || ""), node: node(m.node || "").name })) };
+    break;
+  }
+
+  let baro = null;
+  for (const t of ws.VoidTraders || []) {
+    const act = ms(t.Activation), exp = ms(t.Expiry);
+    if (!live(exp)) continue;
+    const active = !!(act && act <= nowMs);
+    baro = { active, activation: act, expiry: exp, location: node(t.Node || "").name,
+      items: active ? (t.Manifest || []).map((i: any) => ({ name: itemName(i.ItemType || ""), ducats: i.PrimePrice ?? null,
+        credits: i.RegularPrice ?? null })) : [] };
+    break;
+  }
+
+  const arb: any = { current: null, next: [], best: [] };
+  if (rows.length) {
+    const nowS = Math.floor(now / 1000);
+    const idx = rows.findIndex(([start]) => start <= nowS && nowS < start + 3600);
+    if (idx >= 0) {
+      const entry = (i: number) => {
+        const [start, nid] = rows[i], n = node(nid);
+        return { node: n.name, mission: n.type, enemy: n.enemy, start: start * 1000, expiry: (start + 3600) * 1000, tier: tiers[nid] || "F" };
+      };
+      arb.current = entry(idx);
+      for (let i = idx + 1; i < Math.min(idx + 6, rows.length); i++) arb.next.push(entry(i));
+      for (let i = idx + 6; i < Math.min(idx + 49, rows.length) && arb.best.length < 3; i++) {
+        if ("SA".includes((tiers[rows[i][1]] || "F")[0])) arb.best.push(entry(i));
+      }
+    }
+  }
+  return { time: (ws.Time || Math.floor(now / 1000)) * 1000, fissures, alerts, arbitration: arb, sortie, archon, baro };
+}
+
+// ---------------------------------------------------------------- 받기 → 정리 → 올리기
+async function worldstate(): Promise<any> {
+  let err: unknown = null;
+  for (const u of WS_URLS) {
+    try {
+      const ws = JSON.parse((await get(u, 15000)).replace(/^﻿/, ""));
+      if (ws && typeof ws === "object" && ("Time" in ws || "Sorties" in ws || "ActiveMissions" in ws)) return ws;
+      err = new Error("월드 상태 형식이 아님");
+    } catch (e) { err = e; }
+  }
+  throw err;
+}
+
+async function build(): Promise<{ at: number; data: any }> {
+  if (last && Date.now() - last.at < MEM) return last;
+  const d = NAMES;
+  const [ws, rows] = await Promise.all([worldstate(), arbys()]);
+  const at = Date.now();
+  const tiers = TIERS || d.arbyTiers || {};
+  last = { at, data: { ...parse(ws, rows, tiers, d, at), fetchedAt: at, arbysOk: rows.length > 0 } };
+  return last;
+}
+
+async function readCache(): Promise<{ fetched_at: number; data: any } | null> {
+  const rows = await sql`select fetched_at, data from public.world_cache where id = 1`;
+  return rows[0] ? { fetched_at: Number(rows[0].fetched_at) || 0, data: rows[0].data } : null;
+}
+
+async function save(at: number, data: any): Promise<void> {
+  // 그사이 PC가 더 새것을 올렸으면 안 덮어씀 (wf_put_world 와 같은 규칙)
+  await sql`insert into public.world_cache (id, fetched_at, data) values (1, ${at}, ${sql.json(data)})
+    on conflict (id) do update set fetched_at = excluded.fetched_at, data = excluded.data, updated_at = now()
+    where public.world_cache.fetched_at < excluded.fetched_at`;
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
+  const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { ...CORS, "Content-Type": "application/json", "Cache-Control": "no-store" } });
+  let cur: { fetched_at: number; data: any } | null = null;
+  try { cur = await readCache(); } catch (e) { console.error("read", e); /* 서버 표를 못 읽어도 새로 만들어서 돌려줌 */ }
+  if (cur?.data && Date.now() - cur.fetched_at < FRESH) return json({ ...cur, source: "cache" });
+  try {
+    building ||= build().finally(() => { building = null; });
+    const w = await building;
+    if (!cur || w.at > cur.fetched_at) {
+      try { await save(w.at, w.data); } catch (e) { console.error("save", e); /* 올리기는 덤 */ }
+      return json({ fetched_at: w.at, data: w.data, source: "fresh" });
+    }
+    return json({ ...cur, source: "cache" });
+  } catch (e) {
+    return json({ ...(cur || { fetched_at: 0, data: null }), source: "cache", error: String((e as Error)?.message || e) });
+  }
+});

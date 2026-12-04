@@ -42,6 +42,11 @@ class MainActivity : ComponentActivity() {
         fileCb = null
     }
     private val askNotify = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    // PC 없이 처음 시작하기: warframe.com 로그인 → 계정 번호·닉네임을 웹앱에 넘김 (취소면 null)
+    private val wfLogin = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val res = if (r.resultCode == RESULT_OK) r.data?.getStringExtra(WfLoginActivity.EXTRA_RESULT) else null
+        web.evaluateJavascript("window.wfmSignup && window.wfmSignup(${res ?: "null"})", null)
+    }
 
     private fun ours(url: String?): Boolean {
         val u = Uri.parse(url ?: return false)
@@ -170,6 +175,13 @@ class MainActivity : ComponentActivity() {
         fun setNotify(json: String) {
             if (!onSite) return
             Notify.setLocal(ctx, json)
+        }
+
+        /** PC 없이 처음 시작하기 (웹앱의 [워프레임 계정으로 시작하기]) */
+        @JavascriptInterface
+        fun wfLogin() {
+            if (!onSite) return
+            runOnUiThread { wfLogin.launch(Intent(this@MainActivity, WfLoginActivity::class.java)) }
         }
 
         /** 웹에서 본 업데이트 소식 버전 (같은 소식을 휴대폰 알림으로 다시 안 띄움) */

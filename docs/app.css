@@ -70,6 +70,9 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .btn.small { padding: 5px 10px; font-size: 13px; }
 .btn.wide { width: 100%; padding: 12px; }
+.btn.wide + .btn.wide { margin-top: 8px; }
+.pc-less { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); }
+.pc-less .btn { margin: 6px 0; }
 .btn:disabled { opacity: .55; }
 .msg { margin-top: 10px; padding: 10px 12px; border-radius: 10px; font-size: 13.5px; background: var(--warn-soft); color: var(--warn); }
 .msg.ok { background: var(--ok-soft); color: var(--ok); }

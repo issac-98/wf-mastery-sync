@@ -11,7 +11,7 @@
 - **커뮤니티·동기화**: Supabase(PostgREST) — 공개(publishable) 키만 쓰고, 쓰기는 전부 `supabase/setup.sql`의 `wf_…` 함수(SECURITY DEFINER)로.
 - **휴대폰 웹앱**: `docs/` (GitHub Pages: `main` 브랜치 `/docs`, 주소 https://issac-98.github.io/wf-mastery-sync/).
   PC와 같은 비밀번호로 연결해 컬렉션·체크·숙제·월드·커뮤니티·알림을 쓴다. 빌드 도구 없음(순수 HTML/JS/CSS).
-- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.17.1), Supabase 설정 **v14** (`supabase/setup.sql` 맨 위).
+- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.17.2), Supabase 설정 **v14** (`supabase/setup.sql` 맨 위).
 - UI·주석·커밋 설명은 한국어. 화면 문구는 쉬운 존댓말("~해요"), 컴퓨터를 잘 모르는 친구도 쓰게 선택지는 적게.
 
 ## 명령 (윈도우)
@@ -126,6 +126,20 @@ python tools\build_exalted.py <export-plus 폴더> <WFCD json 폴더>  :: data\e
   이벤트 `wf-news`, '모두 읽음'은 `wfNews.seen()`), 휴대폰은 종 숫자·목록 맨 위(커뮤니티 탭 숫자엔 안 셈, `nReadAll`도 `wfm.newsSeen`),
   안드로이드는 `Notify.news()` — `docs/data/changelog.json` 맨 위 버전이 웹에서 본 버전(`setNews`)과 다르면 버전마다 한 번 (6시간에 한 번 확인),
   누르면 `wfmOpenPost("news")` → 소식 창. 커뮤니티 알림 규칙(세 군데 같게)과는 따로.
+
+- 2.17.2 (docs + 안드로이드 + Edge Function, 설정 변경 없음, PC 코드는 그대로) PC 없이 휴대폰만으로:
+  - 월드: Edge Function `world` (`supabase/functions/world/`, 공개 `--no-verify-jwt`) = PC `world.py` `parse()`를 TS로 옮긴 것 —
+    **한쪽을 바꾸면 다른 쪽도**. 이름 번역은 같은 폴더 `names.json`(`build_mobile.py`가 `data/world.json` + `arby_tiers.json`으로 만듦,
+    바뀌면 함수 다시 배포). `world_cache`가 10분보다 새것이면 그대로, 아니면 공식 월드 상태를 받아 정리하고 저장
+    (DB 연결 `SUPABASE_DB_URL` — service_role은 표 권한이 없음, 더 새것이 있으면 안 덮어씀). 휴대폰 `loadWorld`가 서버 것이 10분보다
+    오래됐을 때만 부름. 중재 티어는 browse.wf 파일을 받는 곳에 따라 잠깐 다를 수 있음(실제로 봄). PC가 올리는 것도 그대로.
+    다시 배포: `functions deploy world --no-verify-jwt --use-api --remote=vqsbqnngvmjsprsnnowi --yes`
+  - 처음 시작하기(안드로이드 앱만): 로그인 화면 [워프레임 계정으로 처음 시작하기] → `WfmAndroid.wfLogin()` → `WfLoginActivity`
+    (진짜 warframe.com/login WebView, 위에 주소 표시, `user-info` 쿠키의 user_id만 읽고 쿠키 지움, 닉네임은 공식 프로필 한 번)
+    → `window.wfmSignup({id, name})` → 비밀번호 두 번 → `wf_check_login`(잠금 규칙) → none/reset이면 `wf_link_account(p_old=p_new)`
+    (PC [여러 PC에서 쓰기]와 같은 함수) → `wf_set_login`으로 닉네임 등록. 브라우저(아이폰 포함)는 다른 사이트 쿠키를 못 읽어서 안 됨.
+  - 실제 서버에서 확인한 것: `world` 함수 결과 = 파이썬 `parse()` (중재 티어 출처 차이 하나 빼고), 저장·`wf_get_world`로 읽힘.
+    처음 시작하기는 가짜 서버 응답으로 화면·호출 순서만 확인 (실제 warframe.com 로그인은 APK에서 사용자 확인 필요).
 
 ## 그다음 작업 순서 (사용자와 정함, 2026-12-01)
 

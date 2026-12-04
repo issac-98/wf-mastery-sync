@@ -42,6 +42,23 @@
       <button class="btn primary wide" type="submit" id="loginBtn">연결</button>
       <div class="msg" id="loginMsg" hidden></div>
     </form>
+    <form id="signupForm" hidden>
+      <p class="lead"><b id="signupName"></b> 계정을 확인했어요. 커뮤니티 비밀번호를 정해 주세요.
+        <span class="fine">(이미 정했다면 그 비밀번호를 넣어 주세요. PC 프로그램·다른 휴대폰에서도 같은 비밀번호로 써요)</span></p>
+      <label class="field">커뮤니티 비밀번호 (6자 이상)
+        <input name="pw" type="password" autocomplete="new-password" minlength="6" maxlength="64" required></label>
+      <label class="field">한 번 더
+        <input name="pw2" type="password" autocomplete="new-password" minlength="6" maxlength="64" required></label>
+      <button class="btn primary wide" type="submit" id="signupBtn">시작하기</button>
+      <button class="btn wide" type="button" id="signupBack">돌아가기</button>
+      <div class="msg" id="signupMsg" hidden></div>
+    </form>
+    <div class="pc-less" id="pcLess" hidden>
+      <p class="fine">PC 프로그램이 없나요?</p>
+      <button class="btn wide" type="button" id="wfLoginBtn">워프레임 계정으로 처음 시작하기</button>
+      <p class="fine">워프레임 홈페이지 로그인 화면이 열려요. 로그인하면 계정만 확인하고 닫혀요 (홈페이지 비밀번호는 이 앱이 보지 않아요).
+        스팀으로만 접속해서 홈페이지 비밀번호를 모르면, 로그인 화면의 비밀번호 재설정으로 만들 수 있어요.</p>
+    </div>
     <p class="fine">비밀번호는 이 휴대폰에 저장하지 않아요 (비밀번호로 만든 열쇠만 저장). 비밀번호를 잊었다면 관리자에게 초기화를 부탁하세요.</p>
   </section>
 </main>
