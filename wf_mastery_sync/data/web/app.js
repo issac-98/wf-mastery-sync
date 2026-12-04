@@ -373,7 +373,9 @@
       ${recipeHTML(d.recipe, d.parts)}
       ${parts || direct ? `<div class="d-sec"><h3>부품별 드롭 위치·확률</h3>${direct}${parts}</div>` : ""}
       <div class="wiki-row">${d.wiki ? `<a class="btn" href="${esc(d.wiki)}" target="_blank" rel="noopener">위키에서 자세히 보기 ↗</a>` : ""}
-        ${d.market === false ? "" : `<button class="btn" type="button" data-market="${esc(d.en)}">워프레임 마켓 ↗</button>`}</div>`;
+        ${d.market === false ? "" : `<button class="btn" type="button" data-market="${esc(d.en)}">워프레임 마켓 ↗</button>
+          <button class="btn" type="button" data-prices="${esc(JSON.stringify([d.en, ...(d.parts || []).map((p) => p.en).filter(Boolean)]))}">시세 보기</button>`}</div>
+      <div class="d-sec mk-prices" hidden></div>`;
   }
 
   async function openDetail(key, keepTab) {
@@ -802,7 +804,28 @@
         : `${esc(label || en)}${josa(label || en, "은/는")} 마켓에서 거래하는 아이템이 아니라 마켓 첫 화면을 열었어요.`, "", 5000);
     }
   }
+  // 워프레임 마켓 시세: 세트·부품마다 지금 접속 중인 사람의 가장 싼 판매가 / 비싼 구매가
+  async function showPrices(btn) {
+    const box = btn.closest(".wiki-row")?.nextElementSibling;
+    if (!box) return;
+    btn.disabled = true;
+    btn.textContent = "시세 불러오는 중…";
+    const r = await api("/api/market/prices", { names: JSON.parse(btn.dataset.prices) });
+    btn.disabled = false;
+    btn.textContent = "시세 다시 보기";
+    if (!r.ok) return toast(esc(r.message || "시세를 불러오지 못했어요."), "warn");
+    if (!r.rows.length) { btn.remove(); return toast("마켓에서 거래하는 아이템이 아니에요.", "", 4000); }
+    const p = (v) => (v == null ? `<span class="fine">없음</span>` : `<b>${num(v)}</b> 플래티넘`);
+    box.hidden = false;
+    box.innerHTML = `<h3>워프레임 마켓 시세 <span class="h-note">지금 접속 중인 사람 기준</span></h3>
+      <div class="d-box"><table class="mk"><thead><tr><th></th><th>가장 싸게 팜</th><th>가장 비싸게 삼</th><th></th></tr></thead><tbody>
+      ${r.rows.map((x) => `<tr><td>${esc(x.en.replace(/(^|\s)\S/g, (c) => c.toUpperCase()))}</td><td>${x.error ? `<span class="fine">못 불러옴</span>` : p(x.sell)}</td>
+        <td>${x.error ? "" : p(x.buy)}</td><td><a class="linklike" href="${esc(x.url)}" target="_blank" rel="noopener">마켓 ↗</a></td></tr>`).join("")}
+      </tbody></table><p class="fine">사고팔기는 마켓에서 직접 해요. 시세는 10분마다 새로 받아요.</p></div>`;
+  }
   document.addEventListener("click", (e) => {
+    const pb = e.target.closest("[data-prices]");
+    if (pb) showPrices(pb);
     const b = e.target.closest("[data-market]");
     if (b) openMarket(b.dataset.marketKind || "item", b.dataset.market, b.dataset.marketLabel);
     const g = e.target.closest("[data-goto]");

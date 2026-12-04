@@ -108,6 +108,13 @@ python tools\build_exalted.py <export-plus 폴더> <WFCD json 폴더>  :: data\e
   `wf_set_solved`가 v13부터 `give` 글도 받음(답 채택은 없음, `p_comment_id` 무시). PC `share.BOARDS`·`builds.js`·`index.html`,
   휴대폰 `docs/app.js`·`index.html`. 예전 버전에서는 나눔 글이 '전체'에 이름표 없이 보임.
 
+- 2.16.0 워프레임 마켓 시세: 상세 화면 [시세 보기] (누를 때만). 세트 먼저 + 부품, slug마다 `/v2/orders/item/<slug>/top`
+  (접속 중인 사람의 주문) → 가장 싼 판매가·비싼 구매가. 0.35초 간격, 10분 기억, 한 번에 12개까지. PC는 `market.prices()` →
+  `/api/market/prices`. 휴대폰은 마켓이 CORS로 막혀서 Supabase Edge Function `market-price`(공개, `--no-verify-jwt`)가 대신 부름.
+  휴대폰 주소는 `docs/data/market.json` (= `data/market.json`, 영문 이름 소문자 → slug, `tools/build_market.py`로 만듦 —
+  새 프라임 나오면 다시 실행하고 `build_mobile.py`). 사고팔기는 마켓에서 직접 (자동 거래 없음).
+  다시 배포: `functions deploy market-price --no-verify-jwt --use-api --remote=vqsbqnngvmjsprsnnowi --yes`
+
 ## 그다음 작업 순서 (사용자와 정함, 2026-12-01)
 
 1. ~~휴대폰 빌드 올리기~~ (위)

@@ -2040,6 +2040,22 @@ def test_market_links():
     url, ok = market.riven_url("Coda Mire", {"coda mire": "coda_mire"})
     assert ok and "weapon_url_name=coda_mire" in url and "type=riven" in url
     assert market.riven_url("Nope", {}) == (f"{market.SITE}/auctions", False)
+    # 시세: 세트 먼저, 같은 slug 는 한 번, 마켓에 없는 것은 뺌, 10분 기억
+    assert market.parse_top({"data": {"sell": [{"platinum": 55}, {"platinum": 50}], "buy": [{"platinum": 40}, {"platinum": 45}]}}) == {"sell": 50, "buy": 45}
+    assert market.parse_top({"data": {"sell": [], "buy": []}}) == {"sell": None, "buy": None}
+    calls = []
+    def fake_fetch(slug):
+        calls.append(slug)
+        return {"sell": 60, "buy": 40}
+    market._prices.clear()
+    rows = market.prices(["Rhino Prime", "Rhino Prime Blueprint", "Rhino Prime Blueprint", "Rauta"], idx, fake_fetch)
+    assert [r["slug"] for r in rows] == ["rhino_prime_set", "rhino_prime_blueprint"] and rows[0]["sell"] == 60
+    assert rows[0]["url"] == f"{market.SITE}/items/rhino_prime_set"
+    market.prices(["Rhino Prime"], idx, fake_fetch)
+    assert calls == ["rhino_prime_set", "rhino_prime_blueprint"]  # 두 번째는 기억해 둔 것
+    market._prices.clear()
+    rows = market.prices(["Rhino Prime"], idx, lambda slug: (_ for _ in ()).throw(OSError("x")))
+    assert rows[0]["error"] and "rhino_prime_set" not in market._prices  # 실패는 기억 안 함
     old = market._index
     market._index = lambda kind: idx if kind == "items" else {"coda mire": "coda_mire"}
     os.environ["WFMS_NO_WINDOW"] = "1"

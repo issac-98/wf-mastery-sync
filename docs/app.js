@@ -398,6 +398,7 @@
     if (!DETAIL) {
       try { DETAIL = await (await fetch("data/detail.json")).json(); } catch { $("#sheetBody").innerHTML = `<div class="empty">정보를 불러오지 못했어요.</div>`; return; }
     }
+    if (!MARKET) MARKET = await fetch("data/market.json").then((r) => r.json()).catch(() => null);
     const d = DETAIL[key] || {};
     const tabs = d.prime ? [["base", "기본"], ["prime", "프라임"]] : [["base", ""]];
     const which = $("#sheet").dataset.tab === "prime" && d.prime ? "prime" : "base";
@@ -419,8 +420,10 @@
       ${partsHtml(info)}
       <div class="links">
         ${info.wiki ? `<a class="btn small" href="${esc(info.wiki)}" target="_blank" rel="noopener">위키 ↗</a>` : ""}
-        ${marketUrl(it, which) ? `<a class="btn small" href="${esc(marketUrl(it, which))}" target="_blank" rel="noopener">워프레임 마켓 ↗</a>` : ""}
-      </div>`;
+        ${marketUrl(it, which) ? `<a class="btn small" href="${esc(marketUrl(it, which))}" target="_blank" rel="noopener">워프레임 마켓 ↗</a>
+          <button type="button" class="btn small" data-prices="${esc(JSON.stringify([which === "prime" ? `${it.en} Prime` : it.en, ...(info.parts || []).map((p) => p.en).filter(Boolean)]))}">시세 보기</button>` : ""}
+      </div>
+      <div id="mkPrices" hidden></div>`;
   }
   function relHtml(it) {
     const pending = (it.nf || []).filter(([k]) => BYKEY[k] && !isDone(BYKEY[k]));
@@ -470,11 +473,51 @@
         return `<details class="part"><summary><span>${esc(p.name)}</span><span class="meta">${esc(meta)}</span></summary>${srcRows(p.src)}${p.more ? `<div class="fine" style="padding:6px 12px">외 ${p.more}곳</div>` : ""}</details>`;
       }).join("")}`;
   }
-  function marketUrl(it, which) {   // 프라임은 세트 주소가 정해져 있다
+  // 워프레임 마켓: 주소는 data/market.json (영문 이름 소문자 → slug, 세트가 있으면 세트)
+  //  시세는 Supabase Edge Function market-price 가 대신 받아 줌 (마켓은 브라우저에서 바로 못 부름). [시세 보기]를 누를 때만.
+  let MARKET = null;
+  const MK_SITE = "https://warframe.market/ko/items/";
+  function mkSlug(en) {
+    if (!MARKET || !en) return null;
+    const n = en.trim().toLowerCase();
+    for (const c of [`${n} set`, n, `${n} blueprint`]) if (MARKET[c]) return [c, MARKET[c]];
+    return null;
+  }
+  function marketUrl(it, which) {
     if (it.s === "exalted") return "";  // 익절 무기는 마켓에서 안 팖
-    const en = which === "prime" ? `${it.en} Prime` : it.en;
-    if (!/ Prime$/.test(en)) return "";
-    return `https://warframe.market/ko/items/${en.toLowerCase().replace(/&/g, "and").replace(/['’]/g, "").replace(/\s+/g, "_")}_set`;
+    const hit = mkSlug(which === "prime" ? `${it.en} Prime` : it.en);
+    return hit ? MK_SITE + hit[1] : "";
+  }
+  async function showPrices(btn) {
+    const names = JSON.parse(btn.dataset.prices);
+    const rows = [], seen = new Set();
+    for (const en of names) { const h = mkSlug(en); if (h && !seen.has(h[1])) { seen.add(h[1]); rows.push(h); } }
+    const box = $("#mkPrices");
+    if (!rows.length || !box) return;
+    btn.disabled = true;
+    btn.textContent = "불러오는 중…";
+    let res = {};
+    try {
+      const base = String(META.supabase.url || "").replace(/\/$/, "");
+      const r = await fetch(`${base}/functions/v1/market-price?s=${rows.slice(0, 12).map((h) => h[1]).join(",")}`);
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      res = (await r.json()).prices || {};
+    } catch {
+      btn.disabled = false;
+      btn.textContent = "시세 보기";
+      return toast("시세를 불러오지 못했어요. 잠시 뒤 다시 해 주세요.");
+    }
+    btn.disabled = false;
+    btn.textContent = "시세 다시 보기";
+    const p = (v) => (v == null ? `<span class="fine">없음</span>` : `<b>${num(v)}</b>p`);
+    const cap = (s) => s.replace(/(^|\s)\S/g, (c) => c.toUpperCase());
+    box.hidden = false;
+    box.innerHTML = `<h3>마켓 시세 <span class="fine">지금 접속 중인 사람 기준 · 팜/삼</span></h3>
+      <div class="dbox"><table class="src mk"><tbody>${rows.slice(0, 12).map(([en, slug]) => {
+        const x = res[slug];
+        return `<tr><td><a href="${MK_SITE + slug}" target="_blank" rel="noopener">${esc(cap(en))}</a></td>
+          <td class="p">${x ? `${p(x.sell)} / ${p(x.buy)}` : `<span class="fine">못 불러옴</span>`}</td></tr>`;
+      }).join("")}</tbody></table><div class="fine" style="padding:6px 2px 0">팜 = 가장 싸게 파는 값, 삼 = 가장 비싸게 사는 값. 사고팔기는 마켓에서 직접 해요.</div></div>`;
   }
   function showSheet(on) {
     $("#sheet").hidden = !on;
@@ -1934,6 +1977,8 @@
       }
       const tab = e.target.closest("#sheet [data-tab]");
       if (tab) { $("#sheet").dataset.tab = tab.dataset.tab; openDetail($("#sheet").dataset.key); return; }
+      const pr = e.target.closest("[data-prices]");
+      if (pr) { showPrices(pr); return; }
       const go = e.target.closest("[data-goto]");
       if (go) { $("#sheet").dataset.key = go.dataset.goto; delete $("#sheet").dataset.tab; openDetail(go.dataset.goto); return; }
       const ch = e.target.closest("[data-chore]");

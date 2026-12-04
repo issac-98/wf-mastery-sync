@@ -6,6 +6,7 @@
         docs/data/meta.json   (버전, Supabase 주소·공개 키, 숙제 기본 목록)
         docs/data/mods.json   (커뮤니티 빌드 글 보기용: 모드·아케인 한국어 이름, 극성, 샤드)
         docs/data/modset.json (빌드 글쓰기용: PC 편집 화면과 같은 모드 목록 — 종류·칸·소모량·전용 무기, 리벤 포함)
+        docs/data/market.json (워프레임 마켓 주소: 영문 이름 → slug, tools/build_market.py 가 만든 것 그대로)
 휴대폰은 마스터리를 직접 받지 않고, PC가 게임 동기화한 결과(snapshot)를 서버에서 읽어 와 이 목록 위에 보여 준다.
 """
 from __future__ import annotations
@@ -105,7 +106,8 @@ def main() -> None:
     modset = {"mods": md["mods"], "arcanes": md["arcanes"], "shards": md["shards"]}
     OUT.mkdir(parents=True, exist_ok=True)
     changelog = json.loads((paths.DATA_DIR / "changelog.json").read_text(encoding="utf-8"))
-    files = (("items.json", {"items": items}), ("changelog.json", {"items": changelog["items"]}), ("detail.json", detail), ("meta.json", meta), ("mods.json", mods),
+    market = json.loads((paths.DATA_DIR / "market.json").read_text(encoding="utf-8"))["slugs"]
+    files = (("items.json", {"items": items}), ("market.json", market), ("changelog.json", {"items": changelog["items"]}), ("detail.json", detail), ("meta.json", meta), ("mods.json", mods),
              ("modset.json", modset))
     for name, obj in files:
         (OUT / name).write_text(json.dumps(obj, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")

@@ -496,6 +496,10 @@ def make_handler(app: AppState, token: str):
                     if not os.environ.get("WFMS_NO_WINDOW"):
                         webbrowser.open(url)
                     return self._json({"ok": True, "url": url, "found": found})
+                if p == "/api/market/prices":  # 세트·부품 시세 ([시세 보기]를 누를 때만)
+                    names = [str(n) for n in (body.get("names") or []) if isinstance(n, str)][:12]
+                    rows = market.prices(names)
+                    return self._json({"ok": True, "rows": rows})
                 if p == "/api/diag/report":  # 문제 신고용 파일 (zip) 만들기
                     fail = world._cache.get("fail")
                     ws_state = {"ok": world._cache.get("ws") is not None, "error": net.describe(fail) if fail else None,
