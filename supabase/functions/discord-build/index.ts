@@ -1,4 +1,5 @@
-// 디스코드 /빌드 명령어 (Supabase Edge Function, 디스코드 Interactions 주소로 등록)
+// 디스코드 /빌드 · /다운로드 명령어 (Supabase Edge Function, 디스코드 Interactions 주소로 등록)
+//  /다운로드 → 최신 PC 프로그램 zip · 안드로이드 APK · 휴대폰 웹 주소 (GitHub Releases, 부른 사람에게만 보임)
 //  /빌드 이름:<워프레임·무기 이름>  → 커뮤니티 빌드 글 중 추천 많은 것 하나를 모드·샤드·사진과 함께 + 다른 빌드 몇 개
 //  - 답은 부른 사람에게만 보이고, [채널에 올리기]를 누르면 같은 빌드를 채널에 모두에게 보이게 올린다.
 //  - PC를 켜 두지 않아도 항상 답한다. 글은 읽기만 (공개 키, setup.sql 의 읽기 권한 그대로)
@@ -154,6 +155,53 @@ async function share(it: Record<string, any>, id: string) {
   await edit(it, out);
 }
 
+// /다운로드: GitHub Releases 에서 최신 PC zip 과 APK 찾기 (APK 는 안 붙은 릴리스도 있어서 최근 것들 중에서)
+const REPO = "issac-98/wf-mastery-sync";
+const RELEASES = `https://github.com/${REPO}/releases/latest`;
+type Dl = { ver: string; url: string; mb: string } | null;
+let dlCache: { at: number; pc: Dl; apk: Dl } | null = null;
+async function latest() {
+  if (dlCache && Date.now() - dlCache.at < 10 * 60_000) return dlCache;  // GitHub API 는 주소당 시간 제한이 있어서 10분 기억
+  const r = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=15`, {
+    headers: { Accept: "application/vnd.github+json", "User-Agent": "wf-helper-discord-bot" },
+  });
+  if (!r.ok) throw new Error(`GitHub HTTP ${r.status}`);
+  const rels = (await r.json() as any[]).filter((x) => !x.draft && !x.prerelease);
+  const find = (re: RegExp): Dl => {
+    for (const rel of rels) {
+      const a = (rel.assets || []).find((a: any) => re.test(a.name));
+      if (a) return { ver: (a.name.match(/v?(\d+\.\d+\.\d+)/) || [])[1] || rel.tag_name, url: a.browser_download_url, mb: (a.size / 1048576).toFixed(0) };
+    }
+    return null;
+  };
+  dlCache = { at: Date.now(), pc: find(/-windows\.zip$/), apk: find(/\.apk$/) };
+  return dlCache;
+}
+async function download(it: Record<string, any>) {
+  let out: Out;
+  try {
+    const { pc, apk } = await latest();
+    const link = (label: string, url: string, emoji: string) => ({ type: 2, style: 5, label, url, emoji: { name: emoji } });
+    const buttons = [
+      pc ? link(`PC 프로그램 v${pc.ver}`, pc.url, "💻") : link("PC 프로그램 (릴리스 페이지)", RELEASES, "💻"),
+      ...(apk ? [link(`안드로이드 앱 v${apk.ver}`, apk.url, "📱")] : []),
+      link("휴대폰 웹", SITE, "🌐"),
+    ];
+    const lines = [
+      pc ? `**💻 PC 프로그램 v${pc.ver}** (${pc.mb}MB)\nzip을 풀고 \`wf-mastery-sync.exe\`를 켜면 돼요. 한 번 깔면 새 버전은 프로그램이 알려 줘요.`
+        : "**💻 PC 프로그램**\n릴리스 페이지에서 `…-windows.zip`을 받아 주세요.",
+      apk ? `**📱 안드로이드 앱 v${apk.ver}** (${apk.mb}MB)\nAPK를 받아서 설치해요. '출처를 알 수 없는 앱' 허용을 물어보면 허용해 주세요.`
+        : "**📱 안드로이드 앱**\n아직 준비 중이에요. 그동안은 휴대폰 웹을 써 주세요.",
+      "**🌐 휴대폰 웹**\n브라우저로 열고 PC에서 정한 게임 닉네임 + 비밀번호로 로그인해요. (홈 화면에 추가하면 앱처럼 써요)",
+    ];
+    out = { payload: { embeds: [{ title: "워프레임 도우미 받기", url: RELEASES, color: 0x4f8cff, description: lines.join("\n\n") }],
+      components: [{ type: 1, components: buttons }] }, file: null };
+  } catch (e) {
+    out = { payload: { content: `최신 버전을 확인하지 못했어요 (${String((e as Error)?.message || e)}).\n받는 곳: ${RELEASES}\n휴대폰 웹: ${SITE}` }, file: null };
+  }
+  await edit(it, out);
+}
+
 // 이름 자동 완성: 빌드가 있는 워프레임·무기 이름
 async function complete(it: Record<string, any>) {
   const q = String(it.data?.options?.find((o: any) => o.focused)?.value ?? "");
@@ -178,6 +226,11 @@ Deno.serve(async (req) => {
     // @ts-ignore EdgeRuntime 은 Supabase Edge Runtime 에만 있음
     EdgeRuntime.waitUntil(answer(it));
     return json({ type: 5, data: { flags: 64 } });  // '생각 중…' (부른 사람에게만 보임)
+  }
+  if (it.type === 2 && it.data?.name === "다운로드") {
+    // @ts-ignore
+    EdgeRuntime.waitUntil(download(it));
+    return json({ type: 5, data: { flags: 64 } });
   }
   const cid = String(it.data?.custom_id ?? "");
   if (it.type === 3 && cid.startsWith("share:")) {

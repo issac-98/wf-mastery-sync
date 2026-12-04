@@ -144,7 +144,9 @@ python tools\build_exalted.py <export-plus 폴더> <WFCD json 폴더>  :: data\e
 
 사용자가 정한 다음 순서 (2026-12-03):
 1. ~~휴대폰 로그인을 '게임 닉네임(아이디) + 비밀번호'로~~ (2.15.1)
-2. 디스코드 `/다운로드` — 최신 PC zip·안드로이드 APK 릴리스 링크.
+2. ~~디스코드 `/다운로드`~~ (끝남, 2026-12-04): 같은 Edge Function `discord-build`의 `download()`. GitHub API `releases?per_page=15`
+   (10분 기억)에서 `-windows.zip`·`.apk`가 붙은 가장 최근 것 → 링크 버튼(style 5) + 휴대폰 웹. 부른 사람에게만 보임.
+   APK가 아직 어느 릴리스에도 없으면 '준비 중'. 명령어는 `discord_tool.py commands`가 `COMMANDS`(빌드·다운로드)로 등록 (끝남).
 3. 안드로이드 앱 업데이트를 앱 안에서 받아 '설치' 한 번으로 (완전 자동은 안드로이드가 막음, 웹 부분은 이미 자동).
 4. 나눔 게시판 (서버는 v11에서 `give` 허용).
 - 주조소·소지품 목록은 공식 API가 없고 메모리·패킷 읽기는 금지라 안 함 (화면 읽기로만 가능, 사용자에게 설명함).

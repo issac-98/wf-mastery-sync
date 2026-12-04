@@ -1,7 +1,7 @@
 """디스코드 봇 도구 (만든 사람 PC에서 가끔 한 번씩)
 
 사용법 (프로젝트 폴더에서):
-  .venv\\Scripts\\python.exe tools\\discord_tool.py commands   봇이 들어간 서버에 /빌드 명령어 등록 (바로 보임)
+  .venv\\Scripts\\python.exe tools\\discord_tool.py commands   봇이 들어간 서버에 /빌드 · /다운로드 명령어 등록 (바로 보임)
   .venv\\Scripts\\python.exe tools\\discord_tool.py import     예전 '~빌드' 글을 커뮤니티 빌드 글로 가져오기
 
 - 봇 토큰은 실행할 때 직접 입력 (화면에 안 보이고, 어디에도 저장하지 않음). 개발자 페이지 → Bot → Reset Token 으로 받음.
@@ -91,6 +91,8 @@ COMMAND = {
     "options": [{"type": 3, "name": "이름", "description": "워프레임·무기 이름 (예: 세바고스, 쿠바 브라모)",
                  "required": True, "autocomplete": True}],
 }
+DOWNLOAD = {"name": "다운로드", "type": 1, "description": "워프레임 도우미 PC 프로그램·안드로이드 앱 받는 링크를 알려 줘요"}
+COMMANDS = [COMMAND, DOWNLOAD]
 
 
 def cmd_commands(d: Discord) -> None:
@@ -98,9 +100,9 @@ def cmd_commands(d: Discord) -> None:
     if not guilds:
         sys.exit("봇이 들어간 서버가 없어요. 초대 링크로 먼저 서버에 넣어 주세요.")
     for g in guilds:  # 서버마다 등록하면 바로 보임 (전체 등록은 퍼지는 데 시간이 걸림)
-        r = d.call("PUT", f"/applications/{APP_ID}/guilds/{g['id']}/commands", [COMMAND])
-        print(f"등록함: {g['name']} → /{r[0]['name']}")
-    print("\n디스코드에서 /빌드 를 쳐 보세요. (안 보이면 디스코드를 껐다 켜기)")
+        r = d.call("PUT", f"/applications/{APP_ID}/guilds/{g['id']}/commands", COMMANDS)
+        print(f"등록함: {g['name']} → " + ", ".join("/" + c["name"] for c in r))
+    print("\n디스코드에서 /빌드 · /다운로드 를 쳐 보세요. (안 보이면 디스코드를 껐다 켜기)")
 
 
 # ---------------------------------------------------------------- 예전 '~빌드' 글 가져오기
