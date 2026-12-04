@@ -1005,6 +1005,7 @@
     const w = String(C.q || "").replace(/[,()*:."'\\%]/g, " ").trim().split(/\s+/)[0];
     if (w) params.or = `(title.ilike.*${w.slice(0, 30)}*,item_name.ilike.*${w.slice(0, 30)}*,author.ilike.*${w.slice(0, 30)}*,body.ilike.*${w.slice(0, 30)}*)`;
     try {
+      await loadTags();
       const rows = await rest("posts", params);
       C.more = rows.length > 30;
       const add = rows.slice(0, 30);
@@ -1029,8 +1030,23 @@
       + (p.board === "qna" ? (p.solved ? `<span class="tag ok">해결됨</span>` : `<span class="tag open">답변 대기</span>`) : "")
       + (p.board === "give" ? (p.solved ? `<span class="tag done">나눔 완료</span>` : `<span class="tag open">나눔 중</span>`) : "");
   }
+  // 이름 옆 태그 (관리자가 붙임, 설정 v14) — author_id → {tag, color}, 5분 기억. v14 전 서버면 없음
+  let TAGS = {}, tagsAt = 0;
+  async function loadTags() {
+    if (Date.now() - tagsAt < 300000) return;
+    tagsAt = Date.now();
+    try {
+      const rows = await rest("wf_tags", { select: "author_id,tag,color", limit: "1000" });
+      TAGS = Object.fromEntries(rows.filter((r) => r.author_id && r.tag).map((r) => [r.author_id, r]));
+    } catch { /* 예전 서버 */ }
+  }
+  const TAG_COLORS = ["blue", "green", "purple", "orange", "red", "pink", "gray"];
+  function utag(p) {
+    const t = TAGS[p.author_id];
+    return t ? ` <span class="utag c-${TAG_COLORS.includes(t.color) ? t.color : "blue"}">${esc(t.tag)}</span>` : "";
+  }
   function authorLine(p) {
-    return `<span class="au">${esc(p.author)}</span>${p.author_mr != null ? ` <span class="mr">MR ${p.author_mr}</span>` : ""}${p.is_admin ? ` <span class="tag pin">관리자</span>` : ""}`;
+    return `<span class="au">${esc(p.author)}</span>${utag(p)}${p.author_mr != null ? ` <span class="mr">MR ${p.author_mr}</span>` : ""}${p.is_admin ? ` <span class="tag pin">관리자</span>` : ""}`;
   }
   function renderPosts() {
     $$("#boardChips button").forEach((b) => b.classList.toggle("on", b.dataset.b === C.board));
@@ -1087,6 +1103,7 @@
     delete $("#sheet").dataset.notify;
     showSheet(true);
     try {
+      await loadTags();
       const rows = await rest("posts", { select: POST_COLS, id: "eq." + id });
       if (!rows.length) { $("#sheetBody").innerHTML = `<div class="empty">지워진 글이에요.</div>`; return; }
       const p = rows[0];

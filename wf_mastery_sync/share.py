@@ -239,6 +239,54 @@ def me() -> dict:
     return {"id": my_id(), "author": author_info(), "mode": _identity()["mode"]}
 
 
+def is_owner() -> bool:
+    """최고 관리자인지 (관리자를 지정·해제할 수 있는 사람, 설정 v14)"""
+    try:
+        return bool((_rpc("wf_whoami", {"p_secret": _identity()["secret"]}) or {}).get("owner"))
+    except ShareError:
+        return False
+
+
+def _rpc_v14(name: str, args: dict):
+    try:
+        return _rpc(name, args)
+    except ShareError as e:
+        if "설정" in str(e) or name in str(e):
+            raise ShareError("만든 사람이 새 setup.sql(v14)을 실행해야 해요.") from e
+        raise
+
+
+def list_people() -> list[dict]:
+    """(관리자) 글·댓글을 쓴 사람 + 비밀번호를 정한 계정: 이름, 글·댓글 수, 관리자인지, 태그"""
+    return _rpc_v14("wf_list_people", {"p_secret": _identity()["secret"]}) or []
+
+
+def _person_id(pid: str) -> str:
+    pid = str(pid or "").strip().lower()
+    if not re.fullmatch(r"[0-9a-f]{16}", pid):
+        raise ShareError("사람 정보가 올바르지 않아요.")
+    return pid
+
+
+def set_admin(pid: str, on: bool) -> bool:
+    """(최고 관리자) 관리자 지정·해제"""
+    res = _rpc_v14("wf_set_admin", {"p_secret": _identity()["secret"], "p_id": _person_id(pid), "p_on": bool(on)})
+    _admin_cache.update(at=0.0)
+    return bool(res)
+
+
+def set_tag(pid: str, tag: str, color: str = "blue") -> bool:
+    """(관리자) 이름 옆 태그. 빈 태그 = 지우기"""
+    tag = " ".join(str(tag or "").split())
+    if len(tag) > 10:
+        raise ShareError("태그는 10글자까지예요.")
+    if color not in TAG_COLORS:
+        color = "blue"
+    res = _rpc_v14("wf_set_tag", {"p_secret": _identity()["secret"], "p_id": _person_id(pid), "p_tag": tag, "p_color": color})
+    _tags_cache.update(at=0.0)
+    return bool(res)
+
+
 def admin_sql() -> str:
     """관리자로 등록하는 한 줄 (Supabase SQL Editor 에서 주인이 실행)."""
     return f"select public.wf_make_admin('{_key()}');"
@@ -477,10 +525,31 @@ def get_files(post_id: str) -> list[dict]:
 _Q_BAD = re.compile(r"[,()*:.\"'\\%]")
 
 
+TAG_COLORS = ("blue", "green", "purple", "orange", "red", "pink", "gray")
+_tags_cache: dict = {"at": 0.0, "map": {}}
+
+
+def tags(force: bool = False) -> dict[str, dict]:
+    """이름 옆 태그 {author_id: {tag, color}} — 5분 기억. 서버 설정 v14 전이면 빈 것."""
+    if not force and time.time() - _tags_cache["at"] < 300:
+        return _tags_cache["map"]
+    try:
+        rows = _req("GET", "wf_tags", {"select": "author_id,tag,color", "limit": "1000"}) or []
+        m = {r["author_id"]: {"tag": r["tag"], "color": r.get("color") or "blue"} for r in rows if r.get("author_id") and r.get("tag")}
+    except ShareError:
+        m = _tags_cache["map"]
+    _tags_cache.update(at=time.time(), map=m)
+    return m
+
+
 def _mark(rows: list[dict]) -> None:
     mid = my_id()
+    tg = tags() if rows else {}
     for r in rows:
         r["mine"] = r.get("author_id") == mid
+        t = tg.get(r.get("author_id") or "")
+        if t:
+            r["tag"], r["tag_color"] = t["tag"], t["color"]
 
 
 def list_posts(board: str | None = None, item: str | None = None, slot: str | None = None, q: str | None = None,

@@ -230,6 +230,14 @@ table.src tr.vault td { color: var(--faint); }
 .tag.b-build { background: var(--accent-soft); color: var(--accent); }
 .tag.b-bug { background: var(--warn-soft); color: var(--warn); }
 .tag.b-give { background: rgba(138, 79, 214, .15); color: #9b62e6; }
+.utag { display: inline-block; padding: 0 6px; border-radius: 6px; font-size: 11px; font-weight: 600; line-height: 17px; }
+.utag.c-blue { background: rgba(59, 130, 246, .16); color: #3b82f6; }
+.utag.c-green { background: rgba(34, 160, 90, .16); color: #22a05a; }
+.utag.c-purple { background: rgba(138, 79, 214, .16); color: #9b62e6; }
+.utag.c-orange { background: rgba(230, 126, 34, .16); color: #e67e22; }
+.utag.c-red { background: rgba(220, 60, 60, .16); color: #e04848; }
+.utag.c-pink { background: rgba(225, 80, 160, .16); color: #e0559f; }
+.utag.c-gray { background: rgba(130, 140, 150, .18); color: #8a929c; }
 .tag.done { background: var(--surface-2); color: var(--muted); text-decoration: line-through; }
 .sh-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .p-h { font-size: 18px; margin: 8px 0 2px; overflow-wrap: anywhere; }

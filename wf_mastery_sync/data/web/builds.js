@@ -31,7 +31,8 @@
   const norm = (s) => String(s || "").toLowerCase().replace(/[\s\-·'’]/g, "");
   const heart = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-9-9a5 5 0 0 1 9-3 5 5 0 0 1 9 3c-2 4.6-9 9-9 9z"/></svg>`;
   const bubble = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg>`;
-  const who = (x) => `<span class="author">${esc(x.author)}${x.author_mr ? `<span class="mr">MR ${x.author_mr}</span>` : ""}${x.is_admin ? `<span class="admin-badge">관리자</span>` : ""}</span>`;
+  const utag = (x) => (x.tag ? `<span class="utag c-${esc(x.tag_color || "blue")}">${esc(x.tag)}</span>` : "");  // 관리자가 붙인 이름 태그 (설정 v14)
+  const who = (x) => `<span class="author">${esc(x.author)}${utag(x)}${x.author_mr ? `<span class="mr">MR ${x.author_mr}</span>` : ""}${x.is_admin ? `<span class="admin-badge">관리자</span>` : ""}</span>`;
 
   // ------------------------------------------------------------------ 데이터
   async function status(fresh = false) {
@@ -1075,7 +1076,7 @@
     const w = $("#adminWatch");
     w.className = `watch ${ST.admin ? "ok" : ""}`;
     w.innerHTML = `<span class="dot"></span><span>${ST.admin ? "이미 관리자예요" : "아직 관리자가 아니에요"}</span>`;
-    renderAccts();
+    renderAccts(); renderPeople();
     $("#adminTitle").textContent = ST.admin ? "커뮤니티 관리자" : "커뮤니티 관리자 등록";
     $("#adminAcctHint").innerHTML = ST.me.mode === "account"
       ? "(워프레임 계정 + 커뮤니티 비밀번호로 묶여 있어서 다른 PC에서도 관리자예요)"
@@ -1121,6 +1122,48 @@
         ${a.reset ? "" : `<button type="button" class="btn small ghost danger" data-act="reset-acct">초기화</button>`}
       </div>`).join("") : `<div class="fine">아직 비밀번호를 정한 계정이 없어요.</div>`;
   }
+  // (관리자) 사람 관리: 이름 태그 + (최고 관리자) 관리자 지정·해제
+  const COLOR_KO = { blue: "파랑", green: "초록", purple: "보라", orange: "주황", red: "빨강", pink: "분홍", gray: "회색" };
+  async function renderPeople() {
+    const box = $("#adminPeople");
+    box.hidden = !ST.admin;
+    if (!ST.admin) return;
+    const list = $("#adminPeopleList");
+    list.innerHTML = `<div class="fine">불러오는 중…</div>`;
+    const r = await api("/api/share/people");
+    if (!r.ok) { list.innerHTML = `<div class="fine">${esc(r.message)}</div>`; return; }
+    $("#adminPeopleHint").textContent = r.owner
+      ? "최고 관리자라서 다른 사람을 관리자로 정하거나 해제할 수 있어요."
+      : "관리자 지정·해제는 최고 관리자만 할 수 있어요. 태그는 붙일 수 있어요.";
+    const colors = r.colors || Object.keys(COLOR_KO);
+    list.innerHTML = r.people.length ? r.people.map((p) => `<div class="acct-row person" data-pid="${esc(p.id)}">
+        <b>${esc(p.name || "(이름 없음)")}</b>${p.tag ? `<span class="utag c-${esc(p.color || "blue")}">${esc(p.tag)}</span>` : ""}
+        ${p.owner ? `<span class="admin-badge">최고 관리자</span>` : p.admin ? `<span class="admin-badge">관리자</span>` : ""}${p.me ? `<span class="tag">나</span>` : ""}
+        <span class="fine-inline">글 ${p.posts} · 댓글 ${p.comments}${p.last ? ` · ${ago(p.last)}` : ""}</span>
+        <div class="p-edit"><input class="tag-in" type="text" maxlength="10" placeholder="태그 (10글자)" value="${esc(p.tag || "")}" aria-label="태그">
+        <select class="tag-color" aria-label="태그 색">${colors.map((c) => `<option value="${c}" ${c === (p.color || "blue") ? "selected" : ""}>${COLOR_KO[c] || c}</option>`).join("")}</select>
+        <button type="button" class="btn small" data-act="save-tag">태그 저장</button>
+        ${r.owner && !p.owner ? `<button type="button" class="btn small ${p.admin ? "ghost danger" : ""}" data-act="toggle-admin" data-on="${p.admin ? "0" : "1"}">${p.admin ? "관리자 해제" : "관리자로"}</button>` : ""}</div>
+      </div>`).join("") : `<div class="fine">아직 글이나 댓글을 쓴 사람이 없어요.</div>`;
+  }
+  async function onPeopleClick(e) {
+    const b = e.target.closest("[data-act]");
+    const row = b?.closest("[data-pid]");
+    if (!row) return;
+    const name = row.querySelector("b").textContent;
+    if (b.dataset.act === "save-tag") {
+      const tag = row.querySelector(".tag-in").value.trim();
+      const r = await api("/api/share/set-tag", { id: row.dataset.pid, tag, color: row.querySelector(".tag-color").value });
+      toast(r.ok ? (tag ? `<b>${esc(name)}</b>에게 태그 <b>${esc(tag)}</b>를 붙였어요.` : `<b>${esc(name)}</b>의 태그를 지웠어요.`) : esc(r.message || "저장하지 못했어요."), r.ok ? "ok" : "warn");
+    } else if (b.dataset.act === "toggle-admin") {
+      const on = b.dataset.on === "1";
+      if (!b.dataset.armed) { b.dataset.armed = "1"; b.textContent = on ? "한 번 더 누르면 관리자로" : "한 번 더 누르면 해제"; return; }
+      const r = await api("/api/share/set-admin", { id: row.dataset.pid, on });
+      toast(r.ok ? `<b>${esc(name)}</b>${on ? "을(를) 관리자로 정했어요." : "의 관리자를 해제했어요."}` : esc(r.message || "바꾸지 못했어요."), r.ok ? "ok" : "warn");
+    } else return;
+    renderPeople();
+    refreshAll();
+  }
   async function onAcctListClick(e) {
     const b = e.target.closest('[data-act="reset-acct"]');
     if (!b) return;
@@ -1128,7 +1171,7 @@
     const row = b.closest("[data-acct]");
     const r = await api("/api/share/reset-account", { account: row.dataset.acct });
     toast(r.ok ? `<b>${esc(row.querySelector("b").textContent)}</b>의 비밀번호를 초기화했어요. 새 비밀번호를 정하라고 알려 주세요.` : esc(r.message || "초기화하지 못했어요."), r.ok ? "ok" : "warn", 7000);
-    renderAccts();
+    renderAccts(); renderPeople();
   }
 
   // ------------------------------------------------------------------ 여러 PC에서 쓰기
@@ -1268,12 +1311,13 @@
       setTimeout(() => ($("#adminCopy").textContent = "등록 명령 복사"), 2500);
     };
     $("#adminAcctList").addEventListener("click", onAcctListClick);
+    $("#adminPeopleList").addEventListener("click", onPeopleClick);
     $("#adminCheck").onclick = async () => {
       await status(true);
       const w = $("#adminWatch");
       w.className = `watch ${ST.admin ? "ok" : "err"}`;
       w.innerHTML = `<span class="dot"></span><span>${ST.admin ? "관리자로 등록됐어요! 글마다 공지 고정·삭제 버튼이 생겨요." : "아직 등록이 안 됐어요. SQL Editor에서 Run을 눌렀는지 확인해 주세요."}</span>`;
-      if (ST.admin) { refreshAll(); renderAccts(); }
+      if (ST.admin) { refreshAll(); renderAccts(); renderPeople(); }
     };
     bindEditor();
     $("#lightbox").onclick = () => { $("#lightbox").hidden = true; };

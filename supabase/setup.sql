@@ -1,5 +1,5 @@
 -- =====================================================================
--- 워프레임 도우미: 커뮤니티 (빌드 · 질문·답변 · 공략·팁 · 버그 신고) + 댓글 + 추천 + 관리자 + 내 체크 저장 + 휴대폰(월드·커뮤니티) + 글 수정 기록 + 동반자·아크 빌드 + 닉네임 로그인 + 나눔 게시판     [설정 v13]
+-- 워프레임 도우미: 커뮤니티 (빌드 · 질문·답변 · 공략·팁 · 버그 신고) + 댓글 + 추천 + 관리자 + 내 체크 저장 + 휴대폰(월드·커뮤니티) + 글 수정 기록 + 동반자·아크 빌드 + 닉네임 로그인 + 나눔 게시판 + 관리자 지정·이름 태그     [설정 v14]
 -- Supabase → SQL Editor → New query → 이 파일 내용을 전부 붙여 넣기 → Run
 -- 여러 번 실행해도 괜찮아요. 예전(v1) 빌드·댓글·추천이 있으면 새 표로 옮겨 줘요.
 --
@@ -10,6 +10,7 @@
 --      - [여러 PC에서 쓰기]를 하면 워프레임 계정 + 커뮤니티 비밀번호로 만든 비밀값으로 바뀌고,
 --        그 PC에서 쓴 글·댓글·추천·관리자 권한이 함께 옮겨짐 (wf_link_account). 다른 PC에서도 같은 비밀번호면 같은 사람
 --      - 워프레임 계정 하나에 비밀번호는 하나 (wf_accounts). 다른 비밀번호는 거절. 잊어버리면 관리자만 초기화
+--  · 최고 관리자(v14): 프로그램에서 다른 사람을 관리자로 지정·해제. 관리자는 이름 옆 태그를 붙일 수 있음 (wf_tags)
 --  · 관리자: wf_admins 에 등록된 사람은 아무 글·댓글이나 지우고, 공지로 고정하고, 남의 글도 고칠 수 있음 (v10, 기록이 남음)
 --    (등록은 프로그램 메뉴 → 커뮤니티 관리자 등록 에서 나오는 한 줄을 이 SQL Editor 에서 실행)
 -- =====================================================================
@@ -18,6 +19,22 @@
 create table if not exists public.wf_admins (
   author_key  text primary key,
   created_at  timestamptz not null default now()
+);
+-- v14: 최고 관리자(owner) = 관리자를 지정·해제할 수 있는 사람. 처음엔 지금까지의 관리자(SQL로 등록한 사람)가 최고 관리자
+alter table public.wf_admins add column if not exists owner boolean not null default false;
+do $$ begin
+  if not exists (select 1 from public.wf_admins where owner) then
+    update public.wf_admins set owner = true;
+  end if;
+end $$;
+
+-- v14: 이름 옆 태그 (관리자가 붙임). author_id = 글·댓글의 author_id 와 같은 값 (열쇠 앞 16글자)
+create table if not exists public.wf_tags (
+  author_key  text primary key,
+  author_id   text not null,
+  tag         text not null,
+  color       text not null default 'blue',
+  updated_at  timestamptz not null default now()
 );
 
 create table if not exists public.posts (
@@ -207,6 +224,9 @@ alter table public.post_edits enable row level security;
 alter table public.user_data enable row level security;  -- 정책 없음 = 직접은 아무도 못 읽음 (아래 함수로만)
 alter table public.wf_accounts enable row level security;
 alter table public.world_cache enable row level security;
+alter table public.wf_tags enable row level security;
+drop policy if exists wf_read on public.wf_tags;
+create policy wf_read on public.wf_tags for select to anon, authenticated using (true);
 
 drop policy if exists wf_read on public.posts;
 create policy wf_read on public.posts for select to anon, authenticated using (true);
@@ -222,7 +242,8 @@ drop policy if exists wf_read on public.post_edits;
 create policy wf_read on public.post_edits for select to anon, authenticated using (true);
 
 revoke all on public.wf_admins, public.posts, public.post_comments, public.post_likes, public.post_images, public.post_files,
-  public.post_edits, public.user_data, public.wf_accounts, public.world_cache from anon, authenticated;
+  public.post_edits, public.user_data, public.wf_accounts, public.world_cache, public.wf_tags from anon, authenticated;
+grant select (author_id, tag, color) on public.wf_tags to anon, authenticated;
 grant select (id, post_id, created_at, editor, editor_mr, editor_id, by_admin, changes) on public.post_edits to anon, authenticated;
 grant select (id, created_at, updated_at, board, author, author_mr, author_id, is_admin, title, body, item_key, item_name,
               slot, mods, arcanes, shards, forma, link, likes, comment_count, pinned, solved, image_count, file_count)
@@ -312,7 +333,8 @@ create or replace function public.wf_whoami(p_secret text) returns jsonb
 language plpgsql stable security definer set search_path = '' as $$
 begin
   perform public._wf_check_user(p_secret, null);
-  return jsonb_build_object('admin', public._wf_is_admin(public._wf_key(p_secret)));
+  return jsonb_build_object('admin', public._wf_is_admin(public._wf_key(p_secret)),
+    'owner', exists (select 1 from public.wf_admins a where a.author_key = public._wf_key(p_secret) and a.owner));  -- v14
 end $$;
 
 -- ---------------------------------------------------------------- 글 쓰기 / 고치기 / 지우기
@@ -896,8 +918,12 @@ begin
   update public.posts p set likes = (select count(*) from public.post_likes l where l.post_id = p.id)
     where p.id = any(pids);
   if public._wf_is_admin(ko) then
-    insert into public.wf_admins (author_key) values (kn) on conflict do nothing;
+    insert into public.wf_admins (author_key, owner) select kn, a.owner from public.wf_admins a where a.author_key = ko
+      on conflict (author_key) do update set owner = public.wf_admins.owner or excluded.owner;
     delete from public.wf_admins where author_key = ko;
+  end if;
+  if not exists (select 1 from public.wf_tags where author_key = kn) then  -- v14: 이름 태그도 같은 사람으로
+    update public.wf_tags set author_key = kn, author_id = left(kn, 16) where author_key = ko;
   end if;
   if not exists (select 1 from public.user_data where owner_key = kn) then  -- 체크 (새 쪽에 없을 때만 옮김)
     update public.user_data set owner_key = kn where owner_key = ko;
@@ -972,6 +998,100 @@ begin
     'comments', (select count(*) from public.post_comments where author_key = kn));
 end $$;
 
+-- ---------------------------------------------------------------- v14: 사람 관리 (관리자 지정·이름 태그)
+-- 글·댓글을 쓴 사람 + 비밀번호를 정한 계정. 관리자만 봄. id = author_id (열쇠 앞 16글자)
+create or replace function public.wf_list_people(p_secret text) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+begin
+  perform public._wf_check_user(p_secret, null);
+  if not public._wf_is_admin(public._wf_key(p_secret)) then
+    raise exception '관리자만 할 수 있어요' using errcode = 'P0001';
+  end if;
+  return coalesce((select jsonb_agg(jsonb_build_object(
+      'id', left(x.k, 16), 'name', x.name, 'posts', x.posts, 'comments', x.comments, 'last', x.last,
+      'admin', exists (select 1 from public.wf_admins a where a.author_key = x.k),
+      'owner', exists (select 1 from public.wf_admins a where a.author_key = x.k and a.owner),
+      'me', x.k = public._wf_key(p_secret),
+      'tag', t.tag, 'color', t.color) order by x.last desc nulls last)
+    from (
+      select k, coalesce((array_agg(name order by at desc) filter (where name <> ''))[1], '') as name, sum(np)::int as posts, sum(nc)::int as comments, max(at) as last
+      from (
+        select author_key as k, author as name, created_at as at, 1 as np, 0 as nc from public.posts
+        union all select author_key, author, created_at, 0, 1 from public.post_comments
+        union all select owner_key, name, updated_at, 0, 0 from public.wf_accounts where owner_key is not null and name <> ''
+        union all select author_key, '', created_at, 0, 0 from public.wf_admins
+      ) u where k is not null group by k
+    ) x left join public.wf_tags t on t.author_key = x.k), '[]'::jsonb);
+end $$;
+
+-- author_id → 열쇠 (글·댓글·계정·관리자 중에서)
+create or replace function public._wf_key_of(p_id text) returns text
+language sql stable security definer set search_path = '' as $$
+  select k from (
+    select author_key as k from public.posts where author_id = p_id
+    union all select author_key from public.post_comments where author_id = p_id
+    union all select owner_key from public.wf_accounts where left(owner_key, 16) = p_id
+    union all select author_key from public.wf_admins where left(author_key, 16) = p_id
+  ) u where k is not null limit 1
+$$;
+
+-- 관리자 지정·해제: 최고 관리자만. 최고 관리자는 해제 못 함 (실수로 아무도 관리 못 하게 되는 것 막기)
+create or replace function public.wf_set_admin(p_secret text, p_id text, p_on boolean) returns boolean
+language plpgsql security definer set search_path = '' as $$
+declare
+  k text;
+begin
+  perform public._wf_check_user(p_secret, null);
+  if not exists (select 1 from public.wf_admins a where a.author_key = public._wf_key(p_secret) and a.owner) then
+    raise exception '최고 관리자만 관리자를 정할 수 있어요' using errcode = 'P0001';
+  end if;
+  k := public._wf_key_of(p_id);
+  if k is null then
+    raise exception '그 사람을 찾지 못했어요' using errcode = 'P0001';
+  end if;
+  if coalesce(p_on, false) then
+    insert into public.wf_admins (author_key) values (k) on conflict do nothing;
+  else
+    if exists (select 1 from public.wf_admins a where a.author_key = k and a.owner) then
+      raise exception '최고 관리자는 해제할 수 없어요' using errcode = 'P0001';
+    end if;
+    delete from public.wf_admins where author_key = k;
+  end if;
+  update public.posts set is_admin = coalesce(p_on, false) where author_key = k;
+  update public.post_comments set is_admin = coalesce(p_on, false) where author_key = k;
+  return coalesce(p_on, false);
+end $$;
+
+-- 이름 태그: 관리자 누구나. 빈 태그 = 지우기. 10글자까지, 색은 정해 둔 것 중에서
+create or replace function public.wf_set_tag(p_secret text, p_id text, p_tag text, p_color text) returns boolean
+language plpgsql security definer set search_path = '' as $$
+declare
+  k text;
+  t text := btrim(coalesce(p_tag, ''));
+begin
+  perform public._wf_check_user(p_secret, null);
+  if not public._wf_is_admin(public._wf_key(p_secret)) then
+    raise exception '관리자만 할 수 있어요' using errcode = 'P0001';
+  end if;
+  k := public._wf_key_of(p_id);
+  if k is null then
+    raise exception '그 사람을 찾지 못했어요' using errcode = 'P0001';
+  end if;
+  if t = '' then
+    delete from public.wf_tags where author_key = k;
+    return false;
+  end if;
+  if char_length(t) > 10 then
+    raise exception '태그는 10글자까지예요' using errcode = 'P0001';
+  end if;
+  if coalesce(p_color, '') not in ('blue', 'green', 'purple', 'orange', 'red', 'pink', 'gray') then
+    raise exception '알 수 없는 색이에요' using errcode = 'P0001';
+  end if;
+  insert into public.wf_tags (author_key, author_id, tag, color) values (k, left(k, 16), t, p_color)
+    on conflict (author_key) do update set tag = excluded.tag, color = excluded.color, updated_at = now();
+  return true;
+end $$;
+
 -- ---------------------------------------------------------------- 관리자 등록 (이 SQL Editor 에서만 실행 가능)
 create or replace function public.wf_make_admin(p_key text) returns text
 language plpgsql security definer set search_path = '' as $$
@@ -979,7 +1099,8 @@ begin
   if p_key !~ '^[0-9a-f]{64}$' then
     raise exception '관리자 코드가 올바르지 않아요';
   end if;
-  insert into public.wf_admins (author_key) values (p_key) on conflict do nothing;
+  insert into public.wf_admins (author_key, owner) values (p_key, true)  -- SQL Editor 로 등록 = 프로젝트 주인 = 최고 관리자 (v14)
+    on conflict (author_key) do update set owner = true;
   update public.posts set is_admin = true where author_key = p_key;
   update public.post_comments set is_admin = true where author_key = p_key;
   return '관리자로 등록했어요. 프로그램의 관리자 등록 창에서 [확인]을 누르세요.';
@@ -1010,6 +1131,10 @@ revoke all on function public.wf_link_account(text, text, text, text) from publi
 revoke all on function public._wf_account_ok(text, text, text) from public, anon, authenticated;
 revoke all on function public._wf_move_key(text, text) from public, anon, authenticated;
 revoke all on function public.wf_list_accounts(text) from public;
+revoke all on function public._wf_key_of(text) from public, anon, authenticated;
+revoke all on function public.wf_list_people(text) from public;
+revoke all on function public.wf_set_admin(text, text, boolean) from public;
+revoke all on function public.wf_set_tag(text, text, text, text) from public;
 revoke all on function public.wf_check_login(text, text) from public;
 revoke all on function public.wf_set_login(text, text, text) from public;
 revoke all on function public.wf_find_login(text) from public;
@@ -1022,6 +1147,9 @@ revoke all on function public.wf_load_data(text, text, text) from public;
 revoke all on function public.wf_save_data(text, text, integer, jsonb) from public;
 
 grant execute on function public.wf_whoami(text) to anon, authenticated;
+grant execute on function public.wf_list_people(text) to anon, authenticated;
+grant execute on function public.wf_set_admin(text, text, boolean) to anon, authenticated;
+grant execute on function public.wf_set_tag(text, text, text, text) to anon, authenticated;
 grant execute on function public.wf_create_post(text, text, integer, text, text, text, text, text, text, jsonb, jsonb, jsonb, integer, text) to anon, authenticated;
 grant execute on function public.wf_update_post(uuid, text, text, integer, text, text, jsonb, jsonb, jsonb, integer, text) to anon, authenticated;
 grant execute on function public.wf_edit_post(uuid, text, text, integer, text, text, jsonb, jsonb, jsonb, integer, text, boolean) to anon, authenticated;

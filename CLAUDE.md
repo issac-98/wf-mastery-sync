@@ -11,7 +11,7 @@
 - **커뮤니티·동기화**: Supabase(PostgREST) — 공개(publishable) 키만 쓰고, 쓰기는 전부 `supabase/setup.sql`의 `wf_…` 함수(SECURITY DEFINER)로.
 - **휴대폰 웹앱**: `docs/` (GitHub Pages: `main` 브랜치 `/docs`, 주소 https://issac-98.github.io/wf-mastery-sync/).
   PC와 같은 비밀번호로 연결해 컬렉션·체크·숙제·월드·커뮤니티·알림을 쓴다. 빌드 도구 없음(순수 HTML/JS/CSS).
-- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.16.0), Supabase 설정 **v13** (`supabase/setup.sql` 맨 위).
+- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.17.0), Supabase 설정 **v14** (`supabase/setup.sql` 맨 위).
 - UI·주석·커밋 설명은 한국어. 화면 문구는 쉬운 존댓말("~해요"), 컴퓨터를 잘 모르는 친구도 쓰게 선택지는 적게.
 
 ## 명령 (윈도우)
@@ -22,7 +22,7 @@ build_exe.bat
 
 :: 따로 할 때
 python -m pip install -r requirements.txt pyinstaller pytest
-python -m pytest -q tests                 :: 전부 통과해야 함 (지금 45개)
+python -m pytest -q tests                 :: 전부 통과해야 함 (지금 46개)
 python -m PyInstaller --noconfirm --clean wf-mastery-sync.spec
 python tools\make_release.py              :: release\wf-mastery-sync-v<버전>-windows.zip + SHA256SUMS.txt
 python tools\build_mobile.py              :: docs\data\*.json (휴대폰용 고정 데이터) — 버전 올릴 때마다
@@ -114,6 +114,13 @@ python tools\build_exalted.py <export-plus 폴더> <WFCD json 폴더>  :: data\e
   휴대폰 주소는 `docs/data/market.json` (= `data/market.json`, 영문 이름 소문자 → slug, `tools/build_market.py`로 만듦 —
   새 프라임 나오면 다시 실행하고 `build_mobile.py`). 사고팔기는 마켓에서 직접 (자동 거래 없음).
   다시 배포: `functions deploy market-price --no-verify-jwt --use-api --remote=vqsbqnngvmjsprsnnowi --yes`
+
+- 2.17.0 관리자 여러 명 + 이름 태그 (설정 v14): `wf_admins.owner` = 최고 관리자 (v14 처음 실행 때 그때까지의 관리자,
+  그 뒤 `wf_make_admin`으로 SQL 등록한 사람). `wf_set_admin`(최고 관리자만, 최고 관리자는 해제 불가, 글·댓글 `is_admin`도 바꿈),
+  `wf_set_tag`(관리자, 10글자, 색 blue·green·purple·orange·red·pink·gray), `wf_list_people`(글·댓글 쓴 사람 + 계정 + 관리자),
+  사람은 `author_id`(열쇠 앞 16글자)로 가리킴 → `_wf_key_of`. 표 `wf_tags`(공개 열: author_id·tag·color), 열쇠 옮길 때(`_wf_move_key`)
+  태그·owner도 옮김. `wf_whoami`에 `owner`. PC: ⋯ → 커뮤니티 관리자 창의 '사람 관리'(`builds.js` `renderPeople`),
+  이름 옆 태그 `utag`. 휴대폰: 이름 옆 태그만 (관리는 PC에서), `loadTags` 5분 기억. 예전 버전은 태그 없이 보임.
 
 ## 그다음 작업 순서 (사용자와 정함, 2026-12-01)
 

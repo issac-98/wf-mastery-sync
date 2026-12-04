@@ -1005,6 +1005,7 @@ class FakeRest:
         self.accounts = {}                 # v7: 계정 해시 → {owner, prev, name} (계정 하나에 비밀번호 하나)
         self.world = None                  # v9: (받은 시각, 월드) 휴대폰용 공용 칸
         self.edits, self.v10 = [], True    # v10: 글 수정 기록 (posts 트리거 _wf_log_edit) + wf_edit_post
+        self.owners, self.tags, self.v14 = set(), {}, True  # v14: 최고 관리자 + 이름 태그 (열쇠 → {tag, color})
         self.tick = 0                      # 글·댓글 시각: 지금 + 부를 때마다 1ms (순서가 정해지게)
         self.later = 0                     # 테스트에서 시간을 앞으로 (ms)
 
@@ -1035,6 +1036,11 @@ class FakeRest:
         if ko in self.admins:
             self.admins.discard(ko)
             self.admins.add(kn)
+        if ko in self.owners:
+            self.owners.discard(ko)
+            self.owners.add(kn)
+        if ko in self.tags and kn not in self.tags:
+            self.tags[kn] = self.tags.pop(ko)
         if ko in self.userdata and kn not in self.userdata:
             self.userdata[kn] = self.userdata.pop(ko)
         return moved
@@ -1052,6 +1058,10 @@ class FakeRest:
                 raise share.ShareError("column posts.file_count does not exist")
             if path == "post_edits" and not self.v10:
                 raise share.ShareError("커뮤니티 서버 설정이 아직 안 됐어요 (만든 사람이 setup.sql을 실행해야 해요).")
+            if path == "wf_tags":
+                if not self.v14:
+                    raise share.ShareError("relation public.wf_tags does not exist")
+                return [{"author_id": k[:16], **v} for k, v in self.tags.items()]
             rows = {"posts": self.posts, "post_comments": self.comments, "post_likes": self.likes, "post_edits": self.edits,
                     "post_images": sorted(self.images, key=lambda x: x["idx"]),
                     "post_files": sorted(self.files, key=lambda x: x["idx"])}[path]
@@ -1172,7 +1182,35 @@ class FakeRest:
                 acc.update(prev=acc["owner"] or acc["prev"], owner=None)
             return bool(acc)
         if name == "wf_whoami":
-            return {"admin": admin}
+            return {"admin": admin, **({"owner": k in self.owners} if self.v14 else {})}
+        if name in ("wf_list_people", "wf_set_admin", "wf_set_tag"):
+            if not self.v14:
+                raise share.ShareError(f"Could not find the function public.{name}")
+            if not admin:
+                raise share.ShareError("관리자만 할 수 있어요")
+            keys = {x["author_key"]: x["author"] for x in self.posts + self.comments}
+            if name == "wf_list_people":
+                return [{"id": kk[:16], "name": nm, "admin": kk in self.admins, "owner": kk in self.owners, "me": kk == k,
+                         "posts": sum(x["author_key"] == kk for x in self.posts), "comments": sum(x["author_key"] == kk for x in self.comments),
+                         "tag": (self.tags.get(kk) or {}).get("tag"), "color": (self.tags.get(kk) or {}).get("color")} for kk, nm in keys.items()]
+            target = next((kk for kk in list(keys) + list(self.admins) if kk[:16] == a["p_id"]), None)
+            if not target:
+                raise share.ShareError("그 사람을 찾지 못했어요")
+            if name == "wf_set_admin":
+                if k not in self.owners:
+                    raise share.ShareError("최고 관리자만 관리자를 정할 수 있어요")
+                if not a["p_on"] and target in self.owners:
+                    raise share.ShareError("최고 관리자는 해제할 수 없어요")
+                (self.admins.add if a["p_on"] else self.admins.discard)(target)
+                for x in self.posts + self.comments:
+                    if x["author_key"] == target:
+                        x["is_admin"] = bool(a["p_on"])
+                return bool(a["p_on"])
+            if not a["p_tag"]:
+                self.tags.pop(target, None)
+                return False
+            self.tags[target] = {"tag": a["p_tag"], "color": a["p_color"]}
+            return True
         if name == "wf_create_post":
             pid = str(self.uuid.uuid4())
             self.posts.append({"id": pid, "created_at": now, "updated_at": now, "board": a["p_board"], "author": a["p_author"],
@@ -1981,6 +2019,79 @@ def test_admin_edit_and_history():
             assert n.poll(force=True)["count"] == 0
     finally:
         share._req = old
+        os.environ.pop("WFMS_SHARE_REST", None)
+
+
+
+def test_people_admins_and_tags():
+    """설정 v14: 최고 관리자가 관리자 지정·해제, 관리자가 이름 태그, 태그가 글·댓글에 붙음, v13 서버면 안내"""
+    from wf_mastery_sync import share
+    fake = FakeRest()
+    old = share._req
+    share._req = fake
+    os.environ["WFMS_SHARE_REST"] = "http://fake"
+    friend = "f" * 64
+    fk = fake.key(friend)
+    try:
+        with TempAppData() as d:
+            _synced(d, "Yundol")
+            me = fake.key(share._identity()["secret"])
+            pid = share.create("qna", {"title": "질문", "body": "x"}, "", "", "")
+            fake("POST", "rpc/wf_create_post", body={"p_board": "tips", "p_secret": friend, "p_author": "친구", "p_mr": 10,
+                                                     "p_title": "팁", "p_body": "y", "p_item_key": "", "p_item_name": "", "p_slot": "",
+                                                     "p_mods": [], "p_arcanes": [], "p_shards": [], "p_forma": 0, "p_link": ""})
+            # 관리자 아니면 못 봄
+            try:
+                share.list_people()
+                raise AssertionError("관리자만")
+            except share.ShareError:
+                pass
+            fake.admins.add(me)
+            fake.owners.add(me)
+            assert share.is_owner()
+            people = {p["name"]: p for p in share.list_people()}
+            assert people["Yundol"]["owner"] and not people["친구"]["admin"]
+            fid = people["친구"]["id"]
+            assert share.set_admin(fid, True) and fk in fake.admins
+            assert all(x["is_admin"] for x in fake.posts if x["author_key"] == fk)
+            assert share.set_tag(fid, "  고인물  ", "purple") and fake.tags[fk] == {"tag": "고인물", "color": "purple"}
+            share.set_tag(people["Yundol"]["id"], "방장", "nope")  # 모르는 색은 파랑
+            assert fake.tags[me]["color"] == "blue"
+            posts = {p["author"]: p for p in share.list_posts()["posts"]}
+            assert posts["친구"]["tag"] == "고인물" and posts["친구"]["tag_color"] == "purple" and posts["Yundol"]["tag"] == "방장"
+            share.add_comment(pid, "댓글")
+            assert share.get_post(pid)["comments"][0]["tag"] == "방장"
+            for bad in (lambda: share.set_tag(fid, "열한글자가넘는태그입니다", "blue"), lambda: share.set_admin("xyz", True),
+                        lambda: share.set_admin(people["Yundol"]["id"], False)):  # 최고 관리자는 해제 못 함
+                try:
+                    bad()
+                    raise AssertionError("막혀야 함")
+                except share.ShareError:
+                    pass
+            # 최고 관리자가 아닌 관리자는 지정 못 함 (태그는 됨)
+            fake.owners.discard(me)
+            try:
+                share.set_admin(fid, False)
+                raise AssertionError("최고 관리자만")
+            except share.ShareError as e:
+                assert "최고 관리자" in str(e)
+            fake.owners.add(me)
+            assert not share.set_admin(fid, False) and fk not in fake.admins
+            assert not share.set_tag(fid, "", "blue") and fk not in fake.tags  # 빈 태그 = 지우기
+            # 예전 서버(v13): 태그 없이 보이고, 관리 화면은 안내
+            fake.v14 = False
+            share._tags_cache.update(at=0.0, map={})
+            for x in fake.posts:  # (가짜 서버는 같은 dict 를 돌려줘서 앞에서 붙은 태그를 지움)
+                x.pop("tag", None)
+            assert share.tags() == {} and "tag" not in share.list_posts()["posts"][0]
+            try:
+                share.list_people()
+                raise AssertionError("v14 안내")
+            except share.ShareError as e:
+                assert "v14" in str(e)
+    finally:
+        share._req = old
+        share._tags_cache.update(at=0.0, map={})
         os.environ.pop("WFMS_SHARE_REST", None)
 
 

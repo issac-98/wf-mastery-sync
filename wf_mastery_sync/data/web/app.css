@@ -711,6 +711,17 @@ details.grad-sec[open] > summary { margin-bottom: 6px; }
 .acct-list { display: grid; gap: 6px; margin-top: 8px; max-height: 260px; overflow: auto; }
 .acct-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; font-size: 13px; }
 .acct-row .spacer { flex: 1; }
+.acct-row.person .p-edit { flex-basis: 100%; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.acct-row.person .tag-in { width: 110px; padding: 4px 8px; font-size: 12.5px; }
+.acct-row.person .tag-color { padding: 4px 6px; font-size: 12.5px; }
+.utag { display: inline-block; margin-left: 5px; padding: 0 6px; border-radius: 6px; font-size: 11px; font-weight: 600; line-height: 18px; vertical-align: 1px; }
+.utag.c-blue { background: rgba(59, 130, 246, .16); color: #3b82f6; }
+.utag.c-green { background: rgba(34, 160, 90, .16); color: #22a05a; }
+.utag.c-purple { background: rgba(138, 79, 214, .16); color: #9b62e6; }
+.utag.c-orange { background: rgba(230, 126, 34, .16); color: #e67e22; }
+.utag.c-red { background: rgba(220, 60, 60, .16); color: #e04848; }
+.utag.c-pink { background: rgba(225, 80, 160, .16); color: #e0559f; }
+.utag.c-gray { background: rgba(130, 140, 150, .18); color: #8a929c; }
 .menu-sync { font-size: 11.5px; color: var(--faint); padding: 2px 12px 6px; line-height: 1.4; }
 .menu-sync.on { color: var(--ok); }
 .menu-sync.err { color: var(--warn); }

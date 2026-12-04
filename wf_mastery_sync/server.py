@@ -567,6 +567,8 @@ def make_handler(app: AppState, token: str):
                     return share.mod_data()
                 if action == "accounts":  # (관리자) 비밀번호를 정한 계정들
                     return {"ok": True, "accounts": share.list_accounts()}
+                if action == "people":  # (관리자) 사람 관리: 관리자 지정·이름 태그
+                    return {"ok": True, "people": share.list_people(), "owner": share.is_owner(), "colors": list(share.TAG_COLORS)}
                 if action == "admin-sql":
                     return {"ok": True, "sql": share.admin_sql()}
                 if action == "posts":
@@ -615,6 +617,10 @@ def make_handler(app: AppState, token: str):
                     return {"ok": True}
                 if action == "like":
                     return {"ok": True, **share.toggle_like(str(body["post_id"]))}
+                if action == "set-admin":  # (최고 관리자) 관리자 지정·해제
+                    return {"ok": True, "admin": share.set_admin(str(body.get("id", "")), bool(body.get("on")))}
+                if action == "set-tag":  # (관리자) 이름 옆 태그
+                    return {"ok": True, "tagged": share.set_tag(str(body.get("id", "")), str(body.get("tag", "")), str(body.get("color", "blue")))}
                 if action == "reset-account":  # (관리자) 비밀번호 초기화
                     return {"ok": share.reset_account(str(body.get("account", "")))}
                 if action == "pin":
