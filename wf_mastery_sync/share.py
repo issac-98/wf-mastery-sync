@@ -27,7 +27,7 @@ import urllib.request
 
 from . import __version__, net, paths
 
-BOARDS = ("build", "qna", "tips", "bug")
+BOARDS = ("build", "qna", "tips", "bug", "give")  # give = 나눔 (설정 v11 부터 서버 허용)
 SLOTS = ("warframe", "primary", "secondary", "melee",
          "companion", "companion_weapon", "archwing", "archweapon", "archmelee")  # 동반자·아크: 서버 설정 v11부터
 SLOT_GROUPS = {"pet": ("companion", "companion_weapon"), "arch": ("archwing", "archweapon", "archmelee")}  # 목록 '동반자'·'아크' 거르기

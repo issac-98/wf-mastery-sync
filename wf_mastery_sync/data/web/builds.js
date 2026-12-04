@@ -4,7 +4,7 @@
   const { api, toast, esc, josa, $, $$, showModal, hideModals } = window.WF;
   const SLOT_KO = { warframe: "워프레임", primary: "주무기", secondary: "보조무기", melee: "근접무기",
     companion: "동반자", companion_weapon: "동반자 무기", archwing: "아크윙", archweapon: "아크건", archmelee: "아크 근접" };
-  const BOARD_KO = { build: "빌드", qna: "질문·답변", tips: "공략·팁", bug: "버그 신고" };
+  const BOARD_KO = { build: "빌드", qna: "질문·답변", tips: "공략·팁", bug: "버그 신고", give: "나눔" };
   const POL = { mad: "V", vaz: "D", nar: "—", zen: "Z", una: "Ω", pen: "Y", umb: "U", any: "✱", uni: "✱", aur: "✱" };
   const POL_KO = { "": "극성 없음", mad: "마두라이", vaz: "바자린", nar: "나라몬", zen: "제누릭", una: "우나이루", pen: "펜자가", umb: "움브라", any: "만능 (옴니)" };
   const SLOT_POLS = ["", "mad", "vaz", "nar", "zen", "una", "pen", "umb", "any"];
@@ -254,7 +254,8 @@
 
   function tags(p, newNotice = false) {  // 안 읽은 공지는 '새 공지' 하나만
     return `${p.pinned && !newNotice ? `<span class="tag pin">공지</span>` : ""}<span class="tag b-${p.board}">${BOARD_KO[p.board] || ""}</span>`
-      + (p.board === "qna" ? (p.solved ? `<span class="tag solved">해결됨</span>` : `<span class="tag open">답변 대기</span>`) : "");
+      + (p.board === "qna" ? (p.solved ? `<span class="tag solved">해결됨</span>` : `<span class="tag open">답변 대기</span>`) : "")
+      + (p.board === "give" ? (p.solved ? `<span class="tag done">나눔 완료</span>` : `<span class="tag open">나눔 중</span>`) : "");
   }
 
   function cardHtml(p) {
@@ -396,6 +397,7 @@
         <button type="button" class="btn small ${p.liked ? "liked" : ""}" data-act="like" aria-pressed="${p.liked}">${heart}<span>추천 ${p.likes}</span></button>
         ${p.link ? `<button type="button" class="btn small ghost" data-act="link">참고 링크 열기</button>` : ""}
         ${qnaOwner ? `<button type="button" class="btn small" data-act="solve">${p.solved ? "해결 안 됨으로" : "해결됨으로 표시"}</button>` : ""}
+        ${p.board === "give" && (p.mine || admin) ? `<button type="button" class="btn small" data-act="solve">${p.solved ? "다시 나눔 중으로" : "나눔 완료로 표시"}</button>` : ""}
         <span class="spacer"></span>
         ${admin ? `<button type="button" class="btn small" data-act="pin">${p.pinned ? "공지 해제" : "공지로 고정"}</button>` : ""}
         ${p.mine || admin ? `<button type="button" class="btn small" data-act="edit">수정</button>` : ""}
@@ -630,9 +632,11 @@
     $("#buildForm").body.placeholder = isBuild ? "어떻게 쓰는지, 어디서 쓰기 좋은지, 대체 모드 등"
       : edit.board === "qna" ? "궁금한 걸 자세히 적어 주세요. 답이 달리면 '채택'할 수 있어요."
       : edit.board === "bug" ? "무엇을 하다가 어떻게 이상했는지 적어 주세요. 게임 화면 캡처도 넣어 주면 좋아요. (화면 읽기 문제는 ⋯ 메뉴의 '버그 신고'가 기록까지 같이 올려요)"
+      : edit.board === "give" ? "나눔할 것(아이템·부품·모드 등), 개수, 받는 방법(게임 닉네임으로 귓속말 등)을 적어 주세요. 다 나눴으면 글에서 '나눔 완료'를 눌러 주세요."
       : "파밍 루트, 공략 순서, 알아 두면 좋은 것";
     $("#buildForm").title.placeholder = isBuild ? "예: 스포어 강철의 길 빌드" : edit.board === "qna" ? "예: 쿠바 빨리 모으는 법?"
-      : edit.board === "bug" ? "예: 리벤 읽기에서 마이너스 옵션이 안 잡혀요" : "예: 집정관 사냥 빠르게 도는 법";
+      : edit.board === "bug" ? "예: 리벤 읽기에서 마이너스 옵션이 안 잡혀요" : edit.board === "give" ? "예: 쿠바 브라모 리벤 나눔해요"
+      : "예: 집정관 사냥 빠르게 도는 법";
     $("#beItem").innerHTML = it
       ? `<span class="tag">${it.exalted ? `익절 · ${esc(it.frame)}` : SLOT_KO[it.slot]}</span> <b>${esc(it.name)}</b> <span class="fine-inline">${esc(it.en)}</span>${edit.id ? "" : ` <button type="button" class="linklike" data-act="item-clear">${isBuild ? "바꾸기" : "빼기"}</button>`}`
       : "";

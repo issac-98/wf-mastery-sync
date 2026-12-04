@@ -1237,7 +1237,9 @@ class FakeRest:
             return None
         if name == "wf_set_solved":
             if p["author_key"] != k and not admin:
-                raise share.ShareError("질문을 쓴 사람만 할 수 있어요")
+                raise share.ShareError("글을 쓴 사람만 할 수 있어요")
+            if p["board"] not in ("qna", "give"):
+                raise share.ShareError("질문·나눔 글에서만 할 수 있어요")
             for c in self.comments:
                 if c["post_id"] == p["id"]:
                     c["accepted"] = c["id"] == a.get("p_comment_id") and a["p_on"]
@@ -1336,6 +1338,13 @@ def test_share_client():
             pid = share.create("tips", {"title": "팁", "body": "x" * 300}, "", "", "")
             listed = share.list_posts(board="tips")["posts"]
             assert len(listed) == 1 and len(listed[0]["body"]) == 200  # 목록은 앞부분만
+            # 나눔 게시판: 글쓴이가 '나눔 완료' 표시 (solved 재사용), 빌드 글은 안 됨
+            gid = share.create("give", {"title": "리벤 나눔", "body": "귓속말 주세요"}, "", "", "")
+            assert share.list_posts(board="give")["posts"][0]["id"] == gid
+            share.set_solved(gid, True)
+            assert share.list_posts(board="give")["posts"][0]["solved"]
+            share.set_solved(gid, False)
+            share.delete(gid)
         with TempAppData() as d3:
             _synced(d3, "Yundol", 25)
             (d3 / "wf-mastery-sync" / "share.json").write_text(json.dumps({"secret": mine_secret}), encoding="utf-8")

@@ -229,6 +229,8 @@ table.src tr.vault td { color: var(--faint); }
 .tag.open { background: var(--info-soft, var(--surface-2)); color: var(--info, var(--muted)); }
 .tag.b-build { background: var(--accent-soft); color: var(--accent); }
 .tag.b-bug { background: var(--warn-soft); color: var(--warn); }
+.tag.b-give { background: rgba(138, 79, 214, .15); color: #9b62e6; }
+.tag.done { background: var(--surface-2); color: var(--muted); text-decoration: line-through; }
 .sh-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .p-h { font-size: 18px; margin: 8px 0 2px; overflow-wrap: anywhere; }
 .p-acts { display: flex; gap: 6px; align-items: center; margin: 10px 0; }

@@ -11,7 +11,7 @@
 - **커뮤니티·동기화**: Supabase(PostgREST) — 공개(publishable) 키만 쓰고, 쓰기는 전부 `supabase/setup.sql`의 `wf_…` 함수(SECURITY DEFINER)로.
 - **휴대폰 웹앱**: `docs/` (GitHub Pages: `main` 브랜치 `/docs`, 주소 https://issac-98.github.io/wf-mastery-sync/).
   PC와 같은 비밀번호로 연결해 컬렉션·체크·숙제·월드·커뮤니티·알림을 쓴다. 빌드 도구 없음(순수 HTML/JS/CSS).
-- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.15.1), Supabase 설정 **v12** (`supabase/setup.sql` 맨 위).
+- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.16.0), Supabase 설정 **v13** (`supabase/setup.sql` 맨 위).
 - UI·주석·커밋 설명은 한국어. 화면 문구는 쉬운 존댓말("~해요"), 컴퓨터를 잘 모르는 친구도 쓰게 선택지는 적게.
 
 ## 명령 (윈도우)
@@ -104,6 +104,10 @@ python tools\build_exalted.py <export-plus 폴더> <WFCD json 폴더>  :: data\e
   (`cloudsync.login_state`), 휴대폰은 로그인·불러오기 뒤 `regLogin()`(`LOGIN.reg`). 휴대폰 칸은 닉네임, 24자리 번호도 그대로 됨.
   v12 전 서버면 '서버 설정이 아직' 안내. 안드로이드 `setLogin` JSON에 `name`·`reg`가 더 붙어도 괜찮음.
 
+- 2.16.0 나눔 게시판 (설정 v13): board `give` (서버는 v11부터 허용). '나눔 중/나눔 완료'는 `posts.solved` 재사용 —
+  `wf_set_solved`가 v13부터 `give` 글도 받음(답 채택은 없음, `p_comment_id` 무시). PC `share.BOARDS`·`builds.js`·`index.html`,
+  휴대폰 `docs/app.js`·`index.html`. 예전 버전에서는 나눔 글이 '전체'에 이름표 없이 보임.
+
 ## 그다음 작업 순서 (사용자와 정함, 2026-12-01)
 
 1. ~~휴대폰 빌드 올리기~~ (위)
@@ -148,7 +152,7 @@ python tools\build_exalted.py <export-plus 폴더> <WFCD json 폴더>  :: data\e
    (10분 기억)에서 `-windows.zip`·`.apk`가 붙은 가장 최근 것 → 링크 버튼(style 5) + 휴대폰 웹. 부른 사람에게만 보임.
    APK가 아직 어느 릴리스에도 없으면 '준비 중'. 명령어는 `discord_tool.py commands`가 `COMMANDS`(빌드·다운로드)로 등록 (끝남).
 3. 안드로이드 앱 업데이트를 앱 안에서 받아 '설치' 한 번으로 (완전 자동은 안드로이드가 막음, 웹 부분은 이미 자동).
-4. 나눔 게시판 (서버는 v11에서 `give` 허용).
+4. ~~나눔 게시판~~ (2.16.0)
 - 주조소·소지품 목록은 공식 API가 없고 메모리·패킷 읽기는 금지라 안 함 (화면 읽기로만 가능, 사용자에게 설명함).
 
 그 밖에 남은 것:

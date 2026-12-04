@@ -1,5 +1,5 @@
 -- =====================================================================
--- 워프레임 도우미: 커뮤니티 (빌드 · 질문·답변 · 공략·팁 · 버그 신고) + 댓글 + 추천 + 관리자 + 내 체크 저장 + 휴대폰(월드·커뮤니티) + 글 수정 기록 + 동반자·아크 빌드 + 닉네임 로그인     [설정 v12]
+-- 워프레임 도우미: 커뮤니티 (빌드 · 질문·답변 · 공략·팁 · 버그 신고) + 댓글 + 추천 + 관리자 + 내 체크 저장 + 휴대폰(월드·커뮤니티) + 글 수정 기록 + 동반자·아크 빌드 + 닉네임 로그인 + 나눔 게시판     [설정 v13]
 -- Supabase → SQL Editor → New query → 이 파일 내용을 전부 붙여 넣기 → Run
 -- 여러 번 실행해도 괜찮아요. 예전(v1) 빌드·댓글·추천이 있으면 새 표로 옮겨 줘요.
 --
@@ -775,7 +775,7 @@ begin
   end if;
 end $$;
 
--- ---------------------------------------------------------------- 질문: 해결됨 / 답 채택
+-- ---------------------------------------------------------------- 질문: 해결됨 / 답 채택, 나눔: 나눔 완료 (v13)
 drop function if exists public.wf_set_solved(uuid, text, boolean, uuid);
 create function public.wf_set_solved(p_id uuid, p_secret text, p_on boolean, p_comment_id uuid default null) returns void
 language plpgsql security definer set search_path = '' as $$
@@ -789,10 +789,13 @@ begin
     raise exception '지워진 글이에요' using errcode = 'P0001';
   end if;
   if b.author_key <> k and not public._wf_is_admin(k) then
-    raise exception '질문을 쓴 사람만 할 수 있어요' using errcode = 'P0001';
+    raise exception '글을 쓴 사람만 할 수 있어요' using errcode = 'P0001';
   end if;
-  if b.board <> 'qna' then
-    raise exception '질문 글에서만 할 수 있어요' using errcode = 'P0001';
+  if b.board not in ('qna', 'give') then  -- v13: 나눔 글은 '나눔 완료' (답 채택은 없음)
+    raise exception '질문·나눔 글에서만 할 수 있어요' using errcode = 'P0001';
+  end if;
+  if b.board = 'give' then
+    p_comment_id := null;
   end if;
   update public.post_comments set accepted = false where post_id = p_id and accepted;
   if coalesce(p_on, false) and p_comment_id is not null then

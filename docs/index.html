@@ -73,6 +73,7 @@
     <button type="button" data-b="qna">질문·답변</button>
     <button type="button" data-b="tips">공략·팁</button>
     <button type="button" data-b="bug">버그 신고</button>
+    <button type="button" data-b="give">나눔</button>
   </div>
   <div class="tools row">
     <input id="postQ" type="search" placeholder="제목·내용·이름으로 찾기" autocomplete="off">
@@ -103,7 +104,7 @@
   <div id="sheetBody"></div>
 </section>
 
-<!-- 글쓰기·수정 (빌드 · 질문 · 팁 · 버그 신고) -->
+<!-- 글쓰기·수정 (빌드 · 질문 · 팁 · 버그 신고 · 나눔) -->
 <section class="sheet writer" id="writer" hidden role="dialog" aria-modal="true" aria-labelledby="writerTitle">
   <div class="sheet-grip"></div>
   <form id="writeForm" autocomplete="off">
@@ -113,6 +114,7 @@
       <button type="button" data-b="qna" class="on">질문·답변</button>
       <button type="button" data-b="tips">공략·팁</button>
       <button type="button" data-b="bug">버그</button>
+      <button type="button" data-b="give">나눔</button>
     </div>
     <p class="msg" id="wAdminNote" hidden></p>
     <div id="wBuild" hidden>

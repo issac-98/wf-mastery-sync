@@ -924,7 +924,7 @@
   }
 
   // ------------------------------------------------------------------ 커뮤니티 (PC 프로그램과 같은 서버·같은 글)
-  const BOARD_KO = { build: "빌드", qna: "질문·답변", tips: "공략·팁", bug: "버그 신고" };
+  const BOARD_KO = { build: "빌드", qna: "질문·답변", tips: "공략·팁", bug: "버그 신고", give: "나눔" };
   const POST_COLS = "id,created_at,updated_at,board,author,author_mr,author_id,is_admin,title,body,item_key,item_name,slot,"
     + "mods,arcanes,shards,forma,link,likes,comment_count,pinned,solved,image_count,file_count";
   const COMMENT_COLS = "id,post_id,created_at,author,author_mr,author_id,is_admin,body,accepted";
@@ -983,7 +983,8 @@
   }
   function tagsOf(p, newNotice = false) {  // 안 읽은 공지는 '새 공지' 하나만
     return `${p.pinned && !newNotice ? `<span class="tag pin">공지</span>` : ""}<span class="tag b-${esc(p.board)}">${BOARD_KO[p.board] || ""}</span>`
-      + (p.board === "qna" ? (p.solved ? `<span class="tag ok">해결됨</span>` : `<span class="tag open">답변 대기</span>`) : "");
+      + (p.board === "qna" ? (p.solved ? `<span class="tag ok">해결됨</span>` : `<span class="tag open">답변 대기</span>`) : "")
+      + (p.board === "give" ? (p.solved ? `<span class="tag done">나눔 완료</span>` : `<span class="tag open">나눔 중</span>`) : "");
   }
   function authorLine(p) {
     return `<span class="au">${esc(p.author)}</span>${p.author_mr != null ? ` <span class="mr">MR ${p.author_mr}</span>` : ""}${p.is_admin ? ` <span class="tag pin">관리자</span>` : ""}`;
@@ -1070,7 +1071,8 @@
   function renderPost(md) {
     const { post: p, comments, files, edits = [] } = C.cur;
     const canDel = p.mine || C.admin;
-    const owner = p.board === "qna" && (p.mine || C.admin);
+    const owner = (p.board === "qna" || p.board === "give") && (p.mine || C.admin);
+    const solveText = p.board === "give" ? (p.solved ? "다시 나눔 중으로" : "나눔 완료로") : p.solved ? "해결 안 됨으로" : "해결됨으로";
     const when = (iso) => new Date(iso).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
     const history = edits.length ? `<details class="p-edits"${edits.some((e) => e.by_admin) ? " open" : ""}><summary>수정 기록 ${edits.length}</summary>
       <ul>${edits.slice().reverse().map((e) => `<li><time>${esc(when(e.created_at))}</time>
@@ -1081,7 +1083,7 @@
       <h2 class="p-h">${esc(p.title)}</h2>
       <div class="p-foot">${authorLine(p)} · ${isoAgo(p.created_at)}</div>
       <div class="p-acts"><button type="button" class="btn small ${p.liked ? "liked" : ""}" data-act="like">♥ 추천 ${p.likes}</button>
-        ${owner ? `<button type="button" class="btn small" data-act="solve">${p.solved ? "해결 안 됨으로" : "해결됨으로"}</button>` : ""}
+        ${owner ? `<button type="button" class="btn small" data-act="solve">${solveText}</button>` : ""}
         <span class="sp"></span>${p.mine || C.admin ? `<button type="button" class="btn small" data-act="edit-post">수정</button>` : ""}
         ${canDel ? `<button type="button" class="btn small danger" data-act="del-post">지우기</button>` : ""}</div>
       ${p.images.length ? `<div class="p-imgs">${p.images.map((src, i) => `<img src="${src}" alt="사진 ${i + 1}" data-zoom loading="lazy">`).join("")}</div>` : ""}
@@ -1093,7 +1095,7 @@
       <h3>${p.board === "qna" ? "답변" : "댓글"} ${comments.length}</h3>
       <div class="cmts">${comments.map((c) => `<div class="cmt ${c.accepted ? "accepted" : ""}" data-cmt="${esc(c.id)}">
           <div class="p-foot">${authorLine(c)} · ${isoAgo(c.created_at)}${c.accepted ? ` <span class="tag ok">채택</span>` : ""}<span class="sp"></span>
-            ${owner && !c.accepted ? `<button type="button" class="linkish" data-act="accept">채택</button>` : ""}
+            ${owner && p.board === "qna" && !c.accepted ? `<button type="button" class="linkish" data-act="accept">채택</button>` : ""}
             ${c.mine || C.admin ? `<button type="button" class="linkish" data-act="del-cmt">지우기</button>` : ""}</div>
           <div class="c-body">${esc(c.body)}</div></div>`).join("") || `<div class="fine">아직 ${p.board === "qna" ? "답변" : "댓글"}이 없어요.</div>`}</div>
       <form class="cmt-form" id="cmtForm"><textarea name="body" rows="2" maxlength="2000" placeholder="${p.board === "qna" ? "답변 남기기" : "댓글 남기기"}"></textarea>
@@ -1393,10 +1395,13 @@
     $("#wBodyLabel").textContent = isBuild ? "설명" : "내용";
     const f = $("#writeForm");
     f.title.placeholder = isBuild ? "예: 스포어 강철의 길 빌드" : WR.board === "qna" ? "예: 쿠바 빨리 모으는 법?"
-      : WR.board === "bug" ? "예: 휴대폰에서 숙제 체크가 안 맞아요" : "예: 집정관 사냥 빠르게 도는 법";
+      : WR.board === "bug" ? "예: 휴대폰에서 숙제 체크가 안 맞아요" : WR.board === "give" ? "예: 쿠바 브라모 리벤 나눔해요"
+      : "예: 집정관 사냥 빠르게 도는 법";
     f.body.placeholder = isBuild ? "어떻게 쓰는지, 어디서 쓰기 좋은지, 대체 모드 등"
       : WR.board === "qna" ? "궁금한 걸 자세히 적어 주세요. 답이 달리면 '채택'할 수 있어요."
-      : WR.board === "bug" ? "무엇을 하다가 어떻게 이상했는지 적어 주세요. 화면 캡처도 넣어 주면 좋아요." : "파밍 루트, 공략 순서, 알아 두면 좋은 것";
+      : WR.board === "bug" ? "무엇을 하다가 어떻게 이상했는지 적어 주세요. 화면 캡처도 넣어 주면 좋아요."
+      : WR.board === "give" ? "나눔할 것, 개수, 받는 방법(게임 닉네임 등)을 적어 주세요. 다 나눴으면 글에서 '나눔 완료'를 눌러 주세요."
+      : "파밍 루트, 공략 순서, 알아 두면 좋은 것";
     $("#wNote").textContent = isBuild ? "게임 화면에서 모드 읽기는 PC 프로그램에서만 돼요. 여기서 쓴 글은 PC 커뮤니티에도 그대로 보여요."
       : "여기서 쓴 글은 PC 커뮤니티에도 그대로 보여요.";
     if (isBuild) renderBuild();
@@ -1574,7 +1579,7 @@
     const f = $("#writeForm");
     f.reset();
     Object.assign(WR, { id: edit ? post.id : null, item: null, reactor: true, imgsChanged: false, link: edit ? post.link || "" : "",
-      board: edit ? post.board : ["build", "tips", "bug"].includes(C.board) ? C.board : "qna",
+      board: edit ? post.board : ["build", "tips", "bug", "give"].includes(C.board) ? C.board : "qna",
       others: edit && !post.mine });  // 관리자가 남의 글을 고침
     const note = $("#wAdminNote");
     note.hidden = !WR.others;

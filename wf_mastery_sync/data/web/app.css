@@ -702,6 +702,7 @@ details.grad-sec[open] > summary { margin-bottom: 6px; }
 .tag.b-qna { background: var(--info-soft); color: var(--info); }
 .tag.b-tips { background: var(--ok-soft); color: var(--ok); }
 .tag.b-bug { background: var(--warn-soft); color: var(--warn); }
+.tag.b-give { background: rgba(138, 79, 214, .15); color: #9b62e6; }
 .sub-h { font-size: 14px; margin: 18px 0 4px; }
 .mobile-box { display: flex; gap: 14px; align-items: center; margin-top: 14px; padding: 12px; border: 1px solid var(--border); border-radius: 12px; }
 .mobile-box .qr { width: 164px; height: 164px; flex: none; background: #fff; border-radius: 8px; padding: 4px; }
@@ -717,6 +718,7 @@ details.grad-sec[open] > summary { margin-bottom: 6px; }
 .bd-files .btn { margin-left: auto; }
 .tag.solved { background: var(--ok); color: #fff; font-weight: 600; }
 .tag.open { background: var(--surface-2); color: var(--faint); }
+.tag.done { background: var(--surface-2); color: var(--faint); text-decoration: line-through; }
 .bcard.pinned { border-color: color-mix(in srgb, var(--bad) 40%, var(--border)); }
 .b-top { flex-wrap: wrap; }
 .b-excerpt { color: var(--muted); font-size: 13px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; white-space: pre-line; }
