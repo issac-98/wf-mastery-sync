@@ -189,6 +189,14 @@ class MainActivity : ComponentActivity() {
             runOnUiThread { wfLogin.launch(Intent(this@MainActivity, WfLoginActivity::class.java)) }
         }
 
+        /** 내 정보의 [앱 업데이트 확인] (1.3.0~). 웹은 "ok" 가 오면 이 기능이 있는 앱으로 안다 */
+        @JavascriptInterface
+        fun checkUpdate(): String {
+            if (!onSite) return ""
+            runOnUiThread { Updater.check(this@MainActivity, manual = true) }
+            return "ok"
+        }
+
         /** 웹에서 본 업데이트 소식 버전 (같은 소식을 휴대폰 알림으로 다시 안 띄움) */
         @JavascriptInterface
         fun setNews(version: String) {

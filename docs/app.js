@@ -157,6 +157,27 @@
     }
     render();
   }
+  // [지금 새로 받기]·위 새로 고침: 체크·숙제 + 알림 + 월드 + 커뮤니티 목록. 화면(웹앱) 새 버전이 올라왔으면 페이지를 새로 불러옴
+  const REF = { busy: false };
+  async function refreshAll(manual) {
+    if (REF.busy || !LOGIN) return;
+    REF.busy = true;
+    if (ui.view === "settings") renderSettings();
+    try {
+      const m = await fetch("data/meta.json", { cache: "no-store" }).then((r) => r.json()).catch(() => null);
+      if (m?.version && (m.version !== META.version || m.built !== META.built)) {
+        toast("새 버전 화면을 불러옵니다…", "ok");
+        setTimeout(() => location.reload(), 700);
+        return;
+      }
+      await Promise.all([load(), nPoll(true), loadWorld()]);
+      if (ui.view === "community") loadPosts();
+      if (manual) toast(S.error ? esc(S.error) : "새로 받았습니다.", S.error ? "warn" : "ok", 2500);
+    } finally {
+      REF.busy = false;
+      if (ui.view === "settings") renderSettings();
+    }
+  }
   function changed() {
     S.dirty = true;
     store.set("wfm.cache", { rev: S.rev, data: S.data, at: Date.now() });
@@ -1958,6 +1979,7 @@
     S.data.alerts = { ...alClean(S.data.alerts), [k]: v, at: Date.now() };
     changed();
   }
+  const APPUP = { msg: "" };  // 안드로이드 앱 [앱 업데이트 확인]
   const VAPID_PUBLIC = "BA72Xlo3HmQtQ0dF7LN3WuM18prSBqp8UF5InNGgQveqp3x6xtJNCgK6DGnKPjB2FAOq4VcvXUlclOAWEKSMdTc";
   const PUSH = { on: null, busy: false, msg: "" };
   const isIOS = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
@@ -2060,12 +2082,15 @@
       <div class="set-row"><span>게임 동기화</span><span>${snap?.at ? `${ago(snap.at)}${snap.src === "phone" ? " (휴대폰)" : " (PC)"}` : "아직 없음"}</span></div>
       <div class="set-row"><span>체크·숙제 맞추기</span><span>${S.error ? "오류" : S.dirty ? "저장 중…" : "켜짐"}</span></div>
       <div class="set-row"><span>버전</span><span>${esc(META.version)} (${esc(META.built)})</span></div>
+      ${window.WfmAndroid ? `<div class="set-row"><span>앱 버전</span><span>${esc(appCall("version") || "?")}</span></div>` : ""}
       <div class="links"><button class="btn primary" type="button" data-act="game-sync" ${GAME.busy ? "disabled" : ""}>${GAME.busy ? "불러오는 중…" : "게임 기록 불러오기"}</button></div>
       ${GAME.msg ? `<p class="fine">${esc(GAME.msg)}</p>` : ""}
       <p class="fine">마스터리는 워프레임 공식 프로필에서 불러옵니다 (PC 프로그램의 [동기화]와 같은 정보, 서버 보호를 위해 30분에 한 번).
         하루 넘게 안 불러왔으면 앱을 열 때 저절로 불러옵니다. 월드는 서버가 10분마다 새로 받습니다.</p>
       <div class="links"><button class="btn ${newsNew() ? "primary" : ""}" type="button" data-act="news">업데이트 소식${newsNew() ? " (새 소식)" : ""}</button></div>
-      <div class="links"><button class="btn" type="button" data-act="refresh">지금 새로 받기</button><button class="btn" type="button" data-act="logout">이 휴대폰에서 연결 끊기</button></div>
+      ${window.WfmAndroid ? `<div class="links"><button class="btn" type="button" data-act="app-update">앱 업데이트 확인</button></div>
+        ${APPUP.msg ? `<p class="fine">${esc(APPUP.msg)}</p>` : ""}` : ""}
+      <div class="links"><button class="btn" type="button" data-act="refresh" ${REF.busy ? "disabled" : ""}>${REF.busy ? "받는 중…" : "지금 새로 받기"}</button><button class="btn" type="button" data-act="logout">이 휴대폰에서 연결 끊기</button></div>
       ${alertsHtml()}`;
   }
 
@@ -2236,7 +2261,7 @@
     $("#signupBack").onclick = () => signupMode(null);
     $("#wfLoginBtn").onclick = () => appCall("wfLogin");
     $("#tabbar").addEventListener("click", (e) => { const b = e.target.closest("[data-view]"); if (b) setView(b.dataset.view); });
-    $("#refreshBtn").addEventListener("click", () => { load(); nPoll(false); });
+    $("#refreshBtn").addEventListener("click", () => refreshAll(true));
     $("#bellBtn").addEventListener("click", openNotifySheet);
     $("#q").addEventListener("input", (e) => { ui.q = e.target.value; ui.limit = 60; renderCollection(); });
     $("#filterSeg").addEventListener("click", (e) => { const b = e.target.closest("[data-v]"); if (b) { ui.filter = b.dataset.v; ui.limit = 60; renderCollection(); } });
@@ -2264,11 +2289,16 @@
         if (act === "nt-all") { nReadAll(); return; }
         if (act === "game-sync") { gameSync(true); return; }
         if (act === "push") { pushToggle(); return; }
+        if (act === "app-update") {  // 안드로이드 앱: 새 APK 바로 확인 (앱 1.3.0~, 결과는 앱이 창으로 보여 줌)
+          APPUP.msg = appCall("checkUpdate") === "ok" ? "" : "이 앱 버전에서는 여기서 확인할 수 없습니다. 아래 링크에서 새 앱을 받아 주세요: github.com/issac-98/wf-mastery-sync/releases";
+          renderSettings();
+          return;
+        }
         if (act === "news") { openNews(); return; }
         if (act === "write-close") { closeWriter(); return; }
         if (act === "more") { ui.limit += 120; renderCollection(); }
         if (act === "close") showSheet(false);
-        if (act === "refresh") load();
+        if (act === "refresh") refreshAll(true);
         if (act === "logout") logout();
         if (act === "relogin") { const id = LOGIN?.id; logout(); if (id) $("#loginForm").acc.value = id; }
         return;

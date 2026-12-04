@@ -165,6 +165,8 @@ python tools\build_exalted.py <export-plus 폴더> <WFCD json 폴더>  :: data\e
   - 화면 문구 전체를 ~입니다 말투로 (PC·휴대폰·안드로이드·SQL 오류·Edge Function·얻는 법 자료 `acq_extra.json`·`weapons_catalog.json`·`exalted.json`).
     게임 공식 번역(`world.json`)은 그대로. 코드가 오류 글자로 판단하는 곳은 '설정'·'게시판'·'30개' 같은 낱말만 봐서 끝말이 바뀌어도 괜찮음.
   - 게시판을 빨리 바꾸면 늦게 온 예전 목록이 덮어쓰던 것 고침 (PC `feed.seq`, 휴대폰 `postSeq`).
+- (docs + 안드로이드 1.3.0) 휴대폰 [지금 새로 받기]·위 새로 고침 = `refreshAll`: 체크·숙제 + 알림 + 월드 + 커뮤니티, 끝나면 '새로 받았습니다',
+  `data/meta.json`의 version·built가 바뀌었으면 페이지를 새로 불러옴. 안드로이드 앱 버전 표시 + [앱 업데이트 확인].
 
 - 2.19.0 알림 더하기 (설정 v16, 안드로이드 1.2.0):
   - 건의 알림: 관리자에게 새 건의(board `idea`)도 새 버그 신고처럼 (세 군데 모두 `board=in.(bug,idea)`, 항목 kind 는 `bug` + `board`).
@@ -247,8 +249,10 @@ python tools\build_exalted.py <export-plus 폴더> <WFCD json 폴더>  :: data\e
 - **앱을 닫아도 알림**: `NotifyWorker`(WorkManager 15분) → `Notify.kt` = `docs/app.js` `nMerge·nFetch·nCompute`와 **같은 규칙**
   (알림 규칙은 이제 세 군데: notify.py · docs/app.js · Notify.kt). 이미 띄운 것은 `alerted`에 기록, 읽음 처리는 웹 화면에서만.
   웹에서 알림을 한 번도 안 봐서 `base`가 없으면 안 띄움.
-- **새 APK 안내**: 앱이 켜질 때(6시간에 한 번) 최신 릴리스의 `wf-helper-android-<버전>.apk`가 더 높으면 [받기] → 브라우저로 받음.
-  PC 릴리스와 같은 태그에 붙인다 (앱이 바뀌지 않은 PC 릴리스는 APK 없이 내도 됨 — 그러면 안내가 안 뜸).
+- **새 APK 안내**: 앱이 켜질 때(6시간에 한 번) 최근 릴리스 15개 중 가장 높은 `wf-helper-android-<버전>.apk`가 지금보다 높으면 [설치].
+  1.3.0부터 내 정보에 '앱 버전' 줄과 [앱 업데이트 확인](`WfmAndroid.checkUpdate()` → "ok", 바로 확인, 최신이면 '최신 버전입니다').
+  **1.2.0 이하 앱은 `releases/latest`만 보고 거기서 처음 찾은 APK 하나만 비교함** → 한 릴리스에 APK를 두 개 붙이지 말 것
+  (새 APK를 예전 릴리스에 붙이면 예전 APK는 지움). PC 릴리스와 같은 태그에 붙인다.
 - **빌드**: `.github/workflows/android.yml` (android/ 를 바꿔 push 하면 자동, 또는 Run workflow + `release_tag`로 릴리스에 첨부).
   서명 키 Secrets: `WFH_KEYSTORE_B64`·`WFH_KEYSTORE_PASSWORD`·`WFH_KEY_ALIAS`(wfhelper)·`WFH_KEY_PASSWORD`.
   **키 원본은 이 PC `%USERPROFILE%\wf-helper-signing\` (p12 + password.txt). 잃어버리면 친구들이 앱을 지우고 새로 깔아야 함 → 따로 백업.**
