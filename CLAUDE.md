@@ -11,7 +11,7 @@
 - **커뮤니티·동기화**: Supabase(PostgREST) — 공개(publishable) 키만 쓰고, 쓰기는 전부 `supabase/setup.sql`의 `wf_…` 함수(SECURITY DEFINER)로.
 - **휴대폰 웹앱**: `docs/` (GitHub Pages: `main` 브랜치 `/docs`, 주소 https://issac-98.github.io/wf-mastery-sync/).
   PC와 같은 비밀번호로 연결해 컬렉션·체크·숙제·월드·커뮤니티·알림을 쓴다. 빌드 도구 없음(순수 HTML/JS/CSS).
-- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.17.2), Supabase 설정 **v14** (`supabase/setup.sql` 맨 위).
+- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.17.3), Supabase 설정 **v14** (`supabase/setup.sql` 맨 위).
 - UI·주석·커밋 설명은 한국어. 화면 문구는 쉬운 존댓말("~해요"), 컴퓨터를 잘 모르는 친구도 쓰게 선택지는 적게.
 
 ## 명령 (윈도우)
@@ -141,6 +141,19 @@ python tools\build_exalted.py <export-plus 폴더> <WFCD json 폴더>  :: data\e
   - 실제 서버에서 확인한 것: `world` 함수 결과 = 파이썬 `parse()` (중재 티어 출처 차이 하나 빼고), 저장·`wf_get_world`로 읽힘.
     처음 시작하기는 가짜 서버 응답으로 화면·호출 순서만 확인 (실제 warframe.com 로그인은 APK에서 사용자 확인 필요).
 
+- 2.17.3 (docs + 안드로이드 1.1.0 + Edge Function, 설정 변경 없음, PC 코드는 그대로):
+  - 휴대폰 게임 기록 불러오기: 내 정보 [게임 기록 불러오기] (+ 하루 넘게 안 불러왔으면 `load()` 뒤 저절로). Edge Function `profile`
+    (`supabase/functions/profile/`, 공개) = 공식 프로필 중계, 계정마다 30분 기억, 닉네임·MR·무기별 경험치만 돌려줌 (`profile.py` `parse()`와 같게).
+    휴대폰 `snapFromProfile`이 `docs/data/mastery.json`(`build_mobile.py` `mastery_index`: key → [내부 이름들, 최대 랭크, 경험치 단위, 대상])으로
+    PC `server.mastery_snapshot`과 **같은 snapshot**을 만들어 저장(`src: "phone"`, PC는 `at`이 더 새것을 씀). 계산 = `library._mastery`·`mastery.judge` —
+    **한쪽을 바꾸면 `mxJudge`도**. 30분 규칙: `snapshot.at`(PC 것 포함)이 30분 안이면 안 부름.
+    확인: 실제 프로필 733줄 + 무작위 경험치 733줄 모두 파이썬과 같음 (브라우저에서 app.js 코드 그대로 실행).
+    다시 배포: `functions deploy profile --no-verify-jwt --use-api --remote=vqsbqnngvmjsprsnnowi --yes`
+  - 안드로이드 1.1.0 앱 안 업데이트: `Updater.kt` [설치] → 앱 안에서 받기(우리 저장소 releases/download 주소만, 크기 확인, 캐시 apk/) →
+    처음엔 '이 출처 허용' 설정으로 보내고 `onResume`에서 이어서 → FileProvider(`${applicationId}.files`, `res/xml/files.xml`)로 설치 화면.
+    `versionCode`는 `versionName`에서 계산(1.1.0 → 10100) — 덮어 설치하려면 숫자가 올라가야 함. 1.0.0(versionCode 1)에서도 올라감.
+    1.0.0 은 받기 = 브라우저라서 1.1.0 으로 갈 때만 예전 방식.
+
 ## 그다음 작업 순서 (사용자와 정함, 2026-12-01)
 
 1. ~~휴대폰 빌드 올리기~~ (위)
@@ -152,7 +165,7 @@ python tools\build_exalted.py <export-plus 폴더> <WFCD json 폴더>  :: data\e
 
 ## 지금 하던 것: 디스코드 봇 (2026-12-03 기준, **다음 채팅은 여기부터**)
 
-`/빌드`는 올려서 친구 서버에서 동작 확인함 (봇 이름 '스토커'). 남은 것은 **예전 빌드 가져오기**뿐.
+`/빌드`는 올려서 친구 서버에서 동작 확인함 (봇 이름 '스토커'). 예전 빌드 가져오기도 끝남 — 디스코드 봇 작업은 다 끝남.
 
 - `supabase/functions/discord-build/index.ts` — `/빌드 이름:<워프레임·무기>`. 서명(Ed25519, Supabase 비밀값 `DISCORD_PUBLIC_KEY`) 확인 →
   먼저 '생각 중'(type 5, **flags 64 = 부른 사람에게만 보임**) → `EdgeRuntime.waitUntil`로 글 찾아서 원래 메시지 고침(PATCH, 첫 사진은 첨부 파일).
@@ -174,7 +187,8 @@ python tools\build_exalted.py <export-plus 폴더> <WFCD json 폴더>  :: data\e
   그대로 붙이면 화면에 남아 대화로 들어옴** → 그러면 Reset Token 다시 (2026-12-03에 한 번 그랬음). 'Enter 한 번만'이라고 안내.
 
 남은 순서:
-1. 사용자와 함께 `.venv\Scripts\python.exe tools\discord_tool.py import` 로 예전 빌드 가져오기 (Terminal 탭에서, 토큰은 사용자가 직접).
+1. ~~예전 빌드 가져오기~~ (끝남: 2026-12-03에 `#워프레임-공지방`에서 73개, 서버에 '디스코드 원글' 글 73개 확인. 12-04에 다시 돌려 보니 새 글 없음)
+   예전 메모: `.venv\Scripts\python.exe tools\discord_tool.py import` 로 예전 빌드 가져오기 (Terminal 탭에서, 토큰은 사용자가 직접).
    대상: 친구 서버 `#워프레임-공지방`(글쓴이 '전문' 등, 빌드라는 말 없이 '이름 + 사진'). 가져오기는 '빌드'라는 말이 있거나
    사진 + 워프레임·무기·동반자·아크 이름이 있는 글을 잡음. 70개 중 47번(애쉬프라임 오벡스 ver)은 `47=애쉬`로 고쳐야 함.
    **설정 v11을 Supabase에 먼저 실행해야** 동반자·아크 글이 올라가고 30개 제한이 풀림.
@@ -184,12 +198,13 @@ python tools\build_exalted.py <export-plus 폴더> <WFCD json 폴더>  :: data\e
 2. ~~디스코드 `/다운로드`~~ (끝남, 2026-12-04): 같은 Edge Function `discord-build`의 `download()`. GitHub API `releases?per_page=15`
    (10분 기억)에서 `-windows.zip`·`.apk`가 붙은 가장 최근 것 → 링크 버튼(style 5) + 휴대폰 웹. 부른 사람에게만 보임.
    APK가 아직 어느 릴리스에도 없으면 '준비 중'. 명령어는 `discord_tool.py commands`가 `COMMANDS`(빌드·다운로드)로 등록 (끝남).
-3. 안드로이드 앱 업데이트를 앱 안에서 받아 '설치' 한 번으로 (완전 자동은 안드로이드가 막음, 웹 부분은 이미 자동).
+3. ~~안드로이드 앱 업데이트를 앱 안에서 받아 '설치' 한 번으로~~ (앱 1.1.0, 2.17.3)
 4. ~~나눔 게시판~~ (2.16.0)
 - 주조소·소지품 목록은 공식 API가 없고 메모리·패킷 읽기는 금지라 안 함 (화면 읽기로만 가능, 사용자에게 설명함).
 
 그 밖에 남은 것:
-- 안드로이드 앱 1.0.0: 사용자 시험 후 `gh workflow run android.yml -f release_tag=<최신 태그>` 로 릴리스에 APK 첨부 (사용자가 '시험 후 붙여 줘').
+- 안드로이드 앱 1.0.0: v2.17.2 릴리스에 `wf-helper-android-1.0.0.apk` 첨부함 (2026-12-04, 사용자 요청으로 시험 전에). 사용자가 나중에 시험 —
+  특히 '처음 시작하기'(실제 warframe.com 로그인). 다시 붙일 때: `gh workflow run android.yml -f release_tag=<태그>`.
 - `android-app` 원격 브랜치는 남아 있음 (지우기는 자동 안전 확인이 막음 — 사용자가 원하면 웹에서).
 - 릴리스 게시(`gh release edit --draft=false`)는 사용자가 "게시해"라고 한 뒤에만 됨 — 초안까지 만들고 물어보기.
 - 업데이트 소식: 새 버전마다 `wf_mastery_sync/data/changelog.json` 맨 위에 짧은 반말(예: "~추가", "~가능")로 적고 `build_mobile.py`.

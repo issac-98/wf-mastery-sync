@@ -117,6 +117,11 @@ class MainActivity : ComponentActivity() {
         Updater.check(this)
     }
 
+    override fun onResume() {
+        super.onResume()
+        Updater.resume(this)  // '설치 허용' 설정에서 돌아왔으면 이어서 설치 화면
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         web.saveState(outState)

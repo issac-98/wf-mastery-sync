@@ -143,6 +143,7 @@
       banner("");
       store.set("wfm.cache", { rev: S.rev, data: S.data, at: Date.now() });
       if (S.dirty) scheduleSave(200);
+      if (Date.now() - Number(S.data.snapshot?.at || 0) > 24 * 3600000) gameSync(false);  // 하루 넘게 안 불러왔으면 저절로
     } catch (e) {
       S.error = e.message;
       if (/비밀번호|초기화/.test(e.message)) {
@@ -255,12 +256,68 @@
   }
   const pct = (m) => (!m || !m.status ? 0 : m.status === "mastered" ? 100 : m.mx ? Math.round(((m.rank || 0) / m.mx) * 100) : 0);
 
+  // ------------------------------------------------------------------ 게임 기록 불러오기 (PC 없이)
+  //  공식 프로필(무기별 경험치)을 Edge Function 'profile' 이 대신 받아 오고(30분에 한 번), PC server.mastery_snapshot 과
+  //  같은 snapshot 을 여기서 만든다. 계산 규칙 = PC library._mastery · mastery.judge (자료는 data/mastery.json, build_mobile.py)
+  const GAME = { busy: false, msg: "" };
+  const SYNC_GAP = 30 * 60000;
+  let MX = null;
+  function mxJudge(spec, xpOf) {  // → [코드, 랭크]  (m 완료 · p 진행 · n 안 함 · c 40랭크 확인 · x 대상 아님 · u 모름)
+    if (!spec) return ["u", null];
+    const [names, max, unit, ok] = spec;
+    if (!ok) return ["x", null];
+    const xp = Math.max(0, ...names.map((n) => xpOf[n] || 0));
+    const rank = xp <= 0 ? 0 : Math.min(Math.floor(Math.sqrt(xp / unit)), max);
+    if (max <= 30) return xp >= unit * max * max ? ["m", max] : [xp > 0 ? "p" : "n", rank];
+    if (xp >= unit * 900) return ["c", 30];
+    return [xp > 0 ? "p" : "n", rank];
+  }
+  function snapFromProfile(p, mx) {
+    const items = {};
+    for (const [k, v] of Object.entries(mx)) {
+      if (v && !Array.isArray(v)) items[k] = [mxJudge(v.b, p.xp), "p" in v ? mxJudge(v.p, p.xp) : null];
+      else items[k] = mxJudge(v, p.xp);
+    }
+    return { at: Number(p.at) || Date.now(), name: p.name || "", mr: p.mr ?? null, items, src: "phone" };
+  }
+  async function gameSync(manual) {
+    if (!LOGIN || GAME.busy || !S.data) return;
+    const last = Number(S.data.snapshot?.at || 0), wait = last + SYNC_GAP - Date.now();
+    if (wait > 0) {
+      if (manual) { GAME.msg = `서버 보호를 위해 ${Math.ceil(wait / 60000)}분 뒤에 다시 할 수 있어요.`; renderSettings(); }
+      return;
+    }
+    GAME.busy = true; GAME.msg = manual ? "불러오는 중…" : "";
+    if (ui.view === "settings") renderSettings();
+    try {
+      const base = String(META.supabase.url || "").replace(/\/$/, "");
+      const [r, mx] = await Promise.all([
+        fetch(`${base}/functions/v1/profile?id=${LOGIN.id}`).then((x) => x.json()),
+        MX ? MX : fetch("data/mastery.json").then((x) => x.json()),
+      ]);
+      MX = mx;
+      if (r?.error || !r?.xp) throw new Error(r?.error || "게임 기록을 받지 못했어요");
+      const snap = snapFromProfile(r, mx);
+      if (snap.at > Number(S.data.snapshot?.at || 0)) {
+        S.data.snapshot = snap;
+        changed();
+        regLogin();
+      }
+      GAME.msg = manual ? "불러왔어요." : "";
+    } catch (e) {
+      GAME.msg = manual ? `불러오지 못했어요: ${e.message}` : "";
+    } finally {
+      GAME.busy = false;
+    }
+    render();
+  }
+
   // ------------------------------------------------------------------ 화면: 위·탭
   function renderTop() {
     const snap = S.data?.snapshot;
     if (!LOGIN) { $("#who").textContent = "연결 전"; return; }
     const when = snap?.at ? ago(snap.at) : null;
-    $("#who").textContent = snap ? `${snap.name || "?"} · MR ${snap.mr ?? "?"} · PC 동기화 ${when}` : "PC에서 게임 동기화를 하면 마스터리가 보여요";
+    $("#who").textContent = snap ? `${snap.name || "?"} · MR ${snap.mr ?? "?"} · 게임 동기화 ${when}` : "내 정보 → [게임 기록 불러오기]로 마스터리를 볼 수 있어요";
   }
   function ago(ms) {
     const m = Math.max(0, Math.round((Date.now() - ms) / 60000));
@@ -1866,11 +1923,13 @@
     $("#settingsCard").innerHTML = `<h2>내 정보</h2>
       <div class="set-row"><span>워프레임</span><span>${esc(snap?.name || "?")}${snap?.mr != null ? ` · MR ${snap.mr}` : ""}</span></div>
       <div class="set-row"><span>계정 번호</span><span>${esc(LOGIN.id.slice(0, 4))}…${esc(LOGIN.id.slice(-4))}</span></div>
-      <div class="set-row"><span>PC 게임 동기화</span><span>${snap?.at ? ago(snap.at) : "아직 없음"}</span></div>
+      <div class="set-row"><span>게임 동기화</span><span>${snap?.at ? `${ago(snap.at)}${snap.src === "phone" ? " (휴대폰)" : " (PC)"}` : "아직 없음"}</span></div>
       <div class="set-row"><span>체크·숙제 맞추기</span><span>${S.error ? "오류" : S.dirty ? "저장 중…" : "켜짐"}</span></div>
       <div class="set-row"><span>버전</span><span>${esc(META.version)} (${esc(META.built)})</span></div>
-      <p class="fine">마스터리는 PC 프로그램에서 [동기화]를 누를 때 새로 받아요. 여기서는 PC가 마지막으로 받은 결과를 보여 줘요.
-        월드는 켜져 있는 PC(누구 것이든)가 10분마다 올려요.</p>
+      <div class="links"><button class="btn primary" type="button" data-act="game-sync" ${GAME.busy ? "disabled" : ""}>${GAME.busy ? "불러오는 중…" : "게임 기록 불러오기"}</button></div>
+      ${GAME.msg ? `<p class="fine">${esc(GAME.msg)}</p>` : ""}
+      <p class="fine">마스터리는 워프레임 공식 프로필에서 불러와요 (PC 프로그램의 [동기화]와 같은 정보, 서버 보호를 위해 30분에 한 번).
+        하루 넘게 안 불러왔으면 앱을 열 때 저절로 불러와요. 월드는 서버가 10분마다 새로 받아요.</p>
       <div class="links"><button class="btn ${newsNew() ? "primary" : ""}" type="button" data-act="news">업데이트 소식${newsNew() ? " (새 소식)" : ""}</button></div>
       <div class="links"><button class="btn" type="button" data-act="refresh">지금 새로 받기</button><button class="btn" type="button" data-act="logout">이 휴대폰에서 연결 끊기</button></div>`;
   }
@@ -2066,6 +2125,7 @@
         if (act === "edit-post") { if (C.cur?.post) openWriter(C.cur.post); return; }
         if (["like", "del-post", "solve", "accept", "del-cmt"].includes(act)) { postAct(act, a); return; }
         if (act === "nt-all") { nReadAll(); return; }
+        if (act === "game-sync") { gameSync(true); return; }
         if (act === "news") { openNews(); return; }
         if (act === "write-close") { closeWriter(); return; }
         if (act === "more") { ui.limit += 120; renderCollection(); }

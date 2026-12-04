@@ -7,6 +7,8 @@
         docs/data/mods.json   (커뮤니티 빌드 글 보기용: 모드·아케인 한국어 이름, 극성, 샤드)
         docs/data/modset.json (빌드 글쓰기용: PC 편집 화면과 같은 모드 목록 — 종류·칸·소모량·전용 무기, 리벤 포함)
         docs/data/market.json (워프레임 마켓 주소: 영문 이름 → slug, tools/build_market.py 가 만든 것 그대로)
+        docs/data/mastery.json (휴대폰이 공식 프로필로 직접 마스터리를 계산할 때: key → [게임 내부 이름들, 최대 랭크, 경험치 단위, 대상 여부],
+                               워프레임은 {b: 기본, p: 프라임}. 계산 규칙은 PC library._mastery · mastery.judge 와 같게 — docs/app.js snapFromProfile)
         supabase/functions/world/names.json (월드 이름 번역 = data/world.json + 내장 중재 티어 arbyTiers.
                                Edge Function 'world' 에 같이 올라감 — 바뀌면 그 함수를 다시 배포)
 휴대폰은 마스터리를 직접 받지 않고, PC가 게임 동기화한 결과(snapshot)를 서버에서 읽어 와 이 목록 위에 보여 준다.
@@ -50,6 +52,30 @@ def _acq(d: dict) -> dict:
         out["recipe"] = d["recipe"]
     if d.get("wiki"):
         out["wiki"] = d["wiki"]
+    return out
+
+
+def _spec(cat: Catalog, en: str):
+    """마스터리 계산에 필요한 것만. 카탈로그에 없으면 None (= PC 'unknown')"""
+    e = cat.find(en)
+    if e is None:
+        return None
+    return [sorted({u.lower() for u in e.unique_names}), e.max_rank, getattr(e, "xp_unit", 500) or 500, 1 if e.masterable else 0]
+
+
+def mastery_index(cat: Catalog, rows: list[dict]) -> dict:
+    """PC server.mastery_snapshot 이 만드는 것과 같은 줄들 (익절 무기 빼고)"""
+    out = {}
+    for r in rows:
+        if r["slot"] == "exalted":
+            continue
+        if r["slot"] == "warframe":
+            w = {"b": _spec(cat, r["en"])}
+            if r.get("prime") is not None:
+                w["p"] = _spec(cat, f"{r['en']} Prime")
+            out[r["key"]] = w
+        else:
+            out[r["key"]] = _spec(cat, r["en"])
     return out
 
 
@@ -112,7 +138,7 @@ def main() -> None:
     world = json.loads((paths.DATA_DIR / "world.json").read_text(encoding="utf-8"))
     world["arbyTiers"] = json.loads((paths.DATA_DIR / "arby_tiers.json").read_text(encoding="utf-8"))["tiers"]
     (ROOT / "supabase" / "functions" / "world" / "names.json").write_text(json.dumps(world, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    files = (("items.json", {"items": items}), ("market.json", market), ("changelog.json", {"items": changelog["items"]}), ("detail.json", detail), ("meta.json", meta), ("mods.json", mods),
+    files = (("items.json", {"items": items}), ("market.json", market), ("mastery.json", mastery_index(cat, rows)), ("changelog.json", {"items": changelog["items"]}), ("detail.json", detail), ("meta.json", meta), ("mods.json", mods),
              ("modset.json", modset))
     for name, obj in files:
         (OUT / name).write_text(json.dumps(obj, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")

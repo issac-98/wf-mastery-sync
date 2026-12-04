@@ -15,8 +15,9 @@ android {
         applicationId = "io.github.issac98.wfhelper"
         minSdk = 26          // 안드로이드 8.0
         targetSdk = 34       // 35 로 올리면 안드로이드 15가 화면을 상태 표시줄 밑까지 늘려서 웹 화면 위쪽이 가려짐
-        versionCode = 1
-        versionName = "1.0.0"  // 올리면 릴리스의 wf-helper-android-<버전>.apk 이름과 앱의 '새 버전' 안내가 이걸로 맞춰짐
+        versionName = "1.1.0"  // 올리면 릴리스의 wf-helper-android-<버전>.apk 이름과 앱의 '새 버전' 안내가 이걸로 맞춰짐
+        // 덮어 설치하려면 숫자 버전도 올라가야 해서 versionName 에서 만든다: 1.1.0 → 10100 (1.0.0 = 10000 > 예전 1)
+        versionCode = versionName!!.split(".").let { v -> v.getOrElse(0) { "0" }.toInt() * 10000 + v.getOrElse(1) { "0" }.toInt() * 100 + v.getOrElse(2) { "0" }.toInt() }
     }
 
     signingConfigs {

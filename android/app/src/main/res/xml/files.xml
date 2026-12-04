@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 앱 안에서 받은 새 APK 를 안드로이드 설치 화면에 넘길 때만 씀 (Updater.kt) -->
+<paths>
+    <cache-path name="apk" path="apk/" />
+</paths>
