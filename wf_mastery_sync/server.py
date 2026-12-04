@@ -124,19 +124,19 @@ class AppState:
             prof.save_state(st)
             self.account_id = account_id
             self._load_last_profile()
-        return {"ok": True, "message": "계정을 연결했어요."}
+        return {"ok": True, "message": "계정을 연결했습니다."}
 
     def login_start(self) -> dict:
         if self.login:
             self.login.stop()
         self.login = login.LoginWindow(lambda found: self.set_account(found))
         if not self.login.supported:
-            return {"ok": False, "supported": False, "message": "Edge나 Chrome을 찾지 못했어요. 아래 '다른 방법'을 써 주세요."}
+            return {"ok": False, "supported": False, "message": "Edge나 Chrome을 찾지 못했습니다. 아래 '다른 방법'을 써 주세요."}
         try:
             self.login.start()
         except OSError as e:
             _log_error(e)
-            return {"ok": False, "supported": True, "message": f"로그인 창을 열지 못했어요: {e}"}
+            return {"ok": False, "supported": True, "message": f"로그인 창을 열지 못했습니다: {e}"}
         return {"ok": True, "supported": True}
 
     def login_status(self) -> dict:
@@ -197,7 +197,7 @@ class AppState:
                 res["cooldown"] = remaining
                 return res
             return {"ok": False, "kind": "cooldown", "cooldown": remaining,
-                    "message": f"서버 보호를 위해 {remaining // 60}분 {remaining % 60}초 뒤에 다시 할 수 있어요."}
+                    "message": f"서버 보호를 위해 {remaining // 60}분 {remaining % 60}초 뒤에 다시 할 수 있습니다."}
         try:
             p, _ = prof.fetch(self.account_id)
         except prof.ProfileError as e:
@@ -237,7 +237,7 @@ class AppState:
                 res = self.sync_from_text(text)
                 return {"found": res.get("ok", False), **res}
             if "{" in text:
-                return {"found": False, "hint": "내 정보가 아닌 내용이 복사됐어요. 페이지가 비어 있거나 오류면 몇 시간 뒤에 다시 해 주세요."}
+                return {"found": False, "hint": "내 정보가 아닌 내용이 복사되었습니다. 페이지가 비어 있거나 오류면 몇 시간 뒤에 다시 해 주세요."}
         return {"found": False}
 
     # ------------------------------------------------------------------ 커뮤니티 알림
@@ -256,9 +256,9 @@ class AppState:
             try:
                 res = store.import_excel(f)
             except Exception as e:  # noqa: BLE001
-                return {"ok": False, "message": f"엑셀을 읽지 못했어요: {e}"}
+                return {"ok": False, "message": f"엑셀을 읽지 못했습니다: {e}"}
         if not res["sheets"]:
-            return {"ok": False, "message": "'영문명' 열이 있는 체크리스트가 아니에요."}
+            return {"ok": False, "message": "'영문명' 열이 있는 체크리스트가 아닙니다."}
         updates = {}
         for key, fields in res["updates"].items():
             f = {k: v for k, v in fields.items() if k in store.FIELDS}
@@ -268,21 +268,21 @@ class AppState:
             if f:
                 updates[key] = f
         count = store.merge(updates)
-        return {"ok": True, "message": f"{len(updates)}개 항목에서 체크 {count}칸을 가져왔어요."}
+        return {"ok": True, "message": f"{len(updates)}개 항목에서 체크 {count}칸을 가져왔습니다."}
 
     def install_update(self) -> dict:
         info = update.check()
         if not info.get("available"):
-            return {"ok": False, "message": "이미 최신 버전이에요."}
+            return {"ok": False, "message": "이미 최신 버전입니다."}
         if not info.get("canInstall"):
-            return {"ok": False, "message": "자동 업데이트를 할 수 없어요. 다운로드 페이지에서 받아 주세요.", "page": info.get("page")}
+            return {"ok": False, "message": "자동 업데이트를 할 수 없습니다. 다운로드 페이지에서 받아 주세요.", "page": info.get("page")}
 
         def run() -> None:
             try:
                 update.install(info)
             except Exception as e:  # noqa: BLE001
                 _log_error(e)
-                update._set(state="error", message=f"업데이트하지 못했어요: {e}")
+                update._set(state="error", message=f"업데이트하지 못했습니다: {e}")
                 return
             self.quit_at = time.time() + 1.5  # 창에 '다시 켜는 중'을 보여 줄 시간
 
@@ -295,10 +295,10 @@ class AppState:
             count, _ = catalog_update.update()
         except Exception as e:  # noqa: BLE001
             _log_error(e)
-            return {"ok": False, "message": f"목록을 받지 못했어요: {e}"}
+            return {"ok": False, "message": f"목록을 받지 못했습니다: {e}"}
         with self.lock:
             self.catalog = self._load_catalog()
-        return {"ok": True, "message": f"무기·워프레임 목록과 얻는 법을 최신으로 바꿨어요 ({count}개)."}
+        return {"ok": True, "message": f"무기·워프레임 목록과 얻는 법을 최신으로 바꿨습니다 ({count}개)."}
 
 
 # ====================================================================== HTTP
@@ -353,7 +353,7 @@ def make_handler(app: AppState, token: str):
                 if url.path == "/api/hello":
                     return self._json({"app": "wf-mastery-sync", "ok": self._authed(q)})
                 if not url.path.startswith("/api/") or not self._authed(q):
-                    return self._json({"ok": False, "message": "접근 권한이 없어요."}, 403)
+                    return self._json({"ok": False, "message": "접근 권한이 없습니다."}, 403)
                 if url.path == "/api/state":
                     return self._json(app.state())
                 if url.path == "/api/changelog":  # 업데이트 소식 (data/changelog.json)
@@ -369,7 +369,7 @@ def make_handler(app: AppState, token: str):
                     key = q.get("key", [""])[0]
                     row = next((r for r in app.rows() if r["key"] == key), None)
                     if not row:
-                        return self._json({"ok": False, "message": "항목을 찾지 못했어요."}, 404)
+                        return self._json({"ok": False, "message": "항목을 찾지 못했습니다."}, 404)
                     return self._json({"ok": True, "item": row, "detail": library.detail(app.catalog, row)})
                 if url.path == "/api/login/status":
                     return self._json(app.login_status())
@@ -388,7 +388,7 @@ def make_handler(app: AppState, token: str):
                 if url.path == "/api/riven/info":
                     res = riven_session.info(q.get("name", [""])[0])
                     if not res:
-                        return self._json({"ok": False, "message": "리벤을 쓸 수 없는 무기예요."}, 404)
+                        return self._json({"ok": False, "message": "리벤을 쓸 수 없는 무기입니다."}, 404)
                     return self._json({"ok": True, **res})
                 if url.path == "/api/riven/session":
                     return self._json(app.riven.state())
@@ -408,13 +408,13 @@ def make_handler(app: AppState, token: str):
                     return self._json(app.scan.status())
                 if url.path == "/api/scan/shot":  # 빌드 화면 읽기 때 찍은 게임 화면 (글 이미지로)
                     return self._json({"ok": bool(app.scan.shot), "image": app.scan.shot,
-                                       "message": "" if app.scan.shot else "찍은 화면이 없어요."})
+                                       "message": "" if app.scan.shot else "찍은 화면이 없습니다."})
                 if url.path.startswith("/api/share/"):
                     return self._json(self._share_get(url.path[len("/api/share/"):], q))
                 return self._json({"ok": False, "message": "없는 주소"}, 404)
             except Exception as e:  # noqa: BLE001
                 _log_error(e)
-                return self._json({"ok": False, "message": f"오류가 났어요: {e}"}, 500)
+                return self._json({"ok": False, "message": f"오류가 났습니다: {e}"}, 500)
 
         def _index(self) -> None:
             """첫 화면: 고른 테마를 미리 넣어서 보낸다 (밝았다가 어두워지는 깜빡임 방지)"""
@@ -441,7 +441,7 @@ def make_handler(app: AppState, token: str):
                 app.bye_at = time.time()
                 return self._send(204, b"", "text/plain")
             if not self._authed(q):
-                return self._json({"ok": False, "message": "접근 권한이 없어요."}, 403)
+                return self._json({"ok": False, "message": "접근 권한이 없습니다."}, 403)
             try:
                 body = self._body()
                 p = url.path
@@ -464,7 +464,7 @@ def make_handler(app: AppState, token: str):
                 if p == "/api/account":
                     found = prof.extract_account_id(str(body.get("text", "")))
                     if not found:
-                        return self._json({"ok": False, "message": "24자리 계정 번호를 찾지 못했어요. 페이지 전체를 복사했는지 확인해 주세요."})
+                        return self._json({"ok": False, "message": "24자리 계정 번호를 찾지 못했습니다. 페이지 전체를 복사했는지 확인해 주세요."})
                     return self._json(app.set_account(found))
                 if p == "/api/login/start":
                     return self._json(app.login_start())
@@ -514,14 +514,14 @@ def make_handler(app: AppState, token: str):
                     try:
                         res = diag.make(note, ws_state)
                     except OSError as e:
-                        return self._json({"ok": False, "message": f"파일을 만들지 못했어요: {e}"})
+                        return self._json({"ok": False, "message": f"파일을 만들지 못했습니다: {e}"})
                     diag.reveal(res["path"])
                     return self._json({"ok": True, "posted": False, "postError": why, **res})
                 if p == "/api/share/files-zip":  # 신고 글의 파일·사진을 zip 으로 받기
                     try:
                         res = diag.save_post_files(str(body.get("id", "")))
                     except (share.ShareError, OSError, ValueError) as e:
-                        return self._json({"ok": False, "message": f"파일을 받지 못했어요: {e}"})
+                        return self._json({"ok": False, "message": f"파일을 받지 못했습니다: {e}"})
                     diag.reveal(res["path"])
                     return self._json({"ok": True, **res})
                 if p == "/api/open-folder":
@@ -554,7 +554,7 @@ def make_handler(app: AppState, token: str):
                 return self._json({"ok": False, "message": str(e)}, 400)
             except Exception as e:  # noqa: BLE001
                 _log_error(e)
-                return self._json({"ok": False, "message": f"오류가 났어요: {e}"}, 500)
+                return self._json({"ok": False, "message": f"오류가 났습니다: {e}"}, 500)
 
         # ---------------------------------------------------------- 커뮤니티
         def _share_get(self, action: str, q: dict) -> dict:
@@ -738,5 +738,5 @@ def main() -> None:
         serve()
     except Exception as e:  # noqa: BLE001
         _log_error(e)
-        winutil.message_box(f"프로그램을 시작하지 못했어요.\n{e}\n\n기록: {paths.error_log()}")
+        winutil.message_box(f"프로그램을 시작하지 못했습니다.\n{e}\n\n기록: {paths.error_log()}")
         raise

@@ -39,7 +39,7 @@ def main(argv: list[str] | None = None) -> None:
     elif args.cmd == "find-id":
         found = eelog.find_account_id(Path(args.log) if args.log else None)
         if not found:
-            print("계정 ID를 찾지 못했습니다. (스팀 자동 로그인은 로그에 ID가 남지 않아요)")
+            print("계정 ID를 찾지 못했습니다. (스팀 자동 로그인은 로그에 ID가 남지 않습니다)")
             sys.exit(1)
         print(f"계정 ID: {found[0]}  닉네임: {found[1] or '(알 수 없음)'}")
         print(f"프로필 주소: {prof.profile_url(found[0])}")

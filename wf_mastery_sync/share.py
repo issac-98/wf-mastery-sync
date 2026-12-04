@@ -27,7 +27,7 @@ import urllib.request
 
 from . import __version__, net, paths
 
-BOARDS = ("build", "qna", "tips", "bug", "give")  # give = 나눔 (설정 v11 부터 서버 허용)
+BOARDS = ("build", "qna", "tips", "bug", "give", "idea", "free")  # give = 나눔 (설정 v11~), idea = 건의함·free = 자유 (설정 v15~)
 SLOTS = ("warframe", "primary", "secondary", "melee",
          "companion", "companion_weapon", "archwing", "archweapon", "archmelee")  # 동반자·아크: 서버 설정 v11부터
 SLOT_GROUPS = {"pet": ("companion", "companion_weapon"), "arch": ("archwing", "archweapon", "archmelee")}  # 목록 '동반자'·'아크' 거르기
@@ -144,7 +144,7 @@ def _rpc_v7(name: str, args: dict):
         return _rpc(name, args)
     except ShareError as e:
         if "설정" in str(e) or name in str(e):
-            raise ShareError("만든 사람이 새 setup.sql(v7)을 실행해야 해요.") from e
+            raise ShareError("만든 사람이 새 setup.sql(v7)을 실행해야 합니다.") from e
         raise
 
 
@@ -154,10 +154,10 @@ def link_account(password: str) -> dict:
     if len(pw) < PW_MIN:
         raise ShareError(f"비밀번호는 {PW_MIN}자 이상으로 정해 주세요.")
     if len(pw) > PW_MAX:
-        raise ShareError(f"비밀번호는 {PW_MAX}자까지예요.")
+        raise ShareError(f"비밀번호는 {PW_MAX}자까지입니다.")
     acc = _account_id()
     if not acc:
-        raise ShareError("컬렉션 탭에서 워프레임 계정을 먼저 연결해 주세요. (계정 + 비밀번호로 같은 사람인지 알아봐요)")
+        raise ShareError("컬렉션 탭에서 워프레임 계정을 먼저 연결해 주세요. (계정 + 비밀번호로 같은 사람인지 알아봅니다)")
     old = _identity()
     new = account_secret(acc, pw)
     a = author_info() or {}
@@ -190,7 +190,7 @@ def list_accounts() -> list[dict]:
 def reset_account(account: str) -> bool:
     """(관리자) 그 계정의 비밀번호를 초기화. 다음에 그 사람이 새 비밀번호를 정하면 예전 글·체크가 그대로 이어진다."""
     if not re.fullmatch(r"[0-9a-f]{64}", str(account or "")):
-        raise ShareError("계정 정보가 올바르지 않아요.")
+        raise ShareError("계정 정보가 올바르지 않습니다.")
     return bool(_rpc_v7("wf_reset_account", {"p_secret": _identity()["secret"], "p_account": account}))
 
 
@@ -218,7 +218,7 @@ def author_info() -> dict | None:
 def _author() -> dict:
     a = author_info()
     if not a:
-        raise ShareError("컬렉션 탭에서 계정을 연결하고 [동기화]를 한 번 하면 글을 쓸 수 있어요. (글쓴이는 워프레임 닉네임으로 표시돼요)")
+        raise ShareError("컬렉션 탭에서 계정을 연결하고 [동기화]를 한 번 하면 글을 쓸 수 있습니다. (글쓴이는 워프레임 닉네임으로 표시됩니다)")
     return a
 
 
@@ -252,7 +252,7 @@ def _rpc_v14(name: str, args: dict):
         return _rpc(name, args)
     except ShareError as e:
         if "설정" in str(e) or name in str(e):
-            raise ShareError("만든 사람이 새 setup.sql(v14)을 실행해야 해요.") from e
+            raise ShareError("만든 사람이 새 setup.sql(v14)을 실행해야 합니다.") from e
         raise
 
 
@@ -264,7 +264,7 @@ def list_people() -> list[dict]:
 def _person_id(pid: str) -> str:
     pid = str(pid or "").strip().lower()
     if not re.fullmatch(r"[0-9a-f]{16}", pid):
-        raise ShareError("사람 정보가 올바르지 않아요.")
+        raise ShareError("사람 정보가 올바르지 않습니다.")
     return pid
 
 
@@ -279,7 +279,7 @@ def set_tag(pid: str, tag: str, color: str = "blue") -> bool:
     """(관리자) 이름 옆 태그. 빈 태그 = 지우기"""
     tag = " ".join(str(tag or "").split())
     if len(tag) > 10:
-        raise ShareError("태그는 10글자까지예요.")
+        raise ShareError("태그는 10글자까지입니다.")
     if color not in TAG_COLORS:
         color = "blue"
     res = _rpc_v14("wf_set_tag", {"p_secret": _identity()["secret"], "p_id": _person_id(pid), "p_tag": tag, "p_color": color})
@@ -297,7 +297,7 @@ def admin_sql() -> str:
 def _req(method: str, path: str, params: dict | None = None, body=None):
     rest, key = config()
     if not rest:
-        raise ShareError("커뮤니티가 설정돼 있지 않아요.")
+        raise ShareError("커뮤니티가 설정돼 있지 않습니다.")
     url = f"{rest}/{path}"
     if params:
         url += "?" + urllib.parse.urlencode(params, safe=",.()*:")
@@ -319,14 +319,14 @@ def _req(method: str, path: str, params: dict | None = None, body=None):
         except (ValueError, OSError):
             msg = f"HTTP {e.code}"
         if e.code == 401:
-            msg = "커뮤니티 서버 키가 맞지 않아요. 만든 사람에게 알려 주세요."
+            msg = "커뮤니티 서버 키가 맞지 않습니다. 만든 사람에게 알려 주세요."
         elif e.code == 403 or "permission denied" in msg.lower():
-            msg = "커뮤니티 서버 권한 설정이 아직 안 됐어요 (만든 사람이 setup.sql을 실행해야 해요)."
+            msg = "커뮤니티 서버 권한 설정이 아직 안 되었습니다 (만든 사람이 setup.sql을 실행해야 합니다)."
         elif e.code == 404:
-            msg = "커뮤니티 서버 설정이 아직 안 됐어요 (만든 사람이 setup.sql을 실행해야 해요)."
+            msg = "커뮤니티 서버 설정이 아직 안 되었습니다 (만든 사람이 setup.sql을 실행해야 합니다)."
         raise ShareError(msg) from e
     except (urllib.error.URLError, TimeoutError, OSError) as e:
-        raise ShareError(f"커뮤니티 서버에 연결하지 못했어요. {net.describe(e)}") from e
+        raise ShareError(f"커뮤니티 서버에 연결하지 못했습니다. {net.describe(e)}") from e
     if not raw:
         return None
     return json.loads(raw.decode("utf-8"))
@@ -342,7 +342,7 @@ _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 def _uuid(s: str) -> str:
     s = str(s or "").strip().lower()
     if not _UUID.match(s):
-        raise ShareError("잘못된 글 번호예요.")
+        raise ShareError("잘못된 글 번호입니다.")
     return s
 
 
@@ -382,7 +382,7 @@ def clean_payload(p: dict, board: str = "build") -> dict:
                 shards.append({"c": s["c"], "s": _clean_name(s.get("s"), 30), "t": bool(s.get("t"))})
     link = str(p.get("link") or "").strip()[:300]
     if link and not link.startswith("https://"):
-        raise ShareError("링크는 https:// 로 시작하는 주소만 넣을 수 있어요.")
+        raise ShareError("링크는 https:// 로 시작하는 주소만 넣을 수 있습니다.")
     body = str(p.get("body") if p.get("body") is not None else p.get("description") or "")[:5000]
     out = {"title": _clean_name(p.get("title"), 80), "body": body, "mods": mods, "arcanes": arcanes, "shards": shards,
            "forma": max(0, min(99, int(p.get("forma") or 0))) if board == "build" else 0, "link": link}
@@ -399,12 +399,12 @@ def clean_images(images) -> list[dict]:
     for img in (images or [])[:MAX_IMAGES + 1]:
         m = _DATA_URL.match(str(img or "").strip())
         if not m:
-            raise ShareError("이미지 형식이 올바르지 않아요. JPG·PNG·WEBP만 넣을 수 있어요.")
+            raise ShareError("이미지 형식이 올바르지 않습니다. JPG·PNG·WEBP만 넣을 수 있습니다.")
         if len(m.group(2)) > MAX_IMAGE_CHARS:
-            raise ShareError("이미지가 너무 커요. 조금 작은 이미지로 넣어 주세요.")
+            raise ShareError("이미지가 너무 큽니다. 조금 작은 이미지로 넣어 주세요.")
         out.append({"mime": m.group(1), "data": m.group(2)})
     if len(out) > MAX_IMAGES:
-        raise ShareError(f"이미지는 {MAX_IMAGES}장까지예요.")
+        raise ShareError(f"이미지는 {MAX_IMAGES}장까지입니다.")
     return out
 
 
@@ -414,7 +414,7 @@ def set_images(post_id: str, images) -> int:
         return int(_rpc("wf_set_images", {"p_id": _uuid(post_id), "p_secret": _identity()["secret"], "p_images": imgs}) or 0)
     except ShareError as e:
         if "설정" in str(e) or "wf_set_images" in str(e):
-            raise ShareError("이미지를 올리려면 만든 사람이 새 setup.sql(v4)을 실행해야 해요. 글은 올라갔어요.") from e
+            raise ShareError("이미지를 올리려면 만든 사람이 새 setup.sql(v4)을 실행해야 합니다. 글은 올라갔습니다.") from e
         raise
 
 
@@ -439,15 +439,15 @@ def clean_files(files) -> list[dict]:
         name = str((f or {}).get("name", "")).strip()
         data = str((f or {}).get("data", ""))
         if not _FILE_NAME.match(name):
-            raise ShareError("파일 이름이 올바르지 않아요.")
+            raise ShareError("파일 이름이 올바르지 않습니다.")
         if len(data) > MAX_FILE_CHARS:
-            raise ShareError(f"파일이 너무 커요: {name}")
+            raise ShareError(f"파일이 너무 큽니다: {name}")
         total += len(data)
         out.append({"name": name, "mime": "application/json" if name.lower().endswith(".json") else "text/plain", "data": data})
     if len(out) > MAX_FILES:
-        raise ShareError(f"파일은 {MAX_FILES}개까지예요.")
+        raise ShareError(f"파일은 {MAX_FILES}개까지입니다.")
     if total > MAX_FILES_TOTAL:
-        raise ShareError("파일이 모두 합쳐 너무 커요.")
+        raise ShareError("파일이 모두 합쳐 너무 큽니다.")
     return out
 
 
@@ -457,7 +457,7 @@ def set_files(post_id: str, files) -> int:
         return int(_rpc("wf_set_files", {"p_id": _uuid(post_id), "p_secret": _identity()["secret"], "p_files": fs}) or 0)
     except ShareError as e:
         if "설정" in str(e) or "wf_set_files" in str(e):
-            raise ShareError("파일을 올리려면 만든 사람이 새 setup.sql(v5)을 실행해야 해요.") from e
+            raise ShareError("파일을 올리려면 만든 사람이 새 setup.sql(v5)을 실행해야 합니다.") from e
         raise
 
 
@@ -505,7 +505,7 @@ def put_world(fetched_ms: int, data: dict) -> bool:
                                           "p_fetched": int(fetched_ms), "p_data": data}))
     except ShareError as e:
         if "설정" in str(e) or "wf_put_world" in str(e):
-            raise ShareError("만든 사람이 새 setup.sql(v9)을 실행해야 해요.") from e
+            raise ShareError("만든 사람이 새 setup.sql(v9)을 실행해야 합니다.") from e
         raise
 
 
@@ -596,7 +596,7 @@ def get_post(post_id: str) -> dict:
     post_id = _uuid(post_id)
     rows = _posts_get({"id": "eq." + post_id})
     if not rows:
-        raise ShareError("지워진 글이에요.")
+        raise ShareError("지워진 글입니다.")
     p = rows[0]
     p["images"], p["files"] = [], []
     if p.get("file_count"):
@@ -627,11 +627,11 @@ def get_post(post_id: str) -> dict:
 
 def create(board: str, payload: dict, item_key: str = "", item_name: str = "", slot: str = "") -> str:
     if board not in BOARDS:
-        raise ShareError("알 수 없는 게시판이에요.")
+        raise ShareError("알 수 없는 게시판입니다.")
     if slot and slot not in SLOTS:
-        raise ShareError("알 수 없는 종류예요.")
+        raise ShareError("알 수 없는 종류입니다.")
     if board == "build" and not (item_key and slot):
-        raise ShareError("빌드는 워프레임이나 무기를 골라야 해요.")
+        raise ShareError("빌드는 워프레임이나 무기를 골라야 합니다.")
     p = clean_payload(payload, board)
     if slot != "warframe":
         p["shards"] = []
@@ -703,5 +703,5 @@ def mod_data() -> dict:
         _mods = json.loads((paths.DATA_DIR / "mods.json").read_text(encoding="utf-8"))
         # 리벤 모드: 무기마다 옵션·수용량이 달라서 하나로 (수용량은 대략: 기본 10 + 랭크 8)
         _mods["mods"].append({"n": "Riven Mod", "k": "리벤 모드", "g": "riven", "r": "riven", "p": "", "m": 8, "d": 10,
-                              "s": "무기마다 옵션이 다른 리벤 모드 (수용량은 대략 18로 계산해요)"})
+                              "s": "무기마다 옵션이 다른 리벤 모드 (수용량은 대략 18로 계산합니다)"})
     return _mods

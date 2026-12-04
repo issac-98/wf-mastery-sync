@@ -90,26 +90,26 @@ def describe(e: BaseException) -> str:
     """오류 → 알기 쉬운 이유"""
     if isinstance(e, urllib.error.HTTPError):
         if e.code == 429:
-            return "요청이 너무 잦다고 서버가 잠시 막았어요. 조금 뒤 다시 해 주세요."
+            return "요청이 너무 잦다고 서버가 잠시 막았습니다. 조금 뒤 다시 해 주세요."
         if e.code in (401, 403):
-            return f"서버가 요청을 거절했어요 (HTTP {e.code})."
+            return f"서버가 요청을 거절했습니다 (HTTP {e.code})."
         if e.code == 404:
-            return "서버 주소를 찾지 못했어요 (HTTP 404)."
-        return f"서버가 지금 응답하지 않아요 (HTTP {e.code}). 잠시 뒤 다시 해 주세요."
+            return "서버 주소를 찾지 못했습니다 (HTTP 404)."
+        return f"서버가 지금 응답하지 않습니다 (HTTP {e.code}). 잠시 뒤 다시 해 주세요."
     if is_cert_error(e):
-        return ("보안 인증서를 확인하지 못했어요. 백신·회사·학교 네트워크가 HTTPS를 검사하고 있거나 "
-                "PC 날짜·시간이 틀렸을 수 있어요.")
+        return ("보안 인증서를 확인하지 못했습니다. 백신·회사·학교 네트워크가 HTTPS를 검사하고 있거나 "
+                "PC 날짜·시간이 틀렸을 수 있습니다.")
     r = getattr(e, "reason", e)
     if isinstance(r, (TimeoutError, socket.timeout)) or "timed out" in str(r).lower():
-        return "서버 응답이 너무 늦어요. 인터넷이 느리거나 서버가 바쁜 것 같아요."
+        return "서버 응답이 너무 늦습니다. 인터넷이 느리거나 서버가 바쁜 것 같습니다."
     if isinstance(r, socket.gaierror):
-        return "서버 주소를 찾지 못했어요. 인터넷 연결(DNS)을 확인해 주세요."
+        return "서버 주소를 찾지 못했습니다. 인터넷 연결(DNS)을 확인해 주세요."
     if isinstance(r, ConnectionRefusedError):
-        return "연결이 거부됐어요. 방화벽·백신이 이 프로그램을 막고 있는지 확인해 주세요."
+        return "연결이 거부되었습니다. 방화벽·백신이 이 프로그램을 막고 있는지 확인해 주세요."
     if isinstance(r, (ConnectionResetError, ConnectionAbortedError)):
-        return "연결이 중간에 끊겼어요. 잠시 뒤 다시 해 주세요."
+        return "연결이 중간에 끊겼습니다. 잠시 뒤 다시 해 주세요."
     if isinstance(e, ValueError):
-        return "받은 데이터를 읽지 못했어요."
+        return "받은 데이터를 읽지 못했습니다."
     return "인터넷 연결을 확인해 주세요."
 
 

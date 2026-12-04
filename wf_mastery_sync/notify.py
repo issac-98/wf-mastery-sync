@@ -271,9 +271,9 @@ def edit_text(changes) -> str:
 def line(it: dict) -> str:
     """알림 한 줄 (윈도우 알림·목록 공통)"""
     if it["kind"] == "edited":
-        return f"관리자가 내 글을 수정했어요 · {it['title']}"
+        return f"관리자가 내 글을 수정했습니다 · {it['title']}"
     if it["kind"] == "accepted":
-        return f"내 답이 채택됐어요 · {it['title']}"
+        return f"내 답이 채택되었습니다 · {it['title']}"
     if it["kind"] == "bug":
         return f"새 버그 신고 · {it['lastWho']}: {it['title']}"
     where = "내 글" if it.get("mine") else "댓글 단 글"
@@ -290,9 +290,9 @@ def popup_text(new: list[dict]) -> tuple[str, str]:
             title = f"{'내 글' if it.get('mine') else '댓글 단 글'}에 새 댓글{n}"
             text = f"{it['title']}\n{it['lastWho']}: {it['last']}"
         elif it["kind"] == "accepted":
-            title, text = "내 답이 채택됐어요", it["title"]
+            title, text = "내 답이 채택되었습니다", it["title"]
         elif it["kind"] == "edited":
-            title = "관리자가 내 글을 수정했어요"
+            title = "관리자가 내 글을 수정했습니다"
             text = f"{it['title']}\n{it['lastWho']}: {edit_text(it.get('changes'))}"
         else:
             title, text = "새 버그 신고", f"{it['lastWho']}: {it['title']}"

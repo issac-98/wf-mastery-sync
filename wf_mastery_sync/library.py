@@ -235,7 +235,7 @@ def summary(rows: list[dict]) -> dict:
 def detail(catalog: Catalog, row: dict) -> dict:
     """항목 하나의 얻는 법. 워프레임은 기본·프라임 둘 다."""
     def one(en: str) -> dict:
-        acq = catalog.how_to_get(en) or {"how": ["정보가 없어요. 위키를 확인하세요."], "parts": [], "direct": []}
+        acq = catalog.how_to_get(en) or {"how": ["정보가 없습니다. 위키를 확인하세요."], "parts": [], "direct": []}
         entry = catalog.find(en)
         from . import acquisition
         recipe = acquisition.extra().get("recipes", {}).get(en.strip().lower())
@@ -243,7 +243,7 @@ def detail(catalog: Catalog, row: dict) -> dict:
 
     if row["slot"] == "exalted":
         fr = row.get("frame") or {}
-        how = f"{fr.get('ko') or fr.get('en')}{'' if fr.get('variant') in (None, '기본') else ' ' + fr['variant']}의 능력으로 꺼내 쓰는 무기예요."
+        how = f"{fr.get('ko') or fr.get('en')}{'' if fr.get('variant') in (None, '기본') else ' ' + fr['variant']}의 능력으로 꺼내 쓰는 무기입니다."
         return {"base": {"en": row["en"], "wiki": None, "how": [how], "parts": [], "direct": [], "recipe": None,
                          "market": False}}  # 능력으로 꺼내 쓰는 무기라 마켓에서 안 팖
     if row["slot"] == "warframe":

@@ -185,7 +185,7 @@ object Notify {
             val cid = c.getString("id")
             val p = posts[c.getString("post_id")] ?: continue
             if (cid in acc) continue
-            items += Item("accepted", p.getString("id"), p.optString("title"), p.optString("board"), 1, "", "내 답이 채택됐어요", 1, "acc:$cid")
+            items += Item("accepted", p.getString("id"), p.optString("title"), p.optString("board"), 1, "", "내 답이 채택되었습니다", 1, "acc:$cid")
         }
         for (b in objs(bugs)) {
             val at = ms(b.optString("created_at"))
@@ -201,7 +201,7 @@ object Notify {
             val parts = fresh.flatMap { e -> e.optJSONArray("changes")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } } ?: emptyList() }
                 .distinctBy { it.optString("f") }.joinToString(", ") { "${EDIT_F[it.optString("f")] ?: it.optString("f")} ${EDIT_OP[it.optString("op")] ?: "변경"}" }
             items += Item("edited", pid, p.optString("title"), p.optString("board"), ms(last.optString("created_at")), last.optString("editor"),
-                "관리자 ${last.optString("editor")} 님이 내 글을 수정했어요${if (parts.isNotEmpty()) " · $parts" else ""}", 1, "edit:$pid")
+                "관리자 ${last.optString("editor")} 님이 내 글을 수정했습니다${if (parts.isNotEmpty()) " · $parts" else ""}", 1, "edit:$pid")
         }
 
         // 이미 띄운 것 빼기

@@ -338,7 +338,7 @@ class BuildScan:
 
     def status(self) -> dict:
         if self.state == "waiting" and time.time() > self.until:
-            self.cancel("시간이 지나서 멈췄어요. 다시 눌러 주세요.")
+            self.cancel("시간이 지나서 멈췄습니다. 다시 눌러 주세요.")
         return {"state": self.state, "message": self.message, "result": self.result,
                 "remaining": max(0, int(self.until - time.time())) if self.state == "waiting" else 0,
                 "shot": bool(self.shot) and self.state == "done",
@@ -358,7 +358,7 @@ class BuildScan:
             if self.hotkeys:
                 self._hk = self.hotkeys.push(self._on_key)
         if not (self.hotkeys and self.hotkeys.ok):
-            self.message = "F9 단축키를 쓸 수 없어요. [5초 뒤 읽기]를 누르고 5초 안에 게임 화면으로 바꿔 주세요."
+            self.message = "F9 단축키를 쓸 수 없습니다. [5초 뒤 읽기]를 누르고 5초 안에 게임 화면으로 바꿔 주세요."
         return self.status()
 
     def later(self, groups: list[str] | None, delay: float = 5) -> dict:
@@ -371,7 +371,7 @@ class BuildScan:
             self.groups = groups or None
             self.result = None
             self.state, self.until = "waiting", time.time() + delay + 2
-            self.message = f"{int(delay)}초 뒤에 화면을 읽어요. 지금 게임 화면으로 바꿔 주세요."
+            self.message = f"{int(delay)}초 뒤에 화면을 읽습니다. 지금 게임 화면으로 바꿔 주세요."
 
         def run():
             time.sleep(delay)
@@ -420,8 +420,8 @@ class BuildScan:
         self.result = res
         n, a = len(res["mods"]), len(res["arcanes"])
         self.state = "done"
-        self.message = (f"장착 칸에서 모드 {n}개" + (f", 아케인 {a}개" if a else "") + "를 찾았어요. 넣을 것을 확인해 주세요."
-                        if n or a else "모드를 찾지 못했어요. 게임의 모드 설정 화면이 보일 때 다시 해 주세요.")
+        self.message = (f"장착 칸에서 모드 {n}개" + (f", 아케인 {a}개" if a else "") + "를 찾았습니다. 넣을 것을 확인해 주세요."
+                        if n or a else "모드를 찾지 못했습니다. 게임의 모드 설정 화면이 보일 때 다시 해 주세요.")
 
 
 def jpeg_data_url(img, max_w: int = 1600, limit: int = 680_000) -> str | None:

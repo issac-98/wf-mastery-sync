@@ -156,7 +156,7 @@ class Overlay:
         if tg:
             self._label(self.body, f"목표: {tg}", fg=DIM, font=self.f_small, wraplength=300).pack(anchor="w", pady=(2, 4))
         if not self.hotkey_ok and sys.platform == "win32" and self._hk is not None:
-            self._label(self.body, "F9 단축키를 등록하지 못했어요. [읽기]를 눌러 주세요.", fg="#f0a24a", font=self.f_small).pack(anchor="w")
+            self._label(self.body, "F9 단축키를 등록하지 못했습니다. [읽기]를 눌러 주세요.", fg="#f0a24a", font=self.f_small).pack(anchor="w")
         status = p.get("status")
         if status:
             self._label(self.body, status, fg="#79a8ff" if not p.get("error") else "#f07167", font=self.f_small,
@@ -190,7 +190,7 @@ class Overlay:
                 self._label(col, g["verdict"], fg="#4cc286" if g.get("goal") else DIM, font=self.f_small,
                             wraplength=200).pack(anchor="w", pady=(4, 0))
         if not groups and not status:
-            self._label(self.body, "리벤 순환 화면에서 F9를 누르면 옵션을 읽어요.", fg=DIM, font=self.f_small).pack(anchor="w", pady=(6, 0))
+            self._label(self.body, "리벤 순환 화면에서 F9를 누르면 옵션을 읽습니다.", fg=DIM, font=self.f_small).pack(anchor="w", pady=(6, 0))
         self.root.update_idletasks()
         self._remember_geom()
 

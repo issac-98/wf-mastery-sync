@@ -38,7 +38,7 @@ def update(change: dict) -> dict:
         cur = load()
         if "theme" in change:
             if change["theme"] not in THEMES:
-                raise ValueError("알 수 없는 테마예요")
+                raise ValueError("알 수 없는 테마입니다")
             cur["theme"] = change["theme"]
         if "popup" in change:
             cur["popup"] = bool(change["popup"])

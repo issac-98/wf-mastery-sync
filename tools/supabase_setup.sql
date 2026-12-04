@@ -71,7 +71,7 @@ create or replace function public.wfms_check_secret(p_secret text) returns text
 language plpgsql set search_path = public as $$
 begin
   if char_length(coalesce(p_secret, '')) < 32 then
-    raise exception '프로그램 식별값이 올바르지 않아요.';
+    raise exception '프로그램 식별값이 올바르지 않습니다.';
   end if;
   return public.wfms_hash(p_secret);
 end $$;
@@ -88,7 +88,7 @@ declare
 begin
   if p_id is null then
     if (select count(*) from builds where owner_hash = h and created_at > now() - interval '1 hour') >= 10 then
-      raise exception '너무 자주 올렸어요. 잠시 뒤에 다시 해 주세요.';
+      raise exception '너무 자주 올렸습니다. 잠시 뒤에 다시 해 주세요.';
     end if;
     insert into builds (author, owner_hash, item_key, item_name, slot, title, build, notes)
     values (btrim(p_author), h, lower(btrim(p_item_key)), btrim(p_item_name), p_slot, btrim(p_title),
@@ -102,7 +102,7 @@ begin
      where id = p_id and owner_hash = h
     returning id into v_id;
     if v_id is null then
-      raise exception '내가 올린 빌드만 고칠 수 있어요.';
+      raise exception '내가 올린 빌드만 고칠 수 있습니다.';
     end if;
   end if;
   return v_id;
@@ -114,7 +114,7 @@ declare h text := public.wfms_check_secret(p_secret);
 begin
   delete from builds where id = p_id and owner_hash = h;
   if not found then
-    raise exception '내가 올린 빌드만 지울 수 있어요.';
+    raise exception '내가 올린 빌드만 지울 수 있습니다.';
   end if;
   return true;
 end $$;
@@ -126,7 +126,7 @@ declare
   v_id uuid;
 begin
   if (select count(*) from build_comments where owner_hash = h and created_at > now() - interval '1 hour') >= 30 then
-    raise exception '댓글을 너무 자주 달았어요. 잠시 뒤에 다시 해 주세요.';
+    raise exception '댓글을 너무 자주 달았습니다. 잠시 뒤에 다시 해 주세요.';
   end if;
   insert into build_comments (build_id, author, owner_hash, body)
   values (p_build_id, btrim(p_author), h, btrim(p_body))
@@ -143,7 +143,7 @@ declare
 begin
   delete from build_comments where id = p_id and owner_hash = h returning build_id into v_build;
   if v_build is null then
-    raise exception '내가 단 댓글만 지울 수 있어요.';
+    raise exception '내가 단 댓글만 지울 수 있습니다.';
   end if;
   update builds set comment_count = greatest(0, comment_count - 1) where id = v_build;
   return true;

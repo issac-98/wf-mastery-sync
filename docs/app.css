@@ -233,6 +233,9 @@ table.src tr.vault td { color: var(--faint); }
 .tag.b-build { background: var(--accent-soft); color: var(--accent); }
 .tag.b-bug { background: var(--warn-soft); color: var(--warn); }
 .tag.b-give { background: rgba(138, 79, 214, .15); color: #9b62e6; }
+.tag.b-idea { background: rgba(32, 150, 170, .15); color: #1f9fb4; }
+.tag.b-free { background: rgba(120, 120, 130, .15); color: var(--muted); }
+.board-guide { font-size: 14px; color: var(--muted); }
 .utag { display: inline-block; padding: 0 6px; border-radius: 6px; font-size: 11px; font-weight: 600; line-height: 17px; }
 .utag.c-blue { background: rgba(59, 130, 246, .16); color: #3b82f6; }
 .utag.c-green { background: rgba(34, 160, 90, .16); color: #22a05a; }

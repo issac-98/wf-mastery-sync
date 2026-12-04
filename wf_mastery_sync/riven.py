@@ -139,7 +139,7 @@ def grade(rtype: str, lines: list[dict], rank: int | None = None) -> dict:
     nb, has_curse = len(buffs), bool(curses)
     if nb not in (1, 2, 3) or len(curses) > 1 or (nb == 1 and not has_curse):
         return {"ok": False, "rows": rows, "buffs": nb, "curse": has_curse,
-                "message": f"좋은 옵션 {nb}개, 마이너스 {len(curses)}개는 리벤에서 나올 수 없는 조합이에요. 옵션을 다시 확인해 주세요."}
+                "message": f"좋은 옵션 {nb}개, 마이너스 {len(curses)}개는 리벤에서 나올 수 없는 조합입니다. 옵션을 다시 확인해 주세요."}
 
     # 화면 인식이 한 줄(특히 빨간 마이너스 줄)을 놓칠 수 있어서, 읽은 것보다 옵션이 더 있는 경우도 같이 따져 본다.
     # 가설 = (실제 좋은 옵션 수, 실제 마이너스 있음). 읽은 그대로가 우선.
@@ -188,7 +188,7 @@ def grade(rtype: str, lines: list[dict], rank: int | None = None) -> dict:
         r["approx"] = (hi - lo) < (0.02 if is_faction(r["tag"]) else 1.0) and not st["pct"] or (hi - lo) < 0.6
         pct = max(0.0, min(100.0, (q - 0.9) / 0.2 * 100))
         if not (0.895 <= q <= 1.105):
-            r["warn"] = "이 숫자는 잘못 읽은 것 같아요 (게임 화면과 비교해 주세요)" if fit >= 2 else "가능한 범위 밖이에요 (옵션이나 숫자를 다시 확인)"
+            r["warn"] = "이 숫자는 잘못 읽은 것 같습니다 (게임 화면과 비교해 주세요)" if fit >= 2 else "가능한 범위 밖입니다 (옵션이나 숫자를 다시 확인)"
             out_of_range = True
         if r["curse"]:
             pct = 100 - pct  # 마이너스는 작을수록 좋다
@@ -201,7 +201,7 @@ def grade(rtype: str, lines: list[dict], rank: int | None = None) -> dict:
             what.append("마이너스 옵션")
         if hb > nb:
             what.append("좋은 옵션")
-        note = f"{'·'.join(what)} 한 줄을 못 읽은 것 같아요. 숫자로 보면 좋은 옵션 {hb}개{' + 마이너스' if hc else ''} 리벤이에요."
+        note = f"{'·'.join(what)} 한 줄을 못 읽은 것 같습니다. 숫자로 보면 좋은 옵션 {hb}개{' + 마이너스' if hc else ''} 리벤입니다."
     return {"ok": True, "rows": rows, "buffs": hb, "curse": hc, "rank": rank, "rankGuessed": guessed,
             "outOfRange": out_of_range, "missingLine": missing, "note": note}
 
@@ -243,61 +243,61 @@ def recommend(w: dict) -> dict:
 
     dmg_tag = "WeaponMeleeDamageMod" if melee else "WeaponDamageAmountMod"
     if crit:
-        add(good, "WeaponCritDamageMod", 3, "치명타 무기라 치명타 피해 효율이 커요")
+        add(good, "WeaponCritDamageMod", 3, "치명타 무기라 치명타 피해 효율이 큽니다")
         add(good, "WeaponCritChanceMod", 3 if cc < 0.5 else 1,
-            "치명타 확률을 끌어올려요" if cc < 0.5 else "이미 치명타 확률이 높아 효율이 낮아요")
+            "치명타 확률을 끌어올립니다" if cc < 0.5 else "이미 치명타 확률이 높아 효율이 낮습니다")
     else:
-        add(good, "WeaponCritChanceMod", 1, "기본 치명타 확률이 낮아 크게 오르진 않아요")
-        add(good, "WeaponCritDamageMod", 1, "치명타가 자주 안 터져 효율이 낮아요")
+        add(good, "WeaponCritChanceMod", 1, "기본 치명타 확률이 낮아 크게 오르진 않습니다")
+        add(good, "WeaponCritDamageMod", 1, "치명타가 자주 안 터져 효율이 낮습니다")
     if not melee:
         add(good, "WeaponFireIterationsMod", 3, "멀티샷은 거의 모든 총에 최상급 옵션")
     add(good, dmg_tag, 3 if melee else 2, "기본 피해 증가")
     for t in ELEMENTS:
-        add(good, t, 2, "속성 피해 (빌드 속성과 맞추면 더 좋아요)")
+        add(good, t, 2, "속성 피해 (빌드 속성과 맞추면 더 좋습니다)")
     add(good, "WeaponStunChanceMod", 3 if status and not crit else (2 if status else 1),
-        "상태이상 무기라 효율이 좋아요" if status else "기본 상태이상 확률이 낮아요")
-    add(good, "WeaponStatusDamage", 2 if status else 1, "상태이상 위주 빌드에 좋아요")
+        "상태이상 무기라 효율이 좋습니다" if status else "기본 상태이상 확률이 낮습니다")
+    add(good, "WeaponStatusDamage", 2 if status else 1, "상태이상 위주 빌드에 좋습니다")
     if melee:
         add(good, "WeaponFireRateMod", 2, "공격 속도 = 초당 피해")
-        add(good, "WeaponMeleeRangeIncMod", 2, "사거리는 체감이 커요")
-        add(good, "WeaponMeleeComboBonusOnHitMod", 2, "콤보가 빨리 쌓여요")
-        add(good, "WeaponMeleeComboEfficiencyMod", 1, "강공격 빌드면 좋아요")
+        add(good, "WeaponMeleeRangeIncMod", 2, "사거리는 체감이 큽니다")
+        add(good, "WeaponMeleeComboBonusOnHitMod", 2, "콤보가 빨리 쌓입니다")
+        add(good, "WeaponMeleeComboEfficiencyMod", 1, "강공격 빌드면 좋습니다")
         add(good, "WeaponMeleeComboInitialBonusMod", 1, "시작 콤보")
     else:
-        add(good, "WeaponFireRateMod", 2 if slow else 1, "느린 무기라 발사 속도 체감이 커요" if slow else "보통")
+        add(good, "WeaponFireRateMod", 2 if slow else 1, "느린 무기라 발사 속도 체감이 큽니다" if slow else "보통")
         if w.get("wtype") in ("Sniper", "Bow"):
-            add(good, "WeaponWeakpointCriticalChance", 2, "약점(머리) 저격 위주 무기에 좋아요")
-            add(good, "WeaponWeakpointDamage", 1, "약점 위주 무기에 약간 좋아요")
+            add(good, "WeaponWeakpointCriticalChance", 2, "약점(머리) 저격 위주 무기에 좋습니다")
+            add(good, "WeaponWeakpointDamage", 1, "약점 위주 무기에 약간 좋습니다")
         if mag and mag <= 6:
-            add(good, "WeaponClipMaxMod", 1, "탄창이 작아요")
-            add(good, "WeaponReloadSpeedMod", 1, "재장전이 잦아요")
+            add(good, "WeaponClipMaxMod", 1, "탄창이 작습니다")
+            add(good, "WeaponReloadSpeedMod", 1, "재장전이 잦습니다")
         add(good, "WeaponPunctureDepthMod", 1, "벽·적 관통")
 
     # 괜찮은 마이너스
     if not melee:
         add(ok_neg, "WeaponZoomFovMod", 3, "줌은 거의 영향 없음")
-        add(ok_neg, "WeaponRecoilReductionMod", 3, "반동만 조금 늘어요")
+        add(ok_neg, "WeaponRecoilReductionMod", 3, "반동만 조금 늘어납니다")
         add(ok_neg, "WeaponProjectileSpeedMod", 3 if hitscan else 1,
-            "즉발(히트스캔) 무기라 영향 없음" if hitscan else "투사체 무기라 조준이 조금 어려워져요")
-        add(ok_neg, "WeaponMagazineReloadHolstered", 3, "넣어 둔 동안 재장전만 느려져요")
-        add(ok_neg, "WeaponAmmoMaxMod", 2 if w.get("wtype") not in ("Sniper", "Launcher") else 1, "탄약이 넉넉하면 괜찮아요")
+            "즉발(히트스캔) 무기라 영향 없음" if hitscan else "투사체 무기라 조준이 조금 어려워집니다")
+        add(ok_neg, "WeaponMagazineReloadHolstered", 3, "넣어 둔 동안 재장전만 느려집니다")
+        add(ok_neg, "WeaponAmmoMaxMod", 2 if w.get("wtype") not in ("Sniper", "Launcher") else 1, "탄약이 넉넉하면 괜찮습니다")
         add(ok_neg, "WeaponPunctureDepthMod", 2, "관통력은 기본 0이면 영향 없음")
     else:
-        add(ok_neg, "WeaponMeleeFinisherDamageMod", 3, "마무리 공격 피해만 줄어요")
-        add(ok_neg, "WeaponMeleeParryAngleMod", 3, "막기 각도만 줄어요")
-        add(ok_neg, "WeaponMeleeSlamDamageMod", 2, "내려찍기를 안 쓰면 괜찮아요")
-        add(ok_neg, "WeaponMeleeHeavyAttackChargeMod", 2, "강공격을 안 쓰면 괜찮아요")
-        add(ok_neg, "WeaponMeleeComboInitialBonusMod", 2, "시작 콤보만 줄어요")
-        add(ok_neg, "ComboDurationMod", 1, "콤보 유지가 조금 짧아져요")
-    add(ok_neg, "WeaponProcTimeMod", 2, "상태이상 지속 시간은 영향이 작아요")
+        add(ok_neg, "WeaponMeleeFinisherDamageMod", 3, "마무리 공격 피해만 줄어듭니다")
+        add(ok_neg, "WeaponMeleeParryAngleMod", 3, "막기 각도만 줄어듭니다")
+        add(ok_neg, "WeaponMeleeSlamDamageMod", 2, "내려찍기를 안 쓰면 괜찮습니다")
+        add(ok_neg, "WeaponMeleeHeavyAttackChargeMod", 2, "강공격을 안 쓰면 괜찮습니다")
+        add(ok_neg, "WeaponMeleeComboInitialBonusMod", 2, "시작 콤보만 줄어듭니다")
+        add(ok_neg, "ComboDurationMod", 1, "콤보 유지가 조금 짧아집니다")
+    add(ok_neg, "WeaponProcTimeMod", 2, "상태이상 지속 시간은 영향이 작습니다")
     for p, key in (("WeaponImpactDamageMod", "impact"), ("WeaponArmorPiercingDamageMod", "puncture")):
         if ph[key] < 0.3:
             add(ok_neg, p, 3, f"{label(p)} 비중이 작아 영향 거의 없음")
     if ph["slash"] < 0.2 and not status:
-        add(ok_neg, "WeaponSlashDamageMod", 2, "베기 비중이 작아요")
+        add(ok_neg, "WeaponSlashDamageMod", 2, "베기 비중이 작습니다")
 
     # 피할 마이너스
-    add(bad_neg, dmg_tag, 3, "모든 피해가 줄어요")
+    add(bad_neg, dmg_tag, 3, "모든 피해가 줄어듭니다")
     if not melee:
         add(bad_neg, "WeaponFireIterationsMod", 3, "멀티샷 감소는 치명적")
     if crit:
@@ -305,17 +305,17 @@ def recommend(w: dict) -> dict:
         add(bad_neg, "WeaponCritDamageMod", 3, "치명타 무기에 치명적")
     if status:
         add(bad_neg, "WeaponStunChanceMod", 3, "상태이상 무기에 치명적")
-    add(bad_neg, "WeaponFireRateMod", 2, "초당 피해가 줄어요")
+    add(bad_neg, "WeaponFireRateMod", 2, "초당 피해가 줄어듭니다")
     if melee:
-        add(bad_neg, "WeaponMeleeRangeIncMod", 2, "사거리 감소는 체감이 커요")
-        add(bad_neg, "WeaponMeleeComboPointsOnHitMod", 1, "콤보가 덜 쌓여요")
+        add(bad_neg, "WeaponMeleeRangeIncMod", 2, "사거리 감소는 체감이 큽니다")
+        add(bad_neg, "WeaponMeleeComboPointsOnHitMod", 1, "콤보가 덜 쌓입니다")
     else:
         if mag and mag <= 10:
             add(bad_neg, "WeaponClipMaxMod", 2, "탄창이 작아 더 작아지면 불편")
-        add(bad_neg, "WeaponReloadSpeedMod", 1, "재장전이 느려져요")
-        add(bad_neg, "WeaponAmmoEfficiency", 2, "탄약 소모가 늘어요")
+        add(bad_neg, "WeaponReloadSpeedMod", 1, "재장전이 느려집니다")
+        add(bad_neg, "WeaponAmmoEfficiency", 2, "탄약 소모가 늘어납니다")
     if ph["slash"] >= 0.3 or status:
-        add(bad_neg, "WeaponSlashDamageMod", 1, "베기 비중이 커요")
+        add(bad_neg, "WeaponSlashDamageMod", 1, "베기 비중이 큽니다")
 
     good.sort(key=lambda x: -x["stars"])
     ok_neg.sort(key=lambda x: -x["stars"])

@@ -74,8 +74,8 @@ NPC = {"Hok": "호크", "Father": "아버지", "Loid": "로이드", "Chipper": "
        "Bird 3": "새 3호", "Nightcap": "나이트캡", "Eudico": "유디코"}
 SYNDICATE_ALIAS = {"kahl's garrison": "garrison", "ostron": "ostron", "necraloid": "necraloid", "the holdfasts": "the holdfasts"}
 UNLOCK = {  # 'Cephalon Simaris, Unlock through …'
-    "Daily Tribute": ("일일 출석 보상(로그인 마일스톤)으로 받아요", "tribute"),
-    "Teshin's Cave": ("두비리 테신의 동굴에서 파토스 고정쇠로 사요", "shop"),
+    "Daily Tribute": ("일일 출석 보상(로그인 마일스톤)으로 받습니다", "tribute"),
+    "Teshin's Cave": ("두비리 테신의 동굴에서 파토스 고정쇠로 삽니다", "shop"),
 }
 
 RARITY = {"Common": "흔함", "Uncommon": "드묾", "Rare": "희귀", "Legendary": "전설", "Very Common": "매우 흔함"}
@@ -139,7 +139,7 @@ def enemy_ko(name: str) -> str:
     if e.get("note"):
         text += f" — {e['note']}"
     elif e.get("faction") and not e.get("tag"):
-        text += f" — {e['faction']} 미션에서 나와요"
+        text += f" — {e['faction']} 미션에서 나옵니다"
     return text
 
 
@@ -208,13 +208,13 @@ def place_ko(place: str) -> tuple[str, str]:
             return f"{where}, 로테이션 {rank.split()[-1]}", "mission"
         if rank.startswith("Unlock through "):
             what = rank[len("Unlock through "):]
-            text, kind = UNLOCK.get(what, (f"퀘스트 '{extra()['quests'].get(what.lower(), what)}' 보상으로 받아요", "quest"))
-            return f"{text} (잃어버리면 세팔론 시마리스에게 설계도를 다시 살 수 있어요)", kind
+            text, kind = UNLOCK.get(what, (f"퀘스트 '{extra()['quests'].get(what.lower(), what)}' 보상으로 받습니다", "quest"))
+            return f"{text} (잃어버리면 세팔론 시마리스에게 설계도를 다시 살 수 있습니다)", kind
         if rank.startswith("Complete ") or rank.startswith("Defeat "):
             q = re.sub(r"\s*\(Quest\)$", "", rank.split(" ", 1)[1]).strip()
             qk = extra()["quests"].get(q.lower(), q)
             if who == "Cephalon Simaris":
-                return f"퀘스트 '{qk}' 보상으로 받아요 (잃어버리면 세팔론 시마리스에게 다시 살 수 있어요)", "quest"
+                return f"퀘스트 '{qk}' 보상으로 받습니다 (잃어버리면 세팔론 시마리스에게 다시 살 수 있습니다)", "quest"
             return f"퀘스트 '{qk}' 보상 ({who})", "quest"
         if base in PLACES or mission_ko(base) != base:
             return f"{PLACES.get(base) or mission_ko(base)}, {rank}", "mission"
@@ -296,35 +296,35 @@ def _dojo_lab(item: dict) -> str | None:
 
 
 # 드롭 테이블·게임 데이터로 알 수 없는 것 중 확실한 것만 직접 적는다.
-MARKET_CREDITS = ["마켓에서 크레딧으로 살 수 있어요."]
+MARKET_CREDITS = ["마켓에서 크레딧으로 살 수 있습니다."]
 OVERRIDES = {
-    "excalibur prime": ["파운더 팩 전용이라 지금은 얻을 수 없어요 (거래도 안 됨)."],
-    "lato prime": ["파운더 팩 전용이라 지금은 얻을 수 없어요 (거래도 안 됨)."],
-    "skana prime": ["파운더 팩 전용이라 지금은 얻을 수 없어요 (거래도 안 됨)."],
-    "excalibur umbra": ["퀘스트 '희생' 완료 보상이에요."],
-    "skiajati": ["퀘스트 '희생'에서 엑스칼리버 엄브라와 함께 받아요."],
-    "cinta": ["두비리 자유 탐험에서 에니그마(수수께끼 퍼즐)를 풀면 설계도·부품이 나와요. 두비리 패러독스 퀘스트를 끝낸 뒤 할 수 있어요."],
-    "zylok": ["콘클레이브(테신) 평판으로 사요."],
-    "garuda talons": ["가루다에 딸린 무기라 따로 얻지 않아요 (마스터리 대상 아님)."],
-    "garuda prime talons": ["가루다 프라임에 딸린 무기라 따로 얻지 않아요 (마스터리 대상 아님)."],
+    "excalibur prime": ["파운더 팩 전용이라 지금은 얻을 수 없습니다 (거래도 안 됨)."],
+    "lato prime": ["파운더 팩 전용이라 지금은 얻을 수 없습니다 (거래도 안 됨)."],
+    "skana prime": ["파운더 팩 전용이라 지금은 얻을 수 없습니다 (거래도 안 됨)."],
+    "excalibur umbra": ["퀘스트 '희생' 완료 보상입니다."],
+    "skiajati": ["퀘스트 '희생'에서 엑스칼리버 엄브라와 함께 받습니다."],
+    "cinta": ["두비리 자유 탐험에서 에니그마(수수께끼 퍼즐)를 풀면 설계도·부품이 나옵니다. 두비리 패러독스 퀘스트를 끝낸 뒤 할 수 있습니다."],
+    "zylok": ["콘클레이브(테신) 평판으로 삽니다."],
+    "garuda talons": ["가루다에 딸린 무기라 따로 얻지 않습니다 (마스터리 대상 아님)."],
+    "garuda prime talons": ["가루다 프라임에 딸린 무기라 따로 얻지 않습니다 (마스터리 대상 아님)."],
     "braton": MARKET_CREDITS, "lato": MARKET_CREDITS,
     "lex": MARKET_CREDITS, "strun": MARKET_CREDITS, "aklato": MARKET_CREDITS, "sicarus": MARKET_CREDITS,
 }
 
 
 INFESTED_PET = ("데이모스 네크랄리스크의 아들에게서 항원·돌연변이원 설계도를 평판으로 사서 만들고, 인큐베이터에서 "
-                "항원 + 돌연변이원으로 부화시켜요. 재료는 데이모스(캠비온 드리프트)에서 모아요. 조합은 위키를 확인하세요.")
+                "항원 + 돌연변이원으로 부화시킵니다. 재료는 데이모스(캠비온 드리프트)에서 모읍니다. 조합은 위키를 확인하세요.")
 PET_NOTES = [  # uniqueName 조각 → 설명 (설계도로 만들지 않는 동반자)
     ("PredatorKubrowPet", INFESTED_PET),
     ("InfestedCatbrowPet", INFESTED_PET),
-    ("ChargerKubrowPet", "헬민스 차저는 쿠브로 알을 헬민스로 감염시켜 얻어요. 순서는 위키를 확인하세요."),
-    ("/KubrowPet/", "쿠브로 알을 인큐베이터에서 부화시켜요 (품종은 무작위). 알은 지구 미션의 쿠브로 굴에서 나와요. "
-                    "인큐베이터 파워 코어(마켓 설계도)가 필요해요."),
-    ("/CatbrowPet/", "카밧 유전자 코드 10개를 인큐베이터에 넣어 부화시켜요 (품종은 무작위). 유전자 코드는 오로킨 폐함선 미션의 "
-                     "카밧을 스캔해서 모아요. 인큐베이터 파워 코어(마켓 설계도)가 필요해요."),
-    ("/MoaPets/", "포르투나 솔라리스 연합(레그스)에게서 MOA 부품(모델·코어·자이로·브래킷) 설계도를 사서 만들고 레그스에게서 조립해요. "
-                  "마스터리는 '모델' 기준이에요."),
-    ("/ZanukaPets/", "파르보스 시스터즈를 처치(또는 개종)하면 그 시스터의 하운드 부품을 얻어 조립해요. 마스터리는 '모델' 기준이에요."),
+    ("ChargerKubrowPet", "헬민스 차저는 쿠브로 알을 헬민스로 감염시켜 얻습니다. 순서는 위키를 확인하세요."),
+    ("/KubrowPet/", "쿠브로 알을 인큐베이터에서 부화시킵니다 (품종은 무작위). 알은 지구 미션의 쿠브로 굴에서 나옵니다. "
+                    "인큐베이터 파워 코어(마켓 설계도)가 필요합니다."),
+    ("/CatbrowPet/", "카밧 유전자 코드 10개를 인큐베이터에 넣어 부화시킵니다 (품종은 무작위). 유전자 코드는 오로킨 폐함선 미션의 "
+                     "카밧을 스캔해서 모읍니다. 인큐베이터 파워 코어(마켓 설계도)가 필요합니다."),
+    ("/MoaPets/", "포르투나 솔라리스 연합(레그스)에게서 MOA 부품(모델·코어·자이로·브래킷) 설계도를 사서 만들고 레그스에게서 조립합니다. "
+                  "마스터리는 '모델' 기준입니다."),
+    ("/ZanukaPets/", "파르보스 시스터즈를 처치(또는 개종)하면 그 시스터의 하운드 부품을 얻어 조립합니다. 마스터리는 '모델' 기준입니다."),
 ]
 
 
@@ -343,10 +343,10 @@ def _default_weapon(unique: str) -> list[str]:
         return []
     o = d["owner"]
     if d["kind"] == "hound":
-        return [f"{o}{josa(o, '을/를')} 조립하면 그 하운드의 무기로 함께 받아요. 하운드 부품은 파르보스 시스터즈를 처치(또는 개종)하면 나와요."]
+        return [f"{o}{josa(o, '을/를')} 조립하면 그 하운드의 무기로 함께 받습니다. 하운드 부품은 파르보스 시스터즈를 처치(또는 개종)하면 나옵니다."]
     if d["kind"] == "prime":
-        return [f"{o}{josa(o, '을/를')} 만들면 기본 무기로 함께 받아요. {o} 부품은 보이드 렐릭에서 나와요."]
-    return [f"{o}{josa(o, '을/를')} 만들면 기본 무기로 함께 받아요."]
+        return [f"{o}{josa(o, '을/를')} 만들면 기본 무기로 함께 받습니다. {o} 부품은 보이드 렐릭에서 나옵니다."]
+    return [f"{o}{josa(o, '을/를')} 만들면 기본 무기로 함께 받습니다."]
 
 
 def _special(name: str, has_offers: bool, unique: str = "") -> list[str]:
@@ -354,7 +354,7 @@ def _special(name: str, has_offers: bool, unique: str = "") -> list[str]:
     if n.lower() in OVERRIDES:
         return OVERRIDES[n.lower()]
     if "Vasca" in n and "Kavat" in n:
-        return ["바스카 카밧은 일반 카밧과 얻는 방법이 달라요. 위키를 확인하세요."]
+        return ["바스카 카밧은 일반 카밧과 얻는 방법이 다릅니다. 위키를 확인하세요."]
     dw = _default_weapon(unique)
     if dw and not n.startswith("Prisma "):
         return dw
@@ -363,7 +363,7 @@ def _special(name: str, has_offers: bool, unique: str = "") -> list[str]:
             if frag in unique:
                 return [note]
     if n.startswith("Kuva "):
-        return ["쿠바 리치를 처치(개종)하면 그 리치가 쓰던 무기를 얻습니다. 원하는 무기를 든 리치가 나올 때까지 리치를 만들어야 해요."]
+        return ["쿠바 리치를 처치(개종)하면 그 리치가 쓰던 무기를 얻습니다. 원하는 무기를 든 리치가 나올 때까지 리치를 만들어야 합니다."]
     if has_offers:
         return []
     if n.startswith("Tenet "):
@@ -371,17 +371,17 @@ def _special(name: str, has_offers: bool, unique: str = "") -> list[str]:
     if n.startswith("Coda ") or " Coda " in n:
         return ["1999의 테크로트 코다 처치 보상 또는 홀바니아 코다 무기 상점(주마다 바뀜)에서 얻습니다."]
     if n.startswith("Prisma "):
-        return ["보이드 상인 바로 키티어가 가끔 들고 옵니다 (두캇 + 크레딧). 거래로도 살 수 있어요."]
+        return ["보이드 상인 바로 키티어가 가끔 들고 옵니다 (두캇 + 크레딧). 거래로도 살 수 있습니다."]
     if n.endswith(" Wraith"):
-        return ["침공(Invasion) 보상으로 부품이 나옵니다. 시기마다 달라서 위키를 확인하세요. 거래도 가능해요."]
+        return ["침공(Invasion) 보상으로 부품이 나옵니다. 시기마다 달라서 위키를 확인하세요. 거래도 가능합니다."]
     if n.endswith(" Vandal"):
-        return ["이벤트·침공 보상 또는 바로 키티어 판매 — 무기마다 달라요. 위키를 확인하세요."]
+        return ["이벤트·침공 보상 또는 바로 키티어 판매 — 무기마다 다릅니다. 위키를 확인하세요."]
     if n.startswith("Dex "):
         return ["워프레임 기념일(3월) 로그인 보상으로 받습니다."]
     if n.startswith("Mara "):
         return ["보이드 상인 바로 키티어가 가끔 들고 옵니다."]
     if n.lower().startswith("mk1-"):
-        return ["마켓에서 크레딧으로 바로 살 수 있어요."]
+        return ["마켓에서 크레딧으로 바로 살 수 있습니다."]
     return []
 
 
@@ -404,7 +404,7 @@ def _offer_lines(offers: list[dict]) -> list[str]:
     lines = []
     for where, lst in by.items():
         if lst[0]["kind"] == "quest":
-            lines.append(where.replace(" 보상", "") + " 보상으로 받아요" + (f" ({lst[0]['what']})" if lst[0]["what"] != "완제품" else ""))
+            lines.append(where.replace(" 보상", "") + " 보상으로 받습니다" + (f" ({lst[0]['what']})" if lst[0]["what"] != "완제품" else ""))
             continue
         bits, parts = [], [o for o in lst if o["what"] not in ("설계도", "완제품")]
         for o in lst:
@@ -419,7 +419,7 @@ def _offer_lines(offers: list[dict]) -> list[str]:
             else:
                 bits += [f"{o['what']} ({o['price']})" for o in parts]
         rot = any(o.get("rotating") for o in lst)
-        lines.append(f"{where}: {', '.join(bits)}" + (" · 항상 있지는 않아요" if rot and "바뀜" not in where else ""))
+        lines.append(f"{where}: {', '.join(bits)}" + (" · 항상 있지는 않습니다" if rot and "바뀜" not in where else ""))
     return lines
 
 
@@ -459,9 +459,9 @@ def build(items: list[dict], drops: list[dict]) -> dict[str, dict]:
         relic_srcs = [s for p in parts for s in p["sources"] if s["kind"] == "relic"]
         if is_prime and relic_srcs:
             if any(s["available"] for s in relic_srcs):
-                how.append("프라임: 보이드 렐릭을 열어서 부품을 모읍니다. 지금 미션에서 나오는 렐릭이 있어요.")
+                how.append("프라임: 보이드 렐릭을 열어서 부품을 모읍니다. 지금 미션에서 나오는 렐릭이 있습니다.")
             else:
-                how.append("프라임(볼트됨): 지금은 렐릭이 미션에서 안 나와요. 거래(플래티넘)나 프라임 리서전스(바르지아)로 구하세요.")
+                how.append("프라임(볼트됨): 지금은 렐릭이 미션에서 안 나옵니다. 거래(플래티넘)나 프라임 리서전스(바르지아)로 구하세요.")
         bp, plat = it.get("bpCost"), it.get("marketCost")
         market = extra()["market"]
         if market:  # 게임 데이터: 마켓에서 파는 설계도 가격 (0 이면 마켓에서 안 팜). WFCD bpCost 는 도장 복제 비용이 섞여 있다
@@ -471,8 +471,8 @@ def build(items: list[dict], drops: list[dict]) -> dict[str, dict]:
         drops_any = False
         if lab or dojo:
             price = next((o["price"].replace("복제 크레딧", "크레딧") for o in dojo if o["what"] == "설계도" and o["price"]), "")
-            how.append(f"클랜 도장 {lab or '연구실'}에서 연구한 뒤 설계도를 복제해요" + (f" ({price})" if price else "")
-                       + ". 클랜에 연구가 끝나 있어야 해요.")
+            how.append(f"클랜 도장 {lab or '연구실'}에서 연구한 뒤 설계도를 복제합니다" + (f" ({price})" if price else "")
+                       + ". 클랜에 연구가 끝나 있어야 합니다.")
         elif bp and not drops_any:
             how.append(f"마켓에서 설계도 구매: {bp:,} 크레딧")
         unlock = [s for s in _sources(by_item.get(name, []) + [e for p in part_of.get(name, []) for e in by_item[p[1]]], available)
@@ -506,6 +506,6 @@ def build(items: list[dict], drops: list[dict]) -> dict[str, dict]:
         if plat:
             how.append(f"또는 마켓에서 완제품 구매: {plat} 플래티넘")
         if not how:
-            how.append("드롭 테이블·상점에 없는 방법(퀘스트·이벤트·한정 보상 등)으로 얻어요. 위키를 확인하세요.")
+            how.append("드롭 테이블·상점에 없는 방법(퀘스트·이벤트·한정 보상 등)으로 얻습니다. 위키를 확인하세요.")
         out[key] = {"how": how, "parts": parts, "direct": direct}
     return out

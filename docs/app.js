@@ -61,14 +61,14 @@
         body: JSON.stringify(args),
       });
     } catch {
-      throw new Error("서버에 연결하지 못했어요. 인터넷 연결을 확인해 주세요.");
+      throw new Error("서버에 연결하지 못했습니다. 인터넷 연결을 확인해 주세요.");
     }
     const text = await r.text();
     if (!r.ok) {
       let msg = "";
       try { const j = JSON.parse(text); msg = j.message || j.hint || ""; } catch { /* 무시 */ }
       const missing = r.status === 404 || /could not find the function/i.test(msg);
-      if (missing) msg = "서버 설정이 아직 안 됐어요. 만든 사람이 새 setup.sql(v10)을 실행해야 해요.";
+      if (missing) msg = "서버 설정이 아직 안 되었습니다. 만든 사람이 새 setup.sql(v10)을 실행해야 합니다.";
       throw Object.assign(new Error(msg || `서버 오류 (HTTP ${r.status})`), { missing });
     }
     return text ? JSON.parse(text) : null;
@@ -149,7 +149,7 @@
       if (/비밀번호|초기화/.test(e.message)) {
         banner(`${esc(e.message)}<br><button class="btn small" type="button" data-act="relogin">다시 연결</button>`);
       } else if (!quiet) {
-        banner(`${esc(e.message)}${S.data ? " (마지막으로 받은 것을 보여 줘요)" : ""}`);
+        banner(`${esc(e.message)}${S.data ? " (마지막으로 받은 것을 보여 줍니다)" : ""}`);
       }
     } finally {
       $("#refreshBtn").classList.remove("busy");
@@ -183,7 +183,7 @@
       store.set("wfm.cache", { rev: S.rev, data: S.data, at: Date.now() });
     } catch (e) {
       S.error = e.message;
-      banner(`저장하지 못했어요: ${esc(e.message)} — 잠시 뒤 다시 시도해요.`);
+      banner(`저장하지 못했습니다: ${esc(e.message)} — 잠시 뒤 다시 시도합니다.`);
       if (!/비밀번호|초기화/.test(e.message)) scheduleSave(15000);
     } finally {
       S.saving = false;
@@ -284,7 +284,7 @@
     if (!LOGIN || GAME.busy || !S.data) return;
     const last = Number(S.data.snapshot?.at || 0), wait = last + SYNC_GAP - Date.now();
     if (wait > 0) {
-      if (manual) { GAME.msg = `서버 보호를 위해 ${Math.ceil(wait / 60000)}분 뒤에 다시 할 수 있어요.`; renderSettings(); }
+      if (manual) { GAME.msg = `서버 보호를 위해 ${Math.ceil(wait / 60000)}분 뒤에 다시 할 수 있습니다.`; renderSettings(); }
       return;
     }
     GAME.busy = true; GAME.msg = manual ? "불러오는 중…" : "";
@@ -296,16 +296,16 @@
         MX ? MX : fetch("data/mastery.json").then((x) => x.json()),
       ]);
       MX = mx;
-      if (r?.error || !r?.xp) throw new Error(r?.error || "게임 기록을 받지 못했어요");
+      if (r?.error || !r?.xp) throw new Error(r?.error || "게임 기록을 받지 못했습니다");
       const snap = snapFromProfile(r, mx);
       if (snap.at > Number(S.data.snapshot?.at || 0)) {
         S.data.snapshot = snap;
         changed();
         regLogin();
       }
-      GAME.msg = manual ? "불러왔어요." : "";
+      GAME.msg = manual ? "불러왔습니다." : "";
     } catch (e) {
-      GAME.msg = manual ? `불러오지 못했어요: ${e.message}` : "";
+      GAME.msg = manual ? `불러오지 못했습니다: ${e.message}` : "";
     } finally {
       GAME.busy = false;
     }
@@ -317,7 +317,7 @@
     const snap = S.data?.snapshot;
     if (!LOGIN) { $("#who").textContent = "연결 전"; return; }
     const when = snap?.at ? ago(snap.at) : null;
-    $("#who").textContent = snap ? `${snap.name || "?"} · MR ${snap.mr ?? "?"} · 게임 동기화 ${when}` : "내 정보 → [게임 기록 불러오기]로 마스터리를 볼 수 있어요";
+    $("#who").textContent = snap ? `${snap.name || "?"} · MR ${snap.mr ?? "?"} · 게임 동기화 ${when}` : "내 정보 → [게임 기록 불러오기]로 마스터리를 볼 수 있습니다";
   }
   function ago(ms) {
     const m = Math.max(0, Math.round((Date.now() - ms) / 60000));
@@ -377,7 +377,7 @@
     const shown = rows.slice(0, ui.limit);
     $("#list").innerHTML = shown.length ? shown.map(itemHtml).join("")
       + (rows.length > shown.length ? `<div class="more"><button class="btn" type="button" data-act="more">더 보기 (${rows.length - shown.length}개)</button></div>` : "")
-      : `<div class="empty">${q ? "찾는 이름이 없어요." : "없어요."}</div>`;
+      : `<div class="empty">${q ? "찾는 이름이 없습니다." : "없습니다."}</div>`;
   }
   // 이름으로 찾기. 고유 무기는 워프레임 이름으로도 (예: '발키르' → 발키르 탈론즈)
   function hitName(it, q) {
@@ -454,7 +454,7 @@
     $("#sheetBody").innerHTML = `<div class="empty">불러오는 중…</div>`;
     showSheet(true);
     if (!DETAIL) {
-      try { DETAIL = await (await fetch("data/detail.json")).json(); } catch { $("#sheetBody").innerHTML = `<div class="empty">정보를 불러오지 못했어요.</div>`; return; }
+      try { DETAIL = await (await fetch("data/detail.json")).json(); } catch { $("#sheetBody").innerHTML = `<div class="empty">정보를 불러오지 못했습니다.</div>`; return; }
     }
     if (!MARKET) MARKET = await fetch("data/market.json").then((r) => r.json()).catch(() => null);
     const d = DETAIL[key] || {};
@@ -473,7 +473,7 @@
         : `<div class="toggles">${it.s === "warframe" ? tog(it.k, "owned", "보유") + (it.p ? tog(it.k, "primeOwned", "프라임 보유") : "") + tog(it.k, "helminth", "헬민스 흡수")
         : tog(it.k, "owned", "보유") + (it.mx === 40 ? tog(it.k, "rank40", "40 찍음") : "")}</div>`}
       ${relHtml(it)}
-      <h3>얻는 법</h3><div class="dbox"><ul class="how">${(info.how || ["정보가 없어요."]).map((h) => `<li>${esc(h)}</li>`).join("")}</ul></div>
+      <h3>얻는 법</h3><div class="dbox"><ul class="how">${(info.how || ["정보가 없습니다."]).map((h) => `<li>${esc(h)}</li>`).join("")}</ul></div>
       ${recipeHtml(info.recipe, info.parts)}
       ${partsHtml(info)}
       <div class="links">
@@ -487,7 +487,7 @@
     const pending = (it.nf || []).filter(([k]) => BYKEY[k] && !isDone(BYKEY[k]));
     const needs = it.nd || [];
     // 워프레임 ↔ 고유 무기(익절) 바로 가기
-    const frameRel = it.fr ? `<h3>워프레임</h3><div class="toggles">${frameBtn(it)}<span class="fine">의 고유 무기예요${it.s === "exalted" ? " (숙련도 없음, 워프레임 랭크를 따라가요)" : ""}.</span></div>` : "";
+    const frameRel = it.fr ? `<h3>워프레임</h3><div class="toggles">${frameBtn(it)}<span class="fine">의 고유 무기입니다${it.s === "exalted" ? " (숙련도 없음, 워프레임 랭크를 따라갑니다)" : ""}.</span></div>` : "";
     const exRel = (it.ex || []).filter(([k]) => BYKEY[k]).length
       ? `<h3>고유 무기 (익절)</h3><div class="toggles">${it.ex.filter(([k]) => BYKEY[k]).map(([k, ko]) => `<button type="button" class="btn small" data-goto="${esc(k)}">${esc(ko)} ›</button>`).join("")}</div>` : "";
     // 동반자 ↔ 동반자 무기 바로 가기
@@ -496,7 +496,7 @@
     if (!pending.length && !needs.length) return frameRel + exRel + prRel;
     const link = ([k, ko, n]) => `<button type="button" class="btn small" data-goto="${esc(k)}">${esc(ko)}${n > 1 ? ` ×${n}` : ""}</button>`;
     return `${frameRel}${exRel}${prRel}<h3>다른 무기와의 관계</h3>
-      ${pending.length ? `<div class="keep-box"><b>팔지 마세요</b> — ${pending.map(([, ko, n]) => esc(ko) + (n > 1 ? ` (${n}개)` : "")).join(", ")} 만들 때 재료로 들어가요.</div>` : ""}
+      ${pending.length ? `<div class="keep-box"><b>팔지 마세요</b> — ${pending.map(([, ko, n]) => esc(ko) + (n > 1 ? ` (${n}개)` : "")).join(", ")} 만들 때 재료로 들어갑니다.</div>` : ""}
       ${needs.length ? `<div class="toggles">만들려면: ${needs.map(link).join("")}</div>` : ""}`;
   }
   function buildTime(sec) {
@@ -563,7 +563,7 @@
     } catch {
       btn.disabled = false;
       btn.textContent = "시세 보기";
-      return toast("시세를 불러오지 못했어요. 잠시 뒤 다시 해 주세요.");
+      return toast("시세를 불러오지 못했습니다. 잠시 뒤 다시 해 주세요.");
     }
     btn.disabled = false;
     btn.textContent = "시세 다시 보기";
@@ -575,7 +575,7 @@
         const x = res[slug];
         return `<tr><td><a href="${MK_SITE + slug}" target="_blank" rel="noopener">${esc(cap(en))}</a></td>
           <td class="p">${x ? `${p(x.sell)} / ${p(x.buy)}` : `<span class="fine">못 불러옴</span>`}</td></tr>`;
-      }).join("")}</tbody></table><div class="fine" style="padding:6px 2px 0">팜 = 가장 싸게 파는 값, 삼 = 가장 비싸게 사는 값. 사고팔기는 마켓에서 직접 해요.</div></div>`;
+      }).join("")}</tbody></table><div class="fine" style="padding:6px 2px 0">팜 = 가장 싸게 파는 값, 삼 = 가장 비싸게 사는 값. 사고팔기는 마켓에서 직접 합니다.</div></div>`;
   }
   function showSheet(on) {
     $("#sheet").hidden = !on;
@@ -661,9 +661,9 @@
       } else if ((v.max || 1) > 1) {
         ctl = `<div class="ctr"><button type="button" data-chore="${esc(v.id)}" data-d="-1" aria-label="하나 빼기">−</button><span class="num">${v.count}/${v.max}</span><button type="button" data-chore="${esc(v.id)}" data-d="1" aria-label="하나 더">+</button></div>`;
       } else {
-        ctl = `<button type="button" class="check-btn ${done ? "on" : ""}" data-chore="${esc(v.id)}" data-d="${done ? -1 : 1}" aria-pressed="${done}" aria-label="${done ? "되돌리기" : "했어요"}"><svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg></button>`;
+        ctl = `<button type="button" class="check-btn ${done ? "on" : ""}" data-chore="${esc(v.id)}" data-d="${done ? -1 : 1}" aria-pressed="${done}" aria-label="${done ? "되돌리기" : "했습니다"}"><svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg></button>`;
       }
-      const extra = v.cycle === "tickets" ? (v.must ? `이번 주에 ${v.must}장은 써야 안 버려져요` : `주 ${v.per}장 · 최대 ${v.cap}장`)
+      const extra = v.cycle === "tickets" ? (v.must ? `이번 주에 ${v.must}장은 써야 안 버려집니다` : `주 ${v.per}장 · 최대 ${v.cap}장`)
         : v.cycle === "hours" ? (v.readyAt ? `${untilText(v.readyAt)} 뒤 다시 가능` : `${hoursOf(v)}시간마다`) : "";
       return `<div class="chore ${done && v.cycle !== "tickets" ? "done" : ""}"><div><b>${esc(v.name)}</b>
         <div class="note">${[v.note, extra].filter(Boolean).map(esc).join(" · ")}</div></div>${ctl}</div>`;
@@ -682,7 +682,7 @@
         const done = list.filter((v) => v.count >= (v.max || 1)).length;
         return `<h3>${label} <span class="fine">${done}/${list.length}${reset ? ` · ${untilText(reset)} 뒤 초기화` : ""}</span></h3>${list.map(row).join("")}`;
       }).join("")}
-      <p class="fine">항목 추가·수정·졸업은 PC 프로그램의 숙제 탭에서 해요. 바꾸면 여기에도 맞춰져요.</p>`;
+      <p class="fine">항목 추가·수정·졸업은 PC 프로그램의 숙제 탭에서 합니다. 바꾸면 여기에도 맞춰집니다.</p>`;
   }
   function bumpChore(id, delta) {
     const d = S.data.chores;
@@ -714,7 +714,7 @@
     else n[key] = !n[key];
     if (n.deepDone) n.deepArchimedea = true;
     if (n.temporalDone) n.temporalArchimedea = true;
-    if (n.netracell + 2 * n.deepArchimedea + 2 * n.temporalArchimedea > 5) return toast("탐색 펄스가 모자라요 (주 5개)", "warn");
+    if (n.netracell + 2 * n.deepArchimedea + 2 * n.temporalArchimedea > 5) return toast("탐색 펄스가 모자랍니다 (주 5개)", "warn");
     d.pulses = n;
     d.t = Date.now();
     changed();
@@ -754,13 +754,13 @@
     const el = $("#world");
     if (!W.loaded) { el.innerHTML = `<div class="empty">불러오는 중…</div>`; return; }
     if (!W.data) {
-      el.innerHTML = `<div class="card"><b>월드 정보를 받지 못했어요.</b><p class="fine">인터넷 연결을 확인하고 잠시 뒤 다시 열어 주세요.${W.error ? `<br>${esc(W.error)}` : ""}</p></div>`;
+      el.innerHTML = `<div class="card"><b>월드 정보를 받지 못했습니다.</b><p class="fine">인터넷 연결을 확인하고 잠시 뒤 다시 열어 주세요.${W.error ? `<br>${esc(W.error)}` : ""}</p></div>`;
       return;
     }
     const d = W.data, now = Date.now();
     const age = now - W.at;
     const head = `<div class="w-age ${age > 30 * 60000 ? "old" : ""}">${ago(W.at)} 받은 정보${age > 30 * 60000
-      ? " · 새로 받지 못해서 오래됐어요 (끝난 것은 빼고 보여 줘요)" : ""}</div>`;
+      ? " · 새로 받지 못해서 오래되었습니다 (끝난 것은 빼고 보여 줍니다)" : ""}</div>`;
     // 균열
     const fis = (d.fissures || []).filter((f) => f.expiry > now);
     const pick = { normal: (f) => !f.hard && !f.storm, hard: (f) => f.hard, storm: (f) => f.storm };
@@ -773,7 +773,7 @@
         <span class="tag">${esc(f.enemy)}</span><span class="w-time">${until(f.expiry)}</span></div>`;
     }).join("");
     const fisHtml = `<div class="seg small" id="fisSeg">${kinds.map(([k, l]) => `<button type="button" data-fis="${k}" class="${W.kind === k ? "on" : ""}">${l}<span class="n">${fis.filter(pick[k]).length}</span></button>`).join("")}</div>
-      <div class="w-list">${fl || `<div class="fine" style="padding:10px 2px">${age > 30 * 60000 ? "정보가 오래돼서 지금 열린 균열을 알 수 없어요." : "지금은 열린 균열이 없어요."}</div>`}</div>`;
+      <div class="w-list">${fl || `<div class="fine" style="padding:10px 2px">${age > 30 * 60000 ? "정보가 오래돼서 지금 열린 균열을 알 수 없습니다." : "지금은 열린 균열이 없습니다."}</div>`}</div>`;
     // 중재: 받은 일정에서 지금 것을 고른다
     const a = d.arbitration || {};
     const arbs = [a.current, ...(a.next || [])].filter(Boolean);
@@ -792,27 +792,27 @@
         ${nexts.map(arbLine).join("")}
         ${best.length ? `<div class="arb-best"><div class="arb-best-h">다음 S·A 티어</div>${best.map(arbLine).join("")}</div>` : ""}
         ${cur.tier ? `<div class="arb-note">티어: arbi.guide 기준 비투스 정수 효율 (S가 가장 좋음)</div>` : ""}`
-      : `<div class="fine">지금 중재 정보가 없어요.</div>`;
+      : `<div class="fine">지금 중재 정보가 없습니다.</div>`;
     // 얼럿
     const alerts = (d.alerts || []).filter((x) => x.expiry > now);
     const alHtml = alerts.length ? alerts.map((x) => `<div class="w-row col"><div><b>${esc(x.mission)}</b> · ${esc(x.node)} <span class="tag">${esc(x.faction)}${x.levels ? ` ${esc(x.levels)}` : ""}</span></div>
         <div class="reward">${(x.rewards || []).map(esc).join(", ") || "보상 정보 없음"}</div><div class="w-time">${until(x.expiry)}</div></div>`).join("")
-      : `<div class="fine">지금은 얼럿이 없어요.</div>`;
+      : `<div class="fine">지금은 얼럿이 없습니다.</div>`;
     const s = d.sortie && d.sortie.expiry > now ? d.sortie : null;
     const soHtml = s ? `<div class="big"><b>${esc(s.boss)}</b>${s.faction ? ` <span class="tag">${esc(s.faction)}</span>` : ""}</div>
         <ol class="stages">${s.missions.map((m) => `<li><b>${esc(m.mission)}</b> · ${esc(m.node)}<div class="fine">${esc(m.modifier)}</div></li>`).join("")}</ol>`
-      : `<div class="fine">출격 정보가 없어요.</div>`;
+      : `<div class="fine">출격 정보가 없습니다.</div>`;
     const ar = d.archon && d.archon.expiry > now ? d.archon : null;
     const arHtml = ar ? `<div class="big"><b>${esc(ar.boss)}</b></div><ol class="stages">${ar.missions.map((m) => `<li><b>${esc(m.mission)}</b> · ${esc(m.node)}</li>`).join("")}</ol>`
-      : `<div class="fine">집정관 사냥 정보가 없어요.</div>`;
+      : `<div class="fine">집정관 사냥 정보가 없습니다.</div>`;
     const b = d.baro;
-    let baHtml = `<div class="fine">바로 키티어 정보가 없어요.</div>`, baSub = "";
+    let baHtml = `<div class="fine">바로 키티어 정보가 없습니다.</div>`, baSub = "";
     if (b && b.expiry > now) {
       if (b.activation > now) {
         baHtml = `<div class="big">${until(b.activation)} 뒤 도착 <span class="tag">${esc(b.location)}</span></div><div class="fine">도착: ${esc(clock(b.activation))}</div>`;
       } else {
         baSub = `떠나기까지 ${until(b.expiry)}`;
-        baHtml = `<div class="big">지금 와 있어요 · <b>${esc(b.location)}</b></div>
+        baHtml = `<div class="big">지금 와 있습니다 · <b>${esc(b.location)}</b></div>
           <table class="src baro"><tbody>${(b.items || []).map((i) => `<tr><td>${esc(i.name)}</td><td class="p">${i.ducats ?? ""}${i.ducats ? " 두캇" : ""}${i.credits ? ` · ${num(i.credits)}` : ""}</td></tr>`).join("")}</tbody></table>`;
       }
     }
@@ -1002,11 +1002,11 @@
   function ntHtml(it) {
     const when = `<time>${ago(it.at)}</time>`;
     let label, sub;
-    if (it.kind === "accepted") { label = `<span class="tag ok">채택</span>`; sub = "내 답이 채택됐어요"; }
-    else if (it.kind === "bug") { label = `<span class="tag b-bug">버그 신고</span>`; sub = `${esc(it.lastWho)} 님이 올렸어요`; }
+    if (it.kind === "accepted") { label = `<span class="tag ok">채택</span>`; sub = "내 답이 채택되었습니다"; }
+    else if (it.kind === "bug") { label = `<span class="tag b-bug">버그 신고</span>`; sub = `${esc(it.lastWho)} 님이 올렸습니다`; }
     else if (it.kind === "edited") {
       label = `<span class="tag pin">내 글 수정됨</span>`;
-      sub = `관리자 <b>${esc(it.lastWho)}</b> 님이 내 글을 수정했어요 · ${esc(editText(it.changes))}`;
+      sub = `관리자 <b>${esc(it.lastWho)}</b> 님이 내 글을 수정했습니다 · ${esc(editText(it.changes))}`;
     }
     else {
       label = `<span class="tag ${it.mine ? "pin" : ""}">${it.mine ? "내 글" : "댓글 단 글"}</span>`;
@@ -1026,10 +1026,10 @@
   function renderNotifySheet() {
     const news = newsNew(), n = N.items.length + (news ? 1 : 0);
     $("#sheetBody").innerHTML = `<div class="sh-row"><h2>알림</h2><button class="close" type="button" data-act="close" aria-label="닫기">×</button></div>
-      <div class="nt-list">${n ? (news ? newsNtHtml() : "") + N.items.map(ntHtml).join("") : `<div class="empty">${N.error ? esc(N.error) : N.loading && !N.raw ? "확인하는 중…" : "새 알림이 없어요."}</div>`}</div>
+      <div class="nt-list">${n ? (news ? newsNtHtml() : "") + N.items.map(ntHtml).join("") : `<div class="empty">${N.error ? esc(N.error) : N.loading && !N.raw ? "확인하는 중…" : "새 알림이 없습니다."}</div>`}</div>
       ${n ? `<div class="links"><button class="btn small" type="button" data-act="nt-all">모두 읽음</button></div>` : ""}
       <p class="fine">알려 주는 것: 내 글·내가 댓글 단 글의 새 댓글, 내 답 채택, 관리자가 내 글을 수정함${C.admin ? ", 새 버그 신고(관리자)" : ""}, 안 읽은 업데이트 소식.
-        앱을 열었을 때 확인해요 (앱을 닫아 두면 휴대폰 알림은 오지 않아요). 공지는 목록에서 안 읽은 것만 표시해요.</p>`;
+        앱을 열었을 때 확인합니다 (앱을 닫아 두면 휴대폰 알림은 오지 않습니다). 공지는 목록에서 안 읽은 것만 표시합니다.</p>`;
   }
   function openNotifySheet() {
     const sh = $("#sheet");
@@ -1041,7 +1041,10 @@
   }
 
   // ------------------------------------------------------------------ 커뮤니티 (PC 프로그램과 같은 서버·같은 글)
-  const BOARD_KO = { build: "빌드", qna: "질문·답변", tips: "공략·팁", bug: "버그 신고", give: "나눔" };
+  const BOARD_KO = { build: "빌드", qna: "질문·답변", tips: "공략·팁", bug: "버그 신고", give: "나눔", idea: "건의", free: "자유" };
+  // 게시판 맨 위 안내 (설정 v15: idea = 건의함, free = 자유게시판)
+  const BOARD_GUIDE = { idea: "필요한 기능이나 추가했으면 하는 것이 있다면 여기 적어 주세요. 버그는 '버그 신고'에 올려 주세요.",
+    free: "워프레임 이야기든 잡담이든 자유롭게 적는 곳입니다." };
   const POST_COLS = "id,created_at,updated_at,board,author,author_mr,author_id,is_admin,title,body,item_key,item_name,slot,"
     + "mods,arcanes,shards,forma,link,likes,comment_count,pinned,solved,image_count,file_count";
   const COMMENT_COLS = "id,post_id,created_at,author,author_mr,author_id,is_admin,body,accepted";
@@ -1059,9 +1062,9 @@
     try {
       r = await fetch(`${restUrl()}/${path}?${qs}`, { headers: { apikey: META.supabase.key, Accept: "application/json" } });
     } catch {
-      throw new Error("서버에 연결하지 못했어요. 인터넷 연결을 확인해 주세요.");
+      throw new Error("서버에 연결하지 못했습니다. 인터넷 연결을 확인해 주세요.");
     }
-    if (!r.ok) throw new Error(`글을 불러오지 못했어요 (HTTP ${r.status})`);
+    if (!r.ok) throw new Error(`글을 불러오지 못했습니다 (HTTP ${r.status})`);
     return r.json();
   }
   const isoAgo = (iso) => ago(Date.parse(iso));
@@ -1069,8 +1072,10 @@
     if (!C.myId && LOGIN) C.myId = (await sha256(LOGIN.secret)).slice(0, 16);
     return C.myId;
   }
+  let postSeq = 0;  // 게시판을 바꾸면 늦게 온 예전 목록은 버림
   async function loadPosts(reset = true) {
-    if (C.loading) return;
+    if (C.loading && !reset) return;
+    const seq = ++postSeq;
     C.loading = true;
     if (reset) { C.posts = []; C.more = false; }
     const order = C.sort === "likes" ? "likes.desc,created_at.desc" : "created_at.desc";
@@ -1090,12 +1095,14 @@
         add.forEach((p) => { p.liked = set.has(p.id); });
       }
       add.forEach((p) => { p.mine = p.author_id === me; });
+      if (seq !== postSeq) return;
       C.posts = C.posts.concat(add);
       C.error = "";
     } catch (e) {
+      if (seq !== postSeq) return;
       C.error = e.message;
     } finally {
-      C.loading = false;
+      if (seq === postSeq) C.loading = false;
     }
     if (ui.view === "community") renderPosts();
   }
@@ -1126,10 +1133,11 @@
     $$("#boardChips button").forEach((b) => b.classList.toggle("on", b.dataset.b === C.board));
     $$("#sortSeg button").forEach((b) => b.classList.toggle("on", b.dataset.v === C.sort));
     const el = $("#posts");
-    if (C.error && !C.posts.length) { el.innerHTML = `<div class="empty">${esc(C.error)}</div>`; return; }
-    if (!C.posts.length) { el.innerHTML = `<div class="empty">${C.loading ? "불러오는 중…" : "글이 없어요."}</div>`; return; }
+    const guide = BOARD_GUIDE[C.board] ? `<div class="card board-guide">${BOARD_GUIDE[C.board]}</div>` : "";
+    if (C.error && !C.posts.length) { el.innerHTML = guide + `<div class="empty">${esc(C.error)}</div>`; return; }
+    if (!C.posts.length) { el.innerHTML = guide + `<div class="empty">${C.loading ? "불러오는 중…" : "글이 없습니다."}</div>`; return; }
     const nread = nState().nread;
-    el.innerHTML = C.posts.map((p) => {
+    el.innerHTML = guide + C.posts.map((p) => {
       const nNew = N.byPost[p.id] || 0, newBug = N.bugs.has(p.id), newNotice = p.pinned && !nread[p.id];
       const unread = (newNotice ? `<span class="tag unread notice">새 공지</span>` : "")
         + (nNew ? `<span class="tag unread">새 ${p.board === "qna" ? "답변" : "댓글"} ${nNew}</span>` : "") + (newBug ? `<span class="tag unread">새 신고</span>` : "");
@@ -1179,7 +1187,7 @@
     try {
       await loadTags();
       const rows = await rest("posts", { select: POST_COLS, id: "eq." + id });
-      if (!rows.length) { $("#sheetBody").innerHTML = `<div class="empty">지워진 글이에요.</div>`; return; }
+      if (!rows.length) { $("#sheetBody").innerHTML = `<div class="empty">지워진 글입니다.</div>`; return; }
       const p = rows[0];
       const me = await myId();
       const [imgs, comments, liked, files, edits] = await Promise.all([
@@ -1223,7 +1231,7 @@
       ${p.images.length ? `<div class="p-imgs">${p.images.map((src, i) => `<img src="${src}" alt="사진 ${i + 1}" data-zoom loading="lazy">`).join("")}</div>` : ""}
       ${p.board === "build" && md ? buildHtml(p, md) : ""}
       ${p.body ? `<div class="p-body">${esc(p.body)}</div>` : ""}
-      ${files.length ? `<h3>첨부 기록 ${files.length}개</h3><div class="dbox fine">${files.map((f) => esc(f.name)).join(" · ")}<br>기록 파일은 PC 프로그램에서 받을 수 있어요.</div>` : ""}
+      ${files.length ? `<h3>첨부 기록 ${files.length}개</h3><div class="dbox fine">${files.map((f) => esc(f.name)).join(" · ")}<br>기록 파일은 PC 프로그램에서 받을 수 있습니다.</div>` : ""}
       ${p.link ? `<div class="links"><a class="btn small" href="${esc(p.link)}" target="_blank" rel="noopener">참고 링크 ↗</a></div>` : ""}
       ${history}
       <h3>${p.board === "qna" ? "답변" : "댓글"} ${comments.length}</h3>
@@ -1231,13 +1239,13 @@
           <div class="p-foot">${authorLine(c)} · ${isoAgo(c.created_at)}${c.accepted ? ` <span class="tag ok">채택</span>` : ""}<span class="sp"></span>
             ${owner && p.board === "qna" && !c.accepted ? `<button type="button" class="linkish" data-act="accept">채택</button>` : ""}
             ${c.mine || C.admin ? `<button type="button" class="linkish" data-act="del-cmt">지우기</button>` : ""}</div>
-          <div class="c-body">${esc(c.body)}</div></div>`).join("") || `<div class="fine">아직 ${p.board === "qna" ? "답변" : "댓글"}이 없어요.</div>`}</div>
+          <div class="c-body">${esc(c.body)}</div></div>`).join("") || `<div class="fine">아직 ${p.board === "qna" ? "답변" : "댓글"}이 없습니다.</div>`}</div>
       <form class="cmt-form" id="cmtForm"><textarea name="body" rows="2" maxlength="2000" placeholder="${p.board === "qna" ? "답변 남기기" : "댓글 남기기"}"></textarea>
         <button class="btn primary" type="submit">달기</button></form>`;
   }
   function author() {
     const s = S.data?.snapshot;
-    if (!s?.name) { toast("PC에서 게임 동기화를 한 번 해야 글을 쓸 수 있어요 (닉네임·MR이 필요해요).", "warn", 5000); return null; }
+    if (!s?.name) { toast("게임 기록을 한 번 불러와야 글을 쓸 수 있습니다 (내 정보 → [게임 기록 불러오기], 닉네임·MR이 필요합니다).", "warn", 5000); return null; }
     return { name: s.name, mr: Math.max(0, Math.min(99, Number(s.mr) || 0)) };
   }
   async function postAct(act, btn) {
@@ -1255,10 +1263,10 @@
         return;
       }
       if (act === "del-post") {
-        if (!btn.dataset.armed) { btn.dataset.armed = "1"; btn.textContent = "한 번 더 누르면 지워요"; return; }
+        if (!btn.dataset.armed) { btn.dataset.armed = "1"; btn.textContent = "한 번 더 누르면 지웁니다"; return; }
         await rpc("wf_delete_post", { p_id: p.id, p_secret: LOGIN.secret });
         showSheet(false);
-        toast("글을 지웠어요.", "ok");
+        toast("글을 지웠습니다.", "ok");
         loadPosts(true);
         return;
       }
@@ -1339,7 +1347,7 @@
     try {
       await loadImg($("#cropImg").src = CR.url || C.imgs[i]);
     } catch {
-      toast("사진을 읽지 못했어요.", "warn");
+      toast("사진을 읽지 못했습니다.", "warn");
       closeCrop();
       return;
     }
@@ -1365,7 +1373,7 @@
     if (b.x <= 0.001 && b.y <= 0.001 && b.w >= 0.999 && b.h >= 0.999) return closeCrop();  // 안 자름
     const sx = Math.round(b.x * W), sy = Math.round(b.y * H);
     const d = encodeJpeg(img, sx, sy, Math.max(1, Math.min(W - sx, Math.round(b.w * W))), Math.max(1, Math.min(H - sy, Math.round(b.h * H))));
-    if (!d) toast("사진을 자르지 못했어요.", "warn");
+    if (!d) toast("사진을 자르지 못했습니다.", "warn");
     else {
       C.imgs[CR.i] = d;
       C.srcs[CR.i] = null;  // 다시 자르면 자른 사진에서
@@ -1419,11 +1427,11 @@
   async function modSet() {
     if (!MS) {
       const r = await fetch("data/modset.json");
-      if (!r.ok) throw new Error("모드 목록을 불러오지 못했어요. 인터넷 연결을 확인해 주세요.");
+      if (!r.ok) throw new Error("모드 목록을 불러오지 못했습니다. 인터넷 연결을 확인해 주세요.");
       const d = await r.json();
       // 리벤 모드: 무기마다 옵션·수용량이 달라서 하나로 (PC share.mod_data 와 같음)
       if (!d.mods.some((m) => m.n === "Riven Mod")) {
-        d.mods.push({ n: "Riven Mod", k: "리벤 모드", g: "riven", r: "riven", p: "", m: 8, d: 10, s: "무기마다 옵션이 다른 리벤 모드 (수용량은 대략 18로 계산해요)" });
+        d.mods.push({ n: "Riven Mod", k: "리벤 모드", g: "riven", r: "riven", p: "", m: 8, d: 10, s: "무기마다 옵션이 다른 리벤 모드 (수용량은 대략 18로 계산합니다)" });
       }
       MS = { ...d, byN: new Map(d.mods.map((m) => [m.n, m])), arcN: new Map(d.arcanes.map((a) => [a.n, a])) };
     }
@@ -1529,15 +1537,17 @@
     $("#wBodyLabel").textContent = isBuild ? "설명" : "내용";
     const f = $("#writeForm");
     f.title.placeholder = isBuild ? "예: 스포어 강철의 길 빌드" : WR.board === "qna" ? "예: 쿠바 빨리 모으는 법?"
-      : WR.board === "bug" ? "예: 휴대폰에서 숙제 체크가 안 맞아요" : WR.board === "give" ? "예: 쿠바 브라모 리벤 나눔해요"
+      : WR.board === "bug" ? "예: 휴대폰에서 숙제 체크가 안 맞습니다" : WR.board === "give" ? "예: 쿠바 브라모 리벤 나눔합니다"
+      : WR.board === "idea" ? "예: 숙제 목록에 서킷도 넣어 주세요" : WR.board === "free" ? "예: 오늘 리벤 대박 났습니다"
       : "예: 집정관 사냥 빠르게 도는 법";
     f.body.placeholder = isBuild ? "어떻게 쓰는지, 어디서 쓰기 좋은지, 대체 모드 등"
-      : WR.board === "qna" ? "궁금한 걸 자세히 적어 주세요. 답이 달리면 '채택'할 수 있어요."
-      : WR.board === "bug" ? "무엇을 하다가 어떻게 이상했는지 적어 주세요. 화면 캡처도 넣어 주면 좋아요."
+      : WR.board === "qna" ? "궁금한 걸 자세히 적어 주세요. 답이 달리면 '채택'할 수 있습니다."
+      : WR.board === "bug" ? "무엇을 하다가 어떻게 이상했는지 적어 주세요. 화면 캡처도 넣어 주면 좋습니다."
       : WR.board === "give" ? "나눔할 것, 개수, 받는 방법(게임 닉네임 등)을 적어 주세요. 다 나눴으면 글에서 '나눔 완료'를 눌러 주세요."
+      : WR.board === "idea" ? "필요한 기능, 추가했으면 하는 것, 불편한 점을 적어 주세요." : WR.board === "free" ? "자유롭게 적어 주세요."
       : "파밍 루트, 공략 순서, 알아 두면 좋은 것";
-    $("#wNote").textContent = isBuild ? "게임 화면에서 모드 읽기는 PC 프로그램에서만 돼요. 여기서 쓴 글은 PC 커뮤니티에도 그대로 보여요."
-      : "여기서 쓴 글은 PC 커뮤니티에도 그대로 보여요.";
+    $("#wNote").textContent = isBuild ? "게임 화면에서 모드 읽기는 PC 프로그램에서만 됩니다. 여기서 쓴 글은 PC 커뮤니티에도 그대로 보입니다."
+      : "여기서 쓴 글은 PC 커뮤니티에도 그대로 보입니다.";
     if (isBuild) renderBuild();
   }
   function msCell(k) {
@@ -1579,8 +1589,8 @@
       <label class="w-check"><input type="checkbox" id="wReactor" ${WR.reactor ? "checked" : ""}> 리액터·카탈리스트</label></div>
       <div class="bar ${over ? "over" : ""}"><i style="width:${Math.max(0, Math.min(100, (cap.used / Math.max(cap.total, 1)) * 100))}%"></i></div>`;
     $("#wHowto").innerHTML = WR.extra.length
-      ? `<span class="warn-t">예전에 올린 모드 중 ${WR.extra.map((m) => esc(modBy(m.n)?.k || m.n)).join(", ")}: 칸이 모자라 저장할 때 빠져요.</span>`
-      : "칸을 누르면 그 칸에 맞는 모드만 보여요. 극성(포르마)·랭크도 거기서 바꿔요.";
+      ? `<span class="warn-t">예전에 올린 모드 중 ${WR.extra.map((m) => esc(modBy(m.n)?.k || m.n)).join(", ")}: 칸이 모자라 저장할 때 빠집니다.</span>`
+      : "칸을 누르면 그 칸에 맞는 모드만 보입니다. 극성(포르마)·랭크도 거기서 바꿉니다.";
     if (it.slot === "warframe") renderShards();
   }
   function renderShards() {
@@ -1615,8 +1625,8 @@
     const label = (it) => (it.s === "exalted" ? `익절 · ${it.fr?.[1] || ""}` : it.s === "archweapon" && it.w === "아크 근접" ? BSLOT_KO.archmelee : BSLOT_KO[it.s]);
     list.innerHTML = rows.slice(0, 60).map((it) => `<button type="button" class="w-row" data-witem="${esc(it.k)}"><b>${esc(it.ko || it.en)}</b>
       <span>${esc(it.en)} · ${esc(label(it))}${it.w && it.s !== "warframe" ? ` · ${esc(it.w)}` : ""}</span></button>`).join("")
-      + (rows.length > 60 ? `<div class="fine w-empty">${rows.length - 60}개 더 있어요. 이름이나 유형으로 더 추려 주세요.</div>` : "")
-      || `<div class="fine w-empty">찾는 것이 없어요</div>`;
+      + (rows.length > 60 ? `<div class="fine w-empty">${rows.length - 60}개 더 있습니다. 이름이나 유형으로 더 추려 주세요.</div>` : "")
+      || `<div class="fine w-empty">찾는 것이 없습니다</div>`;
   }
   // 칸 고르기 창: 위에는 지금 칸(랭크·극성·빼기), 아래에는 이 칸에 맞는 모드 목록
   function openPick(k) {
@@ -1658,7 +1668,7 @@
     if (!k) return;
     const q = norm($("#wPickQ").value);
     const list = $("#wPickList");
-    const none = `<div class="fine w-empty">찾는 것이 없어요</div>`;
+    const none = `<div class="fine w-empty">찾는 것이 없습니다</div>`;
     if (k.startsWith("arc")) {
       const have = new Set(WR.arcs.filter(Boolean).map((a) => a.n));
       const rows = MS.arcanes.filter((a) => a.g === WR.item.slot && !have.has(a.n) && (!q || norm(a.k).includes(q) || norm(a.n).includes(q))).slice(0, 80);
@@ -1687,7 +1697,7 @@
       $("#wPickQ").value = "";
       renderPick();
       $("#wPickList").scrollTop = 0;
-      toast(`${esc(d.k)} 넣었어요 → ${slotLabel(next)}`, "ok", 1500);
+      toast(`${esc(d.k)} 넣었습니다 → ${slotLabel(next)}`, "ok", 1500);
     } else closePick();
   }
   function pickAct(act) {
@@ -1713,11 +1723,11 @@
     const f = $("#writeForm");
     f.reset();
     Object.assign(WR, { id: edit ? post.id : null, item: null, reactor: true, imgsChanged: false, link: edit ? post.link || "" : "",
-      board: edit ? post.board : ["build", "tips", "bug", "give"].includes(C.board) ? C.board : "qna",
+      board: edit ? post.board : ["build", "tips", "bug", "give", "idea", "free"].includes(C.board) ? C.board : "qna",
       others: edit && !post.mine });  // 관리자가 남의 글을 고침
     const note = $("#wAdminNote");
     note.hidden = !WR.others;
-    if (WR.others) note.textContent = `관리자로 ${post.author} 님의 글을 수정해요. 글쓴이는 그대로이고, 수정 기록이 남고 글쓴이에게 알림이 가요.`;
+    if (WR.others) note.textContent = `관리자로 ${post.author} 님의 글을 수정합니다. 글쓴이는 그대로이고, 수정 기록이 남고 글쓴이에게 알림이 갑니다.`;
     clearBuild();
     C.imgs = edit ? [...(post.images || [])] : [];
     C.srcs = C.imgs.map(() => null);
@@ -1780,9 +1790,9 @@
     let b = { mods: [], arcanes: [], shards: [], forma: 0, link: WR.link };  // 다른 게시판 글을 고칠 때 링크는 그대로
     if (isBuild) {
       if (!WR.item) { toast("워프레임이나 무기를 골라 주세요.", "warn"); return; }
-      if (!MS) { toast("모드 목록을 아직 못 불러왔어요. 잠시 뒤 다시 해 주세요.", "warn"); loadModSet(); return; }
+      if (!MS) { toast("모드 목록을 아직 못 불러왔습니다. 잠시 뒤 다시 해 주세요.", "warn"); loadModSet(); return; }
       const link = f.link.value.trim();
-      if (link && !/^https:\/\//.test(link)) { toast("링크는 https:// 로 시작하는 주소만 넣을 수 있어요.", "warn"); return; }
+      if (link && !/^https:\/\//.test(link)) { toast("링크는 https:// 로 시작하는 주소만 넣을 수 있습니다.", "warn"); return; }
       const sl = WR.item.slot, kind = WR.item.kind || sl;
       b = { mods: fromSlots(WR.slots, WR.pol, kind), arcanes: WR.arcs.filter(Boolean).slice(0, arcCount(kind)).map((x) => ({ n: x.n })),
         shards: sl === "warframe" ? WR.shards.filter((s) => s && s.c && s.s).slice(0, 5).map((s) => ({ c: s.c, s: s.s, t: !!s.t })) : [],
@@ -1809,11 +1819,11 @@
       if (edit ? WR.imgsChanged : C.imgs.length) {
         try {
           await rpc("wf_set_images", { p_id: id, p_secret: LOGIN.secret, p_images: C.imgs.map(imgPart) });
-        } catch (err) { toast(`글은 ${edit ? "수정했" : "올렸"}지만 사진을 못 넣었어요: ${esc(err.message)}`, "warn", 6000); }
+        } catch (err) { toast(`글은 ${edit ? "수정했" : "올렸"}지만 사진을 못 넣었습니다: ${esc(err.message)}`, "warn", 6000); }
       }
       if (!edit) C.board = WR.board;
       closeWriter();
-      toast(edit ? "글을 수정했어요." : "글을 올렸어요!", "ok");
+      toast(edit ? "글을 수정했습니다." : "글을 올렸습니다!", "ok");
       await loadPosts(true);
       openPost(id);
     } catch (err) {
@@ -1843,9 +1853,9 @@
     });
     $("#writeFile").addEventListener("change", async (e) => {
       for (const file of [...e.target.files]) {
-        if (C.imgs.length >= 4) { toast("사진은 4장까지예요.", "warn"); break; }
+        if (C.imgs.length >= 4) { toast("사진은 4장까지입니다.", "warn"); break; }
         const d = await shrink(file);
-        if (d) { C.imgs.push(d); C.srcs.push(file); WR.imgsChanged = true; } else toast("사진을 읽지 못했어요.", "warn");
+        if (d) { C.imgs.push(d); C.srcs.push(file); WR.imgsChanged = true; } else toast("사진을 읽지 못했습니다.", "warn");
       }
       e.target.value = "";
       renderWriterImgs();
@@ -1928,8 +1938,8 @@
       <div class="set-row"><span>버전</span><span>${esc(META.version)} (${esc(META.built)})</span></div>
       <div class="links"><button class="btn primary" type="button" data-act="game-sync" ${GAME.busy ? "disabled" : ""}>${GAME.busy ? "불러오는 중…" : "게임 기록 불러오기"}</button></div>
       ${GAME.msg ? `<p class="fine">${esc(GAME.msg)}</p>` : ""}
-      <p class="fine">마스터리는 워프레임 공식 프로필에서 불러와요 (PC 프로그램의 [동기화]와 같은 정보, 서버 보호를 위해 30분에 한 번).
-        하루 넘게 안 불러왔으면 앱을 열 때 저절로 불러와요. 월드는 서버가 10분마다 새로 받아요.</p>
+      <p class="fine">마스터리는 워프레임 공식 프로필에서 불러옵니다 (PC 프로그램의 [동기화]와 같은 정보, 서버 보호를 위해 30분에 한 번).
+        하루 넘게 안 불러왔으면 앱을 열 때 저절로 불러옵니다. 월드는 서버가 10분마다 새로 받습니다.</p>
       <div class="links"><button class="btn ${newsNew() ? "primary" : ""}" type="button" data-act="news">업데이트 소식${newsNew() ? " (새 소식)" : ""}</button></div>
       <div class="links"><button class="btn" type="button" data-act="refresh">지금 새로 받기</button><button class="btn" type="button" data-act="logout">이 휴대폰에서 연결 끊기</button></div>`;
   }
@@ -1971,29 +1981,29 @@
     const m = $("#loginMsg");
     const say = (t, ok) => { m.hidden = false; m.className = `msg ${ok ? "ok" : ""}`; m.textContent = t; };
     if (!id && !name) return say("게임 닉네임을 넣어 주세요.");
-    if (!window.crypto?.subtle) return say("이 브라우저에서는 연결할 수 없어요. https 주소로 열었는지 확인해 주세요.");
+    if (!window.crypto?.subtle) return say("이 브라우저에서는 연결할 수 없습니다. https 주소로 열었는지 확인해 주세요.");
     $("#loginBtn").disabled = true;
     say("확인하는 중…", true);
     try {
       if (!id) {
         const found = await rpc("wf_find_login", { p_name: name }).catch((err) => {
-          if (err.missing) throw new Error("서버 설정이 아직이라 닉네임으로는 못 들어가요. 24자리 계정 번호로 연결해 주세요.");
+          if (err.missing) throw new Error("서버 설정이 아직이라 닉네임으로는 못 들어갑니다. 24자리 계정 번호로 연결해 주세요.");
           throw err;
         });
         id = findId(found);
-        if (!id) return say("이 닉네임은 아직 등록되지 않았어요. PC 프로그램을 최신 버전으로 업데이트해서 켜 두거나, 한 번만 24자리 계정 번호로 연결해 주세요.");
+        if (!id) return say("이 닉네임은 아직 등록되지 않았습니다. PC 프로그램을 최신 버전으로 업데이트해서 켜 두거나, 한 번만 24자리 계정 번호로 연결해 주세요.");
       }
       const secret = await accountSecret(id, f.pw.value);
       const acct = await accountHash(id);
       const r = await rpc("wf_check_login", { p_secret: secret, p_account: acct });
       const why = {
-        wrong: "비밀번호가 달라요. PC에서 정한 비밀번호를 넣어 주세요.",
-        none: "이 계정은 아직 비밀번호를 정하지 않았어요. PC 프로그램의 ⋯ → 여러 PC에서 쓰기에서 먼저 정해 주세요.",
-        reset: "관리자가 비밀번호를 초기화했어요. PC에서 새 비밀번호를 정한 뒤 다시 해 주세요.",
-        locked: "비밀번호를 여러 번 틀려서 잠시 막혔어요. 10분 뒤 다시 해 주세요.",
+        wrong: "비밀번호가 다릅니다. PC에서 정한 비밀번호를 넣어 주세요.",
+        none: "이 계정은 아직 비밀번호를 정하지 않았습니다. PC 프로그램의 ⋯ → 여러 PC에서 쓰기에서 먼저 정해 주세요.",
+        reset: "관리자가 비밀번호를 초기화했습니다. PC에서 새 비밀번호를 정한 뒤 다시 해 주세요.",
+        locked: "비밀번호를 여러 번 틀려서 잠시 막혔습니다. 10분 뒤 다시 해 주세요.",
         bad: "계정 번호나 비밀번호를 확인해 주세요.",
       }[r];
-      if (r !== "ok") return say(why || "연결하지 못했어요.");
+      if (r !== "ok") return say(why || "연결하지 못했습니다.");
       f.pw.value = "";
       loginDone({ id, secret, acct, ...(name ? { name, reg: 1 } : {}) });
     } catch (err) {
@@ -2039,8 +2049,8 @@
     if (!SIGNUP) return;
     const pw = f.pw.value;
     if (pw.normalize("NFC").trim().length < 6) return say("비밀번호는 6자 이상으로 정해 주세요.");
-    if (pw !== f.pw2.value) return say("두 비밀번호가 달라요. 같게 넣어 주세요.");
-    if (!window.crypto?.subtle) return say("이 화면에서는 연결할 수 없어요.");
+    if (pw !== f.pw2.value) return say("두 비밀번호가 다릅니다. 같게 넣어 주세요.");
+    if (!window.crypto?.subtle) return say("이 화면에서는 연결할 수 없습니다.");
     $("#signupBtn").disabled = true;
     say("확인하는 중…", true);
     try {
@@ -2052,9 +2062,9 @@
         await rpc("wf_link_account", { p_old: secret, p_new: secret, p_account: acct, p_name: name });
       } else if (r !== "ok") {
         return say({
-          wrong: "이 계정은 이미 다른 비밀번호를 정해 뒀어요. 처음 정한 비밀번호를 넣어 주세요. 잊어버렸다면 관리자에게 초기화를 부탁하세요.",
-          locked: "비밀번호를 여러 번 틀려서 잠시 막혔어요. 10분 뒤 다시 해 주세요.",
-        }[r] || "연결하지 못했어요.");
+          wrong: "이 계정은 이미 다른 비밀번호를 정해 뒀습니다. 처음 정한 비밀번호를 넣어 주세요. 잊어버렸다면 관리자에게 초기화를 부탁하세요.",
+          locked: "비밀번호를 여러 번 틀려서 잠시 막혔습니다. 10분 뒤 다시 해 주세요.",
+        }[r] || "연결하지 못했습니다.");
       }
       let reg = 0;
       if (name) reg = await rpc("wf_set_login", { p_secret: secret, p_account_id: id, p_name: name }).then((ok) => (ok === false ? "taken" : 1)).catch(() => 0);
@@ -2080,7 +2090,7 @@
     renderBell();
     $("#bellBtn").hidden = true;
     banner("");
-    showLogin("연결을 끊었어요.");
+    showLogin("연결을 끊었습니다.");
   }
 
   // ------------------------------------------------------------------ 시작
@@ -2177,7 +2187,7 @@
       ITEMS = items.items;
       BYKEY = Object.fromEntries(ITEMS.map((it) => [it.k, it]));
     } catch {
-      document.body.innerHTML = `<p style="padding:24px">데이터를 불러오지 못했어요. 인터넷 연결을 확인하고 새로 고침해 주세요.</p>`;
+      document.body.innerHTML = `<p style="padding:24px">데이터를 불러오지 못했습니다. 인터넷 연결을 확인하고 새로 고침해 주세요.</p>`;
       return;
     }
     bind();

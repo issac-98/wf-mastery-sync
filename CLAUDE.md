@@ -11,8 +11,9 @@
 - **커뮤니티·동기화**: Supabase(PostgREST) — 공개(publishable) 키만 쓰고, 쓰기는 전부 `supabase/setup.sql`의 `wf_…` 함수(SECURITY DEFINER)로.
 - **휴대폰 웹앱**: `docs/` (GitHub Pages: `main` 브랜치 `/docs`, 주소 https://issac-98.github.io/wf-mastery-sync/).
   PC와 같은 비밀번호로 연결해 컬렉션·체크·숙제·월드·커뮤니티·알림을 쓴다. 빌드 도구 없음(순수 HTML/JS/CSS).
-- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.17.3), Supabase 설정 **v14** (`supabase/setup.sql` 맨 위).
-- UI·주석·커밋 설명은 한국어. 화면 문구는 쉬운 존댓말("~해요"), 컴퓨터를 잘 모르는 친구도 쓰게 선택지는 적게.
+- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.18.0), Supabase 설정 **v15** (`supabase/setup.sql` 맨 위).
+- UI·주석·커밋 설명은 한국어. 화면 문구는 "~입니다·~됩니다"(2.18.0부터, 사용자가 "~해요"는 AI 같다고 함), 부탁은 "~해 주세요"·"~하세요" 그대로.
+  디스코드 봇 `/다운로드` 맨 아래 줄 "문제나 버그가 있으면 양윤석한테 카톡하셈"은 사용자가 정한 문구라 그대로. 컴퓨터를 잘 모르는 친구도 쓰게 선택지는 적게.
 
 ## 명령 (윈도우)
 
@@ -153,6 +154,14 @@ python tools\build_exalted.py <export-plus 폴더> <WFCD json 폴더>  :: data\e
     처음엔 '이 출처 허용' 설정으로 보내고 `onResume`에서 이어서 → FileProvider(`${applicationId}.files`, `res/xml/files.xml`)로 설치 화면.
     `versionCode`는 `versionName`에서 계산(1.1.0 → 10100) — 덮어 설치하려면 숫자가 올라가야 함. 1.0.0(versionCode 1)에서도 올라감.
     1.0.0 은 받기 = 브라우저라서 1.1.0 으로 갈 때만 예전 방식.
+
+- 2.18.0 (설정 v15, 안드로이드 1.1.1):
+  - 건의함(board `idea`)·자유게시판(`free`): `_wf_check_post` 허용 목록에 추가, PC `share.BOARDS`·`builds.js`·`index.html`,
+    휴대폰 `docs/app.js`·`index.html`. 게시판을 고르면 목록 맨 위에 안내(`BOARD_GUIDE`). 예전 버전에서는 이름표 없이 '전체'에만 보임.
+    **v15 SQL을 실행하기 전에는 이 두 게시판에 글을 못 올림** ('알 수 없는 게시판').
+  - 화면 문구 전체를 ~입니다 말투로 (PC·휴대폰·안드로이드·SQL 오류·Edge Function·얻는 법 자료 `acq_extra.json`·`weapons_catalog.json`·`exalted.json`).
+    게임 공식 번역(`world.json`)은 그대로. 코드가 오류 글자로 판단하는 곳은 '설정'·'게시판'·'30개' 같은 낱말만 봐서 끝말이 바뀌어도 괜찮음.
+  - 게시판을 빨리 바꾸면 늦게 온 예전 목록이 덮어쓰던 것 고침 (PC `feed.seq`, 휴대폰 `postSeq`).
 
 ## 그다음 작업 순서 (사용자와 정함, 2026-12-01)
 

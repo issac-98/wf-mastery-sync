@@ -109,7 +109,7 @@ async function edit(it: Record<string, any>, { payload, file }: Out) {
   if (file) fd.append("files[0]", file, payload.attachments[0].filename);
   await fetch(url, { method: "PATCH", body: fd });
 }
-const fail = (e: unknown): Out => ({ payload: { content: `빌드를 찾다가 문제가 생겼어요: ${String((e as Error)?.message || e)}` }, file: null });
+const fail = (e: unknown): Out => ({ payload: { content: `빌드를 찾다가 문제가 생겼습니다: ${String((e as Error)?.message || e)}` }, file: null });
 
 // /빌드: 부른 사람에게만 보이는 답 + [채널에 올리기] 버튼
 // (디스코드는 3초 안에 첫 답을 기다림 → 먼저 '생각 중', 다 찾으면 고침)
@@ -119,7 +119,7 @@ async function answer(it: Record<string, any>) {
   try {
     const [rows, md] = await Promise.all([search(q), mods()]);
     if (!rows.length) {
-      out = { payload: { content: `'${clean(q)}' 빌드를 아직 못 찾았어요. PC·휴대폰 커뮤니티에서 빌드를 올려 주세요!\n${SITE}` }, file: null };
+      out = { payload: { content: `'${clean(q)}' 빌드를 아직 찾지 못했습니다. PC·휴대폰 커뮤니티에 빌드를 올려 주세요!\n${SITE}` }, file: null };
     } else {
       out = await render(rows[0], md, rows.slice(1));
       out.payload.components = [{
@@ -142,7 +142,7 @@ async function share(it: Record<string, any>, id: string) {
       mods(),
     ]);
     if (!rows.length) {
-      out = { payload: { content: "그 빌드 글이 지워졌어요." }, file: null };
+      out = { payload: { content: "그 빌드 글은 삭제되었습니다." }, file: null };
     } else {
       out = await render(rows[0], md, []);
       const who = it.member?.user?.id ?? it.user?.id;
@@ -188,16 +188,17 @@ async function download(it: Record<string, any>) {
       link("휴대폰 웹", SITE, "🌐"),
     ];
     const lines = [
-      pc ? `**💻 PC 프로그램 v${pc.ver}** (${pc.mb}MB)\nzip을 풀고 \`wf-mastery-sync.exe\`를 켜면 돼요. 한 번 깔면 새 버전은 프로그램이 알려 줘요.`
-        : "**💻 PC 프로그램**\n릴리스 페이지에서 `…-windows.zip`을 받아 주세요.",
-      apk ? `**📱 안드로이드 앱 v${apk.ver}** (${apk.mb}MB)\nAPK를 받아서 설치해요. '출처를 알 수 없는 앱' 허용을 물어보면 허용해 주세요.`
-        : "**📱 안드로이드 앱**\n아직 준비 중이에요. 그동안은 휴대폰 웹을 써 주세요.",
-      "**🌐 휴대폰 웹**\n브라우저로 열고 PC에서 정한 게임 닉네임 + 비밀번호로 로그인해요. (홈 화면에 추가하면 앱처럼 써요)",
+      pc ? `**💻 PC 프로그램 v${pc.ver}** (${pc.mb}MB)\nzip을 풀고 \`wf-mastery-sync.exe\`를 실행하면 됩니다. 한 번 설치하면 새 버전은 프로그램이 알려 줍니다.`
+        : "**💻 PC 프로그램**\n릴리스 페이지에서 `…-windows.zip`을 받으면 됩니다.",
+      apk ? `**📱 안드로이드 앱 v${apk.ver}** (${apk.mb}MB)\nAPK를 받아서 설치하면 됩니다. '출처를 알 수 없는 앱' 허용을 물어보면 허용하면 됩니다.`
+        : "**📱 안드로이드 앱**\n아직 준비 중입니다. 그동안은 휴대폰 웹을 사용하면 됩니다.",
+      "**🌐 휴대폰 웹**\n브라우저로 열고 게임 닉네임 + 비밀번호로 로그인하면 됩니다. (홈 화면에 추가하면 앱처럼 쓸 수 있습니다)",
+      "문제나 버그가 있으면 양윤석한테 카톡하셈",
     ];
     out = { payload: { embeds: [{ title: "워프레임 도우미 받기", url: RELEASES, color: 0x4f8cff, description: lines.join("\n\n") }],
       components: [{ type: 1, components: buttons }] }, file: null };
   } catch (e) {
-    out = { payload: { content: `최신 버전을 확인하지 못했어요 (${String((e as Error)?.message || e)}).\n받는 곳: ${RELEASES}\n휴대폰 웹: ${SITE}` }, file: null };
+    out = { payload: { content: `최신 버전을 확인하지 못했습니다 (${String((e as Error)?.message || e)}).\n받는 곳: ${RELEASES}\n휴대폰 웹: ${SITE}` }, file: null };
   }
   await edit(it, out);
 }
@@ -238,5 +239,5 @@ Deno.serve(async (req) => {
     EdgeRuntime.waitUntil(share(it, cid.slice(6)));
     return json({ type: 5 });  // 채널에 새 메시지 (모두에게 보임)
   }
-  return json({ type: 4, data: { content: "모르는 명령이에요.", flags: 64 } });
+  return json({ type: 4, data: { content: "알 수 없는 명령입니다.", flags: 64 } });
 });

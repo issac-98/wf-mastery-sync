@@ -95,7 +95,7 @@ class WfLoginActivity : ComponentActivity() {
         val hint = TextView(this).apply {
             setTextColor(Color.parseColor("#9aa3b2"))
             textSize = 12f
-            text = "워프레임 홈페이지에 로그인하면 자동으로 닫혀요"
+            text = "워프레임 홈페이지에 로그인하면 자동으로 닫힙니다"
         }
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(host); addView(hint) }
         bar.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))

@@ -38,7 +38,7 @@ DEFAULT_ITEMS = [
     {"id": "acrithis-kuva", "name": "아크리티스: 쿠바 5,000", "cycle": "weekly", "max": 1, "group": "exchange",
      "note": "두비리 · 파토스 클램프"},
     {"id": "binjuryeong", "name": "빙주령 미션", "cycle": "tickets", "perWeek": 3, "cap": 6, "max": 1, "group": "mission",
-     "note": "나린의 검 업데이트 · 입장권 주 3장, 안 쓰면 최대 6장까지 쌓여요", "canGraduate": True, "col": "side"},
+     "note": "나린의 검 업데이트 · 입장권 주 3장, 안 쓰면 최대 6장까지 쌓입니다", "canGraduate": True, "col": "side"},
     {"id": "kahl", "name": "칼의 주둔지", "cycle": "weekly", "max": 1, "group": "mission",
      "note": "드리프터 캠프 · 칼 상점을 다 사면 졸업", "canGraduate": True},
     {"id": "circuit", "name": "서킷 (일반): 워프레임 부품", "cycle": "weekly", "max": 1, "group": "mission",
@@ -252,7 +252,7 @@ def bump(item_id: str, delta: int) -> dict:
         d = _load()
         it = next((x for x in d["items"] if x["id"] == item_id), None)
         if not it:
-            raise ValueError("없는 항목이에요")
+            raise ValueError("없는 항목입니다")
         if it["cycle"] == "tickets":
             # delta -1 = 한 장 사용, +1 = 개수 바로잡기
             _, cap = _ticket_limits(it)
@@ -326,7 +326,7 @@ def graduate(item_id: str, on: bool) -> dict:
         d = _load()
         it = next((x for x in d["items"] if x["id"] == item_id), None)
         if not it:
-            raise ValueError("없는 항목이에요")
+            raise ValueError("없는 항목입니다")
         if on:
             it["canGraduate"] = True
             it["graduated"] = True
@@ -362,7 +362,7 @@ def set_pulses(change: dict) -> dict:
             new["temporalArchimedea"] = True
         used = new["netracell"] + 2 * new["deepArchimedea"] + 2 * new["temporalArchimedea"]
         if used > PULSES_PER_WEEK:
-            raise ValueError(f"탐색 펄스가 모자라요 (주 {PULSES_PER_WEEK}개)")
+            raise ValueError(f"탐색 펄스가 모자랍니다 (주 {PULSES_PER_WEEK}개)")
         d["pulses"] = new
         _save(d)
     return state()

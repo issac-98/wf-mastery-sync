@@ -37,7 +37,7 @@ def _recv_exact(sock: socket.socket, n: int) -> bytes:
     while len(buf) < n:
         chunk = sock.recv(n - len(buf))
         if not chunk:
-            raise ConnectionError("연결이 끊겼어요")
+            raise ConnectionError("연결이 끊겼습니다")
         buf += chunk
     return buf
 
@@ -94,15 +94,15 @@ def cdp_call(port: int, path: str, method: str, params: dict | None = None, time
         while b"\r\n\r\n" not in buf:
             chunk = sock.recv(4096)
             if not chunk:
-                raise ConnectionError("브라우저가 응답하지 않아요")
+                raise ConnectionError("브라우저가 응답하지 않습니다")
             buf += chunk
         if b" 101 " not in buf.split(b"\r\n", 1)[0]:
-            raise ConnectionError("브라우저 제어 연결이 거절됐어요")
+            raise ConnectionError("브라우저 제어 연결이 거절되었습니다")
         _send_text(sock, json.dumps({"id": 1, "method": method, "params": params or {}}))
         while True:
             msg = _recv_message(sock)
             if msg is None:
-                raise ConnectionError("연결이 닫혔어요")
+                raise ConnectionError("연결이 닫혔습니다")
             data = json.loads(msg)
             if data.get("id") == 1:
                 if "error" in data:
@@ -167,7 +167,7 @@ class LoginWindow:
 
     def start(self) -> None:
         if not self.browser:
-            self.state, self.message = "unsupported", "Edge나 Chrome을 찾지 못했어요."
+            self.state, self.message = "unsupported", "Edge나 Chrome을 찾지 못했습니다."
             return
         self.stop()
         self._stop.clear()
@@ -193,10 +193,10 @@ class LoginWindow:
         conn = None
         while not self._stop.is_set():
             if time.time() - started > TIMEOUT:
-                self.state, self.message = "error", "시간이 너무 지나서 멈췄어요. 다시 눌러 주세요."
+                self.state, self.message = "error", "시간이 너무 지나서 멈췄습니다. 다시 눌러 주세요."
                 break
             if self.proc and self.proc.poll() is not None and conn is None and time.time() - started > 20:
-                self.state, self.message = "closed", "창이 닫혔어요."
+                self.state, self.message = "closed", "창이 닫혔습니다."
                 break
             if conn is None:
                 conn = self._port()
@@ -209,7 +209,7 @@ class LoginWindow:
                     bring_to_front(conn[0])
             except (OSError, ConnectionError, RuntimeError, ValueError):
                 if self.proc and self.proc.poll() is not None:
-                    self.state, self.message = "closed", "창이 닫혔어요."
+                    self.state, self.message = "closed", "창이 닫혔습니다."
                     break
                 time.sleep(1)
                 continue

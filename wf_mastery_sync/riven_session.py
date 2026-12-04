@@ -69,10 +69,10 @@ def evaluate(g: dict, targets: list[str], avoid: list[str], need: int) -> dict:
         g["verdict"] = f"좋은 옵션 {len(grades)}개 중 상옵 이상 {best}개" + (f" · 피할 마이너스: {', '.join(bad)}" if bad else "")
     elif g.get("outOfRange"):
         g["goal"] = False
-        g["verdict"] = "숫자가 나올 수 있는 범위를 벗어났어요. 옵션·숫자·랭크를 다시 확인해 주세요."
+        g["verdict"] = "숫자가 나올 수 있는 범위를 벗어났습니다. 옵션·숫자·랭크를 다시 확인해 주세요."
     elif hit >= need and not bad:
         g["goal"] = True
-        g["verdict"] = f"목표 달성! (목표 옵션 {hit}개)" + (" · 수치도 좋아요" if best == len(grades) else "")
+        g["verdict"] = f"목표 달성! (목표 옵션 {hit}개)" + (" · 수치도 좋습니다" if best == len(grades) else "")
     else:
         g["goal"] = False
         parts = [f"목표 옵션 {hit}/{need}"]
@@ -138,7 +138,7 @@ class RivenSession:
                 name = str(body["weapon"] or "")
                 w = riven.weapon(name) if name else None
                 if name and not w:
-                    raise ValueError("리벤을 쓸 수 없는 무기예요")
+                    raise ValueError("리벤을 쓸 수 없는 무기입니다")
                 new = w["name"] if w else ""
                 if new != self.cfg["weapon"]:
                     self.cfg["weapon"] = new
@@ -169,7 +169,7 @@ class RivenSession:
         """화면을 읽어 리벤 옵션을 찾고 판정한다 (F9 / 읽기 버튼)."""
         with self.lock:
             if self.reading:
-                return {"ok": False, "message": "이미 읽는 중이에요."}
+                return {"ok": False, "message": "이미 읽는 중입니다."}
             self.reading = True
         self._push(status="화면 읽는 중…")
         try:
@@ -199,7 +199,7 @@ class RivenSession:
                 self.configure({"weapon": w["name"]})
         if not w:
             return {"ok": False, "error": True, "groups": [], "at": time.time(), "lineCount": len(scr["lines"]),
-                    "message": "무기를 알 수 없어요. 리벤 탭에서 무기를 먼저 골라 주세요."}
+                    "message": "무기를 알 수 없습니다. 리벤 탭에서 무기를 먼저 골라 주세요."}
         found = riven.parse_screen(w["riven"], scr["lines"], scr["width"])
         groups = []
         for grp in found:
@@ -210,7 +210,7 @@ class RivenSession:
             groups.append(g)
         if not groups:
             return {"ok": False, "error": True, "groups": [], "at": time.time(), "lineCount": len(scr["lines"]),
-                    "message": "화면에서 리벤 옵션을 찾지 못했어요. 리벤 순환 화면이 보일 때 눌러 주세요."}
+                    "message": "화면에서 리벤 옵션을 찾지 못했습니다. 리벤 순환 화면이 보일 때 눌러 주세요."}
         return {"ok": True, "groups": groups[-2:], "at": time.time(), "weaponGuessed": guessed,
                 "lineCount": len(scr["lines"])}
 

@@ -355,7 +355,7 @@ def get(force: bool = False) -> dict:
     try:
         ws, at = worldstate(force)
     except Exception as e:  # noqa: BLE001
-        error = f"월드 상태를 새로 받지 못했어요. {net.describe(e)}"
+        error = f"월드 상태를 새로 받지 못했습니다. {net.describe(e)}"
         detail = f"{type(e).__name__}: {e}"[:300]
         with _lock:
             ws, at = _cache["ws"], _cache["ws_at"]

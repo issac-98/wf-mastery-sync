@@ -29,21 +29,21 @@ def capture():
     try:
         from PIL import ImageGrab
     except ImportError as e:
-        raise OcrError("화면 캡처 기능을 불러오지 못했어요.") from e
+        raise OcrError("화면 캡처 기능을 불러오지 못했습니다.") from e
     try:
         return ImageGrab.grab()
     except Exception as e:  # noqa: BLE001
-        raise OcrError(f"화면을 찍지 못했어요: {e}") from e
+        raise OcrError(f"화면을 찍지 못했습니다: {e}") from e
 
 
 def _engine():
     if sys.platform != "win32":
-        raise OcrError("글자 인식은 윈도우에서만 돼요.")
+        raise OcrError("글자 인식은 윈도우에서만 됩니다.")
     try:
         from winrt.windows.globalization import Language
         from winrt.windows.media.ocr import OcrEngine
     except ImportError as e:
-        raise OcrError("윈도우 글자 인식 기능을 불러오지 못했어요.") from e
+        raise OcrError("윈도우 글자 인식 기능을 불러오지 못했습니다.") from e
     for tag in ("ko", "ko-KR"):
         try:
             lang = Language(tag)
@@ -53,7 +53,7 @@ def _engine():
                     return eng
         except Exception:  # noqa: BLE001
             continue
-    raise OcrError("윈도우에 한국어 글자 인식(OCR)이 설치돼 있지 않아요. 설정 → 시간 및 언어 → 언어 → 한국어 → 언어 옵션에서 '광학 문자 인식'을 설치해 주세요.")
+    raise OcrError("윈도우에 한국어 글자 인식(OCR)이 설치돼 있지 않습니다. 설정 → 시간 및 언어 → 언어 → 한국어 → 언어 옵션에서 '광학 문자 인식'을 설치해 주세요.")
 
 
 async def _recognize(img):
@@ -88,7 +88,7 @@ def recognize(img, scale: float = 1.0) -> list[dict]:
     except OcrError:
         raise
     except Exception as e:  # noqa: BLE001
-        raise OcrError(f"글자 인식에 실패했어요: {e}") from e
+        raise OcrError(f"글자 인식에 실패했습니다: {e}") from e
     lines = []
     for line in result.lines:
         rects = [w.bounding_rect for w in line.words]
@@ -125,7 +125,7 @@ def available() -> tuple[bool, str]:
     except OcrError as e:
         res = (False, str(e))
     except ImportError:
-        res = (False, "화면 캡처 기능을 불러오지 못했어요.")
+        res = (False, "화면 캡처 기능을 불러오지 못했습니다.")
     _avail = (time.time(), res)
     return res
 

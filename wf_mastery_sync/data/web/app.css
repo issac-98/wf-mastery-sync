@@ -703,6 +703,9 @@ details.grad-sec[open] > summary { margin-bottom: 6px; }
 .tag.b-tips { background: var(--ok-soft); color: var(--ok); }
 .tag.b-bug { background: var(--warn-soft); color: var(--warn); }
 .tag.b-give { background: rgba(138, 79, 214, .15); color: #9b62e6; }
+.tag.b-idea { background: rgba(32, 150, 170, .15); color: #1f9fb4; }
+.tag.b-free { background: rgba(120, 120, 130, .15); color: var(--muted); }
+.bgrid > .board-guide { grid-column: 1 / -1; }
 .sub-h { font-size: 14px; margin: 18px 0 4px; }
 .mobile-box { display: flex; gap: 14px; align-items: center; margin-top: 14px; padding: 12px; border: 1px solid var(--border); border-radius: 12px; }
 .mobile-box .qr { width: 164px; height: 164px; flex: none; background: #fff; border-radius: 8px; padding: 4px; }

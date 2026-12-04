@@ -73,11 +73,11 @@
     sync.classList.toggle("pulse", s.account.connected && !s.synced);
     if (!s.account.connected) {
       banner.hidden = false;
-      banner.innerHTML = `<span>먼저 <b>계정 연결</b>을 해 주세요. 처음 한 번만 하면 돼요.</span><button class="btn" type="button" id="bannerConnect">계정 연결</button>`;
+      banner.innerHTML = `<span>먼저 <b>계정 연결</b>을 해 주세요. 처음 한 번만 하면 됩니다.</span><button class="btn" type="button" id="bannerConnect">계정 연결</button>`;
       $("#bannerConnect").onclick = openConnect;
     } else if (!s.synced) {
       banner.hidden = false;
-      banner.innerHTML = `<span>오른쪽 위 <b>동기화</b>를 누르면 마스터리 완료가 자동으로 채워져요.</span>`;
+      banner.innerHTML = `<span>오른쪽 위 <b>동기화</b>를 누르면 마스터리 완료가 자동으로 채워집니다.</span>`;
     } else {
       banner.hidden = true;
     }
@@ -200,7 +200,7 @@
     const p = pendingFor(r);
     if (!p.length) return "";
     const names = p.map((n) => n.ko).join(", ");
-    return `<span class="tag keep" title="${esc(names)} 만들 때 재료로 들어가요. 아직 완료하지 않았으니 팔지 마세요.">재료 · 팔지 마세요</span>`;
+    return `<span class="tag keep" title="${esc(names)} 만들 때 재료로 들어갑니다. 아직 완료하지 않았으니 팔지 마세요.">재료 · 팔지 마세요</span>`;
   }
   function ingredientHTML(r) {
     const p = pendingFor(r);
@@ -209,9 +209,9 @@
     if (!p.length && !done.length && !needs.length) return "";
     const link = (n) => `<button type="button" class="linklike" data-goto="${esc(n.key)}">${esc(n.ko)}</button>`;
     return `<div class="d-sec"><h3>다른 무기와의 관계</h3>
-      ${p.length ? `<div class="d-box keep-box"><b>팔지 마세요</b> — ${p.map((n) => `${link(n)}${n.count > 1 ? ` (${n.count}개)` : ""}`).join(", ")} 만들 때 재료로 들어가요. 아직 완료(마스터리)하지 않았어요.</div>` : ""}
-      ${done.length ? `<div class="fine">${done.map(link).join(", ")}${josa(done[done.length - 1].ko, "은/는")} 이미 완료해서 이 무기를 재료로 남겨 둘 필요는 없어요.</div>` : ""}
-      ${needs.length ? `<div class="d-box">만들려면 이 무기가 필요해요: ${needs.map((n) => `${link(n)}${n.count > 1 ? ` ${n.count}개` : ""}${n.owned ? " <span class=\"tag\">보유</span>" : ""}`).join(", ")}<div class="fine">완성하면 재료 무기는 없어져요. 재료 무기를 먼저 마스터리해 두면 좋아요.</div></div>` : ""}
+      ${p.length ? `<div class="d-box keep-box"><b>팔지 마세요</b> — ${p.map((n) => `${link(n)}${n.count > 1 ? ` (${n.count}개)` : ""}`).join(", ")} 만들 때 재료로 들어갑니다. 아직 완료(마스터리)하지 않았습니다.</div>` : ""}
+      ${done.length ? `<div class="fine">${done.map(link).join(", ")}${josa(done[done.length - 1].ko, "은/는")} 이미 완료해서 이 무기를 재료로 남겨 둘 필요는 없습니다.</div>` : ""}
+      ${needs.length ? `<div class="d-box">만들려면 이 무기가 필요합니다: ${needs.map((n) => `${link(n)}${n.count > 1 ? ` ${n.count}개` : ""}${n.owned ? " <span class=\"tag\">보유</span>" : ""}`).join(", ")}<div class="fine">완성하면 재료 무기는 없어집니다. 재료 무기를 먼저 마스터리해 두면 좋습니다.</div></div>` : ""}
     </div>`;
   }
 
@@ -307,10 +307,10 @@
     const value = !el.classList.contains("on");
     const r = byKey.get(key);
     const res = await api("/api/flag", { key, field, value });
-    if (!res.ok) return toast(esc(res.message || "저장하지 못했어요."), "err");
+    if (!res.ok) return toast(esc(res.message || "저장하지 못했습니다."), "err");
     if (field === "rank40") {
       await reloadAll();
-      if (value) toast(`<b>${esc(r ? r.ko || r.en : "")}</b> 랭크 40 완료로 표시했어요.`, "ok", 2500);
+      if (value) toast(`<b>${esc(r ? r.ko || r.en : "")}</b> 랭크 40 완료로 표시했습니다.`, "ok", 2500);
     } else {
       if (r) r[field] = value;
       await refreshState();
@@ -401,7 +401,7 @@
       $("#drawer").dataset.tab = tab;
     } else if (r.slot === "exalted") {
       const kv = [["워프레임", frameLink(r)], ["무기 유형", esc(r.wtype)], ["모드", r.group ? esc(GROUP_KO[r.group]) : esc(r.note || "모드 없음")],
-        ["숙련도", "없음 (워프레임 랭크를 따라가요)"]];
+        ["숙련도", "없음 (워프레임 랭크를 따라갑니다)"]];
       body = `<div class="d-head">${thumb(r.image, r.ko || r.en)}
           <div><div class="d-title">${esc(r.ko || r.en)}</div><div class="d-en">${esc(r.en)}</div>
           <div class="d-tags">${statusPill(r, synced)}<span class="tag">익절 무기</span></div></div></div>
@@ -418,9 +418,9 @@
           <div class="d-tags">${statusPill(r, synced)}${tierBadge(r.tier)}${r.vaulted ? `<span class="tag">볼트됨</span>` : ""}</div></div></div>
         <div class="d-sec"><h3>내 체크</h3><div class="toggles">${tog(r.key, "owned", r.owned, "보유")}
           ${r40Tog(r)}</div>
-          ${r.maxRank === 40 ? `<p class="fine">프로필의 경험치는 최대 랭크를 찍은 뒤에도 계속 쌓여서, 30랭크까지만 정확히 알 수 있어요. 31~40랭크는 게임에서 확인하고 '40 찍음'을 눌러 주세요. 카드에서 바로 눌러도 돼요.</p>` : ""}</div>
+          ${r.maxRank === 40 ? `<p class="fine">프로필의 경험치는 최대 랭크를 찍은 뒤에도 계속 쌓여서, 30랭크까지만 정확히 알 수 있습니다. 31~40랭크는 게임에서 확인하고 '40 찍음'을 눌러 주세요. 카드에서 바로 눌러도 됩니다.</p>` : ""}</div>
         ${ingredientHTML(r)}
-        ${r.frame?.key ? `<div class="d-sec"><h3>워프레임 고유 무기</h3><div class="d-box">${frameLink(r)}의 고유 무기예요.</div></div>` : ""}
+        ${r.frame?.key ? `<div class="d-sec"><h3>워프레임 고유 무기</h3><div class="d-box">${frameLink(r)}의 고유 무기입니다.</div></div>` : ""}
         ${r.pair?.length ? `<div class="d-sec"><h3>${r.slot === "companion" ? "쓰는 무기" : "이 무기를 쓰는 동반자"}</h3><div class="d-box">${r.pair.map((x) => `<button type="button" class="linklike" data-goto="${esc(x.key)}">${esc(x.ko)}</button>`).join(", ")}</div></div>` : ""}
         <div class="d-sec"><h3>정보</h3><dl class="kv">${kv.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}</dl></div>
         ${acqHTML(d.base)}`;
@@ -485,12 +485,12 @@
   // 명령을 복사한 뒤 한참 연결이 안 되면 '붙여넣기 허용' 안내를 크게 보여 준다
   let pasteHintTimer = null;
   function cmdCopied() {
-    setWatch($("#connectWatch"), "명령을 복사했어요. 홈페이지 화면에서 F12 → 콘솔 → Ctrl+V → Enter 하세요.");
+    setWatch($("#connectWatch"), "명령을 복사했습니다. 홈페이지 화면에서 F12 → 콘솔 → Ctrl+V → Enter 하세요.");
     $("#altConnect").open = true;
     clearTimeout(pasteHintTimer);
     pasteHintTimer = setTimeout(() => {
       if ($("#connectModal").hidden || STATE?.account?.connected) return;
-      setWatch($("#connectWatch"), "붙여넣기가 막혔나요? 콘솔 입력 칸에 '붙여넣기 허용'(영어면 allow pasting)을 직접 치고 Enter → 다시 Ctrl+V → Enter 하세요.", "err");
+      setWatch($("#connectWatch"), "붙여넣기가 막혔습니까? 콘솔 입력 칸에 '붙여넣기 허용'(영어면 allow pasting)을 직접 치고 Enter → 다시 Ctrl+V → Enter 하세요.", "err");
       $("#pasteWarn").classList.add("flash");
       $("#pasteWarn").scrollIntoView({ block: "nearest", behavior: "smooth" });
     }, 15000);
@@ -499,8 +499,8 @@
   function openConnect() {
     $("#connectPaste").value = "";
     $("#connectLead").textContent = STATE.account.connected
-      ? "다른 계정으로 바꾸거나 다시 연결할 때 써요. 워프레임 홈페이지에 로그인만 하면 돼요."
-      : "워프레임 홈페이지에 로그인만 하면 자동으로 연결돼요.";
+      ? "다른 계정으로 바꾸거나 다시 연결할 때 씁니다. 워프레임 홈페이지에 로그인만 하면 됩니다."
+      : "워프레임 홈페이지에 로그인만 하면 자동으로 연결됩니다.";
     showModal("#connectModal");
     // 다른 방법(콘솔 명령)으로 복사해도 알아채도록 클립보드도 같이 본다
     startWatch("account", $("#connectWatch"), connected).then(() =>
@@ -518,7 +518,7 @@
     stopLoginPoll();
     loginTimer = setInterval(async () => {
       const st = await api("/api/login/status");
-      if (st.state === "waiting") setWatch($("#connectWatch"), "새 창에서 로그인해 주세요. 로그인하면 자동으로 연결돼요. (창이 안 보이면 작업 표시줄의 Edge·Chrome 아이콘을 눌러 보세요)");
+      if (st.state === "waiting") setWatch($("#connectWatch"), "새 창에서 로그인해 주세요. 로그인하면 자동으로 연결됩니다. (창이 안 보이면 작업 표시줄의 Edge·Chrome 아이콘을 눌러 보세요)");
       else if (st.state === "done" || (st.connected && st.state !== "waiting" && st.state !== "starting")) {
         stopLoginPoll(); stopWatch(); connected({});
       } else if (st.state === "closed" || st.state === "error") {
@@ -533,16 +533,16 @@
     $("#pasteWarn").classList.remove("flash");
     if (loginTimer) api("/api/login/stop", {});  // 다른 방법으로 먼저 연결되면 로그인 창은 닫는다
     stopLoginPoll();
-    setWatch($("#connectWatch"), "연결됐어요!", "ok");
+    setWatch($("#connectWatch"), "연결되었습니다!", "ok");
     setTimeout(hideModals, 600);
-    toast(`<b>계정을 연결했어요.</b> 이제 동기화를 누르면 마스터리가 채워져요.`, "ok");
+    toast(`<b>계정을 연결했습니다.</b> 이제 동기화를 누르면 마스터리가 채워집니다.`, "ok");
     await reloadAll();
     syncNow();
   }
 
   function openBrowserSync(message) {
     $("#browserPaste").value = "";
-    $("#browserLead").textContent = `워프레임 서버에서 바로 받지 못했어요${message ? ` (${message})` : ""}. 브라우저로 열어서 복사해 오면 돼요.`;
+    $("#browserLead").textContent = `워프레임 서버에서 바로 받지 못했습니다${message ? ` (${message})` : ""}. 브라우저로 열어서 복사해 오면 됩니다.`;
     showModal("#browserModal");
     startWatch("profile", $("#browserWatch"), (res) => { hideModals(); afterSync(res); });
   }
@@ -564,7 +564,7 @@
       else if (res.canBrowser) openBrowserSync(res.message);
       else toast(esc(res.message), "err", 6000);
     } catch (e) {
-      toast("동기화 중 문제가 생겼어요.", "err");
+      toast("동기화 중 문제가 생겼습니다.", "err");
     } finally {
       syncing = false;
       btn.disabled = false;
@@ -577,14 +577,14 @@
     await reloadAll();
     if (!res.ok) return toast(esc(res.message), "err");
     if (res.source === "cache") {
-      toast(`30분 안에 다시 눌러서 <b>방금 받은 정보</b>로 보여 드려요. (서버 보호)`, "", 4500);
+      toast(`30분 안에 다시 눌러서 <b>방금 받은 정보</b>로 보여 드립니다. (서버 보호)`, "", 4500);
     } else if (res.first) {
-      toast(`<b>동기화 완료!</b> 마스터리 완료 ${res.mastered}개를 불러왔어요.`, "ok", 5000);
+      toast(`<b>동기화 완료!</b> 마스터리 완료 ${res.mastered}개를 불러왔습니다.`, "ok", 5000);
     } else if (res.newly.length) {
       const names = res.newly.slice(0, 6).map(esc).join(", ") + (res.newly.length > 6 ? ` 외 ${res.newly.length - 6}개` : "");
       toast(`<b>새로 마스터리 완료 ${res.newly.length}개</b> · ${names}`, "ok", 7000);
     } else {
-      toast(`<b>동기화 완료.</b> 새로 완료된 항목은 없어요.`, "ok");
+      toast(`<b>동기화 완료.</b> 새로 완료된 항목은 없습니다.`, "ok");
     }
   }
 
@@ -600,11 +600,11 @@
     try { s = await api("/api/sync/status"); } catch { return; }
     const el = $("#menuSync");
     el.hidden = false;
-    if (!s.enabled) { el.textContent = "체크 동기화 꺼짐 — 위에서 비밀번호를 정하면 켜져요"; el.className = "menu-sync"; return; }
+    if (!s.enabled) { el.textContent = "체크 동기화 꺼짐 — 위에서 비밀번호를 정하면 켜집니다"; el.className = "menu-sync"; return; }
     const ago = s.lastOk ? Math.max(0, Math.round((Date.now() - s.lastOk) / 60000)) : null;
     el.className = `menu-sync ${s.state === "error" ? "err" : "on"}`;
     el.textContent = s.state === "error" ? `체크 동기화 오류: ${s.error}`
-      : s.state === "syncing" ? "체크 동기화 중…" : `체크 동기화 켜짐 · ${ago === null ? "곧 맞춰요" : ago < 1 ? "방금 맞춤" : `${ago}분 전 맞춤`}`;
+      : s.state === "syncing" ? "체크 동기화 중…" : `체크 동기화 켜짐 · ${ago === null ? "곧 맞춥니다" : ago < 1 ? "방금 맞춤" : `${ago}분 전 맞춤`}`;
   }
   async function menuAction(act) {
     toggleMenu(false);
@@ -615,7 +615,7 @@
     if (act === "news") openNews();
     if (act === "import") $("#importFile").click();
     if (act === "catalog") {
-      toast("최신 목록을 받는 중… (몇 초 걸려요)", "", 3000);
+      toast("최신 목록을 받는 중… (몇 초 걸립니다)", "", 3000);
       const r = await api("/api/catalog/update", {});
       toast(esc(r.message), r.ok ? "ok" : "err", 5000);
       if (r.ok) await reloadAll();
@@ -625,15 +625,15 @@
   async function makeReport(note, mode = "post") {
     toast(mode === "post" ? "버그 신고를 올리는 중…" : "파일을 만드는 중…", "", 2500);
     const r = await api("/api/diag/report", { note, mode });
-    if (!r.ok) { toast(esc(r.message || "신고를 만들지 못했어요."), "err"); return false; }
+    if (!r.ok) { toast(esc(r.message || "신고를 만들지 못했습니다."), "err"); return false; }
     if (r.posted) {
-      toast(`커뮤니티 <b>버그 신고</b> 게시판에 올렸어요 (사진 ${r.images}장 · 기록 파일 ${r.files}개).`
+      toast(`커뮤니티 <b>버그 신고</b> 게시판에 올렸습니다 (사진 ${r.images}장 · 기록 파일 ${r.files}개).`
         + (r.warnings?.length ? `<br>${r.warnings.map(esc).join("<br>")}` : ""), r.warnings?.length ? "warn" : "ok", 9000);
       window.WF.onReported?.(r.id);
       return true;
     }
-    toast((r.postError ? `커뮤니티에 올리지 못해서 파일로 만들었어요: ${esc(r.postError)}<br>` : "")
-      + `<b>${esc(r.name)}</b> 파일을 만들었어요 (${esc(r.folder)}).<br>탐색기에서 골라 둔 그 파일을 만든 사람에게 보내 주세요.`,
+    toast((r.postError ? `커뮤니티에 올리지 못해서 파일로 만들었습니다: ${esc(r.postError)}<br>` : "")
+      + `<b>${esc(r.name)}</b> 파일을 만들었습니다 (${esc(r.folder)}).<br>탐색기에서 골라 둔 그 파일을 만든 사람에게 보내 주세요.`,
       r.postError ? "warn" : "ok", 15000);
     return true;
   }
@@ -749,7 +749,7 @@
         const ta = document.createElement("textarea");
         ta.value = cmd; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove();
       }
-      $("#copyCmd").textContent = "복사했어요 ✓";
+      $("#copyCmd").textContent = "복사했습니다 ✓";
       setTimeout(() => ($("#copyCmd").textContent = "명령 한 줄 복사"), 2500);
       cmdCopied();
     };
@@ -780,11 +780,11 @@
         if (syncSeq !== null && j.syncSeq !== syncSeq) {
           await reloadAll();
           window.dispatchEvent(new Event("wf-synced"));
-          toast("다른 PC의 체크를 가져왔어요.", "ok", 3000);
+          toast("다른 PC의 체크를 가져왔습니다.", "ok", 3000);
         }
         syncSeq = j.syncSeq ?? syncSeq;
         if (j.syncError && j.syncError !== syncErr && /비밀번호/.test(j.syncError)) {  // 비밀번호가 바뀌었거나 초기화됨
-          toast(`체크 동기화를 멈췄어요: ${esc(j.syncError)}`, "warn", 12000);
+          toast(`체크 동기화를 멈췄습니다: ${esc(j.syncError)}`, "warn", 12000);
         }
         syncErr = j.syncError || "";
         // 커뮤니티 알림 (builds.js 가 받아서 숫자·목록을 새로)
@@ -798,10 +798,10 @@
   // 워프레임 마켓 열기 (kind: item / riven / home)
   async function openMarket(kind, en, label) {
     const r = await api("/api/market/open", { kind, en });
-    if (!r.ok) return toast(esc(r.message || "마켓을 열지 못했어요."), "warn");
+    if (!r.ok) return toast(esc(r.message || "마켓을 열지 못했습니다."), "warn");
     if (!r.found && kind !== "home") {
-      toast(kind === "riven" ? `${esc(label || en)} 리벤을 마켓에서 못 찾아서 리벤 경매 첫 화면을 열었어요.`
-        : `${esc(label || en)}${josa(label || en, "은/는")} 마켓에서 거래하는 아이템이 아니라 마켓 첫 화면을 열었어요.`, "", 5000);
+      toast(kind === "riven" ? `${esc(label || en)} 리벤을 마켓에서 못 찾아서 리벤 경매 첫 화면을 열었습니다.`
+        : `${esc(label || en)}${josa(label || en, "은/는")} 마켓에서 거래하는 아이템이 아니라 마켓 첫 화면을 열었습니다.`, "", 5000);
     }
   }
   // 워프레임 마켓 시세: 세트·부품마다 지금 접속 중인 사람의 가장 싼 판매가 / 비싼 구매가
@@ -813,15 +813,15 @@
     const r = await api("/api/market/prices", { names: JSON.parse(btn.dataset.prices) });
     btn.disabled = false;
     btn.textContent = "시세 다시 보기";
-    if (!r.ok) return toast(esc(r.message || "시세를 불러오지 못했어요."), "warn");
-    if (!r.rows.length) { btn.remove(); return toast("마켓에서 거래하는 아이템이 아니에요.", "", 4000); }
+    if (!r.ok) return toast(esc(r.message || "시세를 불러오지 못했습니다."), "warn");
+    if (!r.rows.length) { btn.remove(); return toast("마켓에서 거래하는 아이템이 아닙니다.", "", 4000); }
     const p = (v) => (v == null ? `<span class="fine">없음</span>` : `<b>${num(v)}</b> 플래티넘`);
     box.hidden = false;
     box.innerHTML = `<h3>워프레임 마켓 시세 <span class="h-note">지금 접속 중인 사람 기준</span></h3>
       <div class="d-box"><table class="mk"><thead><tr><th></th><th>가장 싸게 팜</th><th>가장 비싸게 삼</th><th></th></tr></thead><tbody>
       ${r.rows.map((x) => `<tr><td>${esc(x.en.replace(/(^|\s)\S/g, (c) => c.toUpperCase()))}</td><td>${x.error ? `<span class="fine">못 불러옴</span>` : p(x.sell)}</td>
         <td>${x.error ? "" : p(x.buy)}</td><td><a class="linklike" href="${esc(x.url)}" target="_blank" rel="noopener">마켓 ↗</a></td></tr>`).join("")}
-      </tbody></table><p class="fine">사고팔기는 마켓에서 직접 해요. 시세는 10분마다 새로 받아요.</p></div>`;
+      </tbody></table><p class="fine">사고팔기는 마켓에서 직접 합니다. 시세는 10분마다 새로 받습니다.</p></div>`;
   }
   document.addEventListener("click", (e) => {
     const pb = e.target.closest("[data-prices]");

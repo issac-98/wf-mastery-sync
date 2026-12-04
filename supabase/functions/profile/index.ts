@@ -14,16 +14,16 @@ const cache = new Map<string, Prof>();
 
 function parse(text: string): Prof {
   text = text.trim().replace(/^﻿/, "");
-  if (!text) throw new Error("서버 응답이 비어 있어요");
+  if (!text) throw new Error("서버 응답이 비어 있습니다");
   const data = JSON.parse(text);
   let body = data;
   if (data && Array.isArray(data.Results)) {
-    if (!data.Results.length) throw new Error("이 계정으로는 프로필을 찾지 못했어요");
+    if (!data.Results.length) throw new Error("이 계정으로는 프로필을 찾지 못했습니다");
     body = data.Results[0];
   }
-  if (!body || typeof body !== "object") throw new Error("프로필 형식을 알 수 없어요");
+  if (!body || typeof body !== "object") throw new Error("프로필 형식을 알 수 없습니다");
   const info = body.LoadOutInventory?.XPInfo || [];
-  if (!info.length) throw new Error("프로필에 무기 경험치 정보가 없어요");
+  if (!info.length) throw new Error("프로필에 무기 경험치 정보가 없습니다");
   const xp: Record<string, number> = {};
   for (const e of info) {
     const item = e.ItemType || e.itemType;
@@ -38,12 +38,12 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
   const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { ...CORS, "Content-Type": "application/json", "Cache-Control": "no-store" } });
   const id = (new URL(req.url).searchParams.get("id") || "").trim().toLowerCase();
-  if (!/^[0-9a-f]{24}$/.test(id)) return json({ error: "계정 번호가 올바르지 않아요" }, 400);
+  if (!/^[0-9a-f]{24}$/.test(id)) return json({ error: "계정 번호가 올바르지 않습니다" }, 400);
   const hit = cache.get(id);
   if (hit && Date.now() - hit.at < COOLDOWN) return json({ ...hit, cached: true });
   try {
     const r = await fetch(PROFILE + id, { headers: { "User-Agent": "wf-helper (friends tool)", Accept: "application/json" }, signal: AbortSignal.timeout(30000) });
-    if (r.status === 404 || r.status === 409) return json({ error: "이 계정으로는 프로필을 찾지 못했어요" }, 404);
+    if (r.status === 404 || r.status === 409) return json({ error: "이 계정으로는 프로필을 찾지 못했습니다" }, 404);
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const p = parse(await r.text());
     cache.set(id, p);

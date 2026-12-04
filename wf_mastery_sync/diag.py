@@ -1,6 +1,6 @@
 """문제 신고: 화면 읽기 기록·오류 기록·환경 정보를 커뮤니티 '버그 신고' 게시판에 올리거나, zip 하나로 묶는다.
 
-친구가 "읽기가 이상해요" 할 때 버튼 하나로 만든 사람이 원인을 볼 수 있게.
+친구가 "읽기가 이상합니다" 할 때 버튼 하나로 만든 사람이 원인을 볼 수 있게.
 (커뮤니티에 올리면 같이 쓰는 사람 모두가 볼 수 있다 — 친구끼리 쓰는 도구라 괜찮다고 함)
 들어가는 것: 마지막으로 찍은 게임 화면(last_capture.jpg), 읽은 글자(last_ocr.json), 빌드 읽기 결과(last_scan.json),
             오류 기록(error.log 끝부분), 프로그램·PC 정보, 월드·업데이트 상태, 사용자가 적은 설명.
@@ -144,7 +144,7 @@ def post(note: str = "", world_state: dict | None = None) -> dict:
         pid = share.create("bug", {"title": _title(note), "body": body})
     except share.ShareError as e:
         if "게시판" in str(e):
-            raise share.ShareError("버그 신고 게시판을 쓰려면 만든 사람이 새 setup.sql(v5)을 실행해야 해요.") from e
+            raise share.ShareError("버그 신고 게시판을 쓰려면 만든 사람이 새 setup.sql(v5)을 실행해야 합니다.") from e
         raise
     res = {"id": pid, "images": 0, "files": 0, "warnings": []}
     if c["image"]:

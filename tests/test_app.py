@@ -487,7 +487,7 @@ def test_diag_report():
         _synced(d, "Yundol")
         out = d / "out"
         out.mkdir()
-        r = diag.make("피스톨 페스틸런스가 안 잡혀요", {"ok": True, "error": "월드 오류", "detail": "URLError"}, dest=out)
+        r = diag.make("피스톨 페스틸런스가 안 잡힙니다", {"ok": True, "error": "월드 오류", "detail": "URLError"}, dest=out)
         files = diag.read_zip(r["path"])
         assert set(files) >= {"정보.txt", "last_ocr.json", "last_capture.jpg", "error.log"}
         assert "share.json" not in files and "state.json" not in files
@@ -512,15 +512,15 @@ def test_bug_report_post():
             (ocr.debug_dir() / "last_scan.json").write_text('{"box": [1, 2, 3, 4]}', encoding="utf-8")
             paths.error_log().write_text("Traceback 예시", encoding="utf-8")
             try:
-                diag.post("빌드 읽기가 이상해요\n피스톨 페스틸런스")
+                diag.post("빌드 읽기가 이상합니다\n피스톨 페스틸런스")
                 raise AssertionError("동기화 전에는 못 올림")
             except share.ShareError:
                 pass
             _synced(d, "친구", 15)
-            r = diag.post("빌드 읽기가 이상해요\n피스톨 페스틸런스", {"ok": True})
+            r = diag.post("빌드 읽기가 이상합니다\n피스톨 페스틸런스", {"ok": True})
             assert r["images"] == 1 and r["files"] == 4 and not r["warnings"]
             post = fake.posts[-1]
-            assert post["board"] == "bug" and post["title"] == "[신고] 빌드 읽기가 이상해요" and "v" in post["body"]
+            assert post["board"] == "bug" and post["title"] == "[신고] 빌드 읽기가 이상합니다" and "v" in post["body"]
             assert {f["name"] for f in fake.files} == {"정보.txt", "last_ocr.json", "last_scan.json", "error.log"}
             g = share.get_post(r["id"])["post"]
             assert [f["name"] for f in g["files"]][0] == "정보.txt" and "data" not in g["files"][0]  # 목록엔 내용 없이
@@ -696,7 +696,7 @@ def test_world_publish_for_phone():
             assert sync.publish_world() is True
             assert fake.world[0] == now and "ok" not in fake.world[1] and fake.world[1]["fissures"][0]["tier"] == "리스"
             assert sync.publish_world() is False  # 같은 것은 다시 안 올림
-            w.update(error="월드 상태를 새로 받지 못했어요", fetchedAt=now + 5000)
+            w.update(error="월드 상태를 새로 받지 못했습니다", fetchedAt=now + 5000)
             assert sync.publish_world() is False and fake.world[0] == now  # 실패한 옛 정보는 안 올림
             w.update(error=None, fetchedAt=now + 9000)
             assert sync.publish_world() is True and share.get_world()["fetched_at"] == now + 9000
@@ -741,11 +741,11 @@ def test_community_notify():
             fake.later = 0
             st = n.poll(force=True)
             assert st["count"] == 0 and not pops and notify.load()["base"] > 0
-            friend_comment(mine, "답 달았어요")
+            friend_comment(mine, "답 달았습니다")
             st = n.poll(force=True)
             assert st["count"] == 1 and st["byPost"] == {mine: 1}
             it = st["items"][0]
-            assert it["kind"] == "comment" and it["mine"] and it["lastWho"] == "친구" and it["last"] == "답 달았어요"
+            assert it["kind"] == "comment" and it["mine"] and it["lastWho"] == "친구" and it["last"] == "답 달았습니다"
             assert len(pops) == 1 and pops[0][0] == "내 글에 새 댓글" and "리벤 질문" in pops[0][1]
             n.poll(force=True)
             assert len(pops) == 1  # 같은 알림은 한 번만 띄움
@@ -762,7 +762,7 @@ def test_community_notify():
             my_c = share.add_comment(theirs, "이렇게 해 보세요")
             g = share.get_post(theirs)
             n.saw_post(g["post"], g["comments"])
-            friend_comment(theirs, "고마워요")
+            friend_comment(theirs, "고맙습니다")
             st = n.poll(force=True)
             assert st["count"] == 1 and st["items"][0]["mine"] is False and n.seq > seq
             assert pops[-1][0] == "댓글 단 글에 새 댓글"
@@ -770,13 +770,13 @@ def test_community_notify():
             friend("wf_set_solved", {"p_id": theirs, "p_on": True, "p_comment_id": my_c})
             st = n.poll(force=True)
             kinds = sorted(i["kind"] for i in st["items"])
-            assert kinds == ["accepted", "comment"] and pops[-1][0] == "내 답이 채택됐어요"
+            assert kinds == ["accepted", "comment"] and pops[-1][0] == "내 답이 채택되었습니다"
             # 모두 읽음
             st = n.read_all()
             assert st["count"] == 0 and my_c in notify.load()["acc"]
             assert n.poll(force=True)["count"] == 0
             # 버그 신고는 관리자에게만
-            bug = friend_post("bug", "[신고] 읽기가 이상해요")
+            bug = friend_post("bug", "[신고] 읽기가 이상합니다")
             assert n.poll(force=True)["count"] == 0
             fake.admins.add(fake.key(share._identity()["secret"]))
             share._admin_cache.update(at=0.0)
@@ -903,7 +903,7 @@ def test_net_fallbacks():
         urllib.request.urlopen, net.time.sleep = real, real_sleep
         net._good["i"] = 0
     assert "인증서" in net.describe(urllib.error.URLError(ssl.SSLCertVerificationError(1, "x")))
-    assert "늦어요" in net.describe(urllib.error.URLError(TimeoutError("timed out")))
+    assert "늦습니다" in net.describe(urllib.error.URLError(TimeoutError("timed out")))
     assert "429" not in net.describe(urllib.error.HTTPError("u", 429, "x", {}, None)) and "잦다" in net.describe(
         urllib.error.HTTPError("u", 429, "x", {}, None))
 
@@ -938,7 +938,7 @@ def test_world_fetch_fallback():
             world._get = all_down
             seen.clear()
             w = world.get(force=True)
-            assert w["ok"] and "늦어요" in w["error"] and w["detail"] and len(seen) == 2  # 마지막으로 받은 정보 + 이유
+            assert w["ok"] and "늦습니다" in w["error"] and w["detail"] and len(seen) == 2  # 마지막으로 받은 정보 + 이유
             seen.clear()
             world._cache["ws_at"] = now - 3600  # 받은 지 오래된 정보
             w = world.get()
@@ -1057,7 +1057,7 @@ class FakeRest:
             if not self.v5 and ("file_count" in params.get("select", "") or path == "post_files"):
                 raise share.ShareError("column posts.file_count does not exist")
             if path == "post_edits" and not self.v10:
-                raise share.ShareError("커뮤니티 서버 설정이 아직 안 됐어요 (만든 사람이 setup.sql을 실행해야 해요).")
+                raise share.ShareError("커뮤니티 서버 설정이 아직 안 되었습니다 (만든 사람이 setup.sql을 실행해야 합니다).")
             if path == "wf_tags":
                 if not self.v14:
                     raise share.ShareError("relation public.wf_tags does not exist")
@@ -1098,20 +1098,20 @@ class FakeRest:
         if name == "wf_put_world":
             acc = self.accounts.get(a["p_account"])
             if not acc or acc["owner"] != self.key(a["p_secret"]):
-                raise share.ShareError("여러 PC에서 쓰기로 비밀번호를 정한 PC만 올릴 수 있어요")
+                raise share.ShareError("여러 PC에서 쓰기로 비밀번호를 정한 PC만 올릴 수 있습니다")
             if self.world and a["p_fetched"] <= self.world[0]:
                 return False
             self.world = (a["p_fetched"], json.loads(json.dumps(a["p_data"])))
             return True
         if name in ("wf_load_data", "wf_save_data"):  # setup.sql 의 같은 이름 함수와 같은 동작
             if not self.v6:
-                raise share.ShareError("커뮤니티 서버 설정이 아직 안 됐어요 (만든 사람이 setup.sql을 실행해야 해요).")
+                raise share.ShareError("커뮤니티 서버 설정이 아직 안 되었습니다 (만든 사람이 setup.sql을 실행해야 합니다).")
             key = self.key(a["p_secret"])
             acc = self.accounts.setdefault(a["p_account"], {"owner": key, "prev": None, "name": a.get("p_name", "")})
             if acc["owner"] is None:
-                raise share.ShareError("관리자가 비밀번호를 초기화했어요. 메뉴의 [여러 PC에서 쓰기]에서 비밀번호를 새로 정해 주세요.")
+                raise share.ShareError("관리자가 비밀번호를 초기화했습니다. 메뉴의 [여러 PC에서 쓰기]에서 비밀번호를 새로 정해 주세요.")
             if acc["owner"] != key:
-                raise share.ShareError("이 계정의 비밀번호와 달라요. 메뉴의 [여러 PC에서 쓰기]에서 비밀번호를 다시 넣어 주세요.")
+                raise share.ShareError("이 계정의 비밀번호와 다릅니다. 메뉴의 [여러 PC에서 쓰기]에서 비밀번호를 다시 넣어 주세요.")
             cur = self.userdata.get(key)
             if name == "wf_load_data":
                 return {"rev": cur["rev"], "data": json.loads(json.dumps(cur["data"]))} if cur else {"rev": 0, "data": None}
@@ -1121,18 +1121,18 @@ class FakeRest:
             self.userdata[key] = {"rev": a["p_rev"] + 1, "data": json.loads(json.dumps(a["p_data"]))}
             return {"ok": True, "rev": a["p_rev"] + 1}
         if name == "wf_set_files" and not self.v5:
-            raise share.ShareError("커뮤니티 서버 설정이 아직 안 됐어요 (만든 사람이 setup.sql을 실행해야 해요).")
+            raise share.ShareError("커뮤니티 서버 설정이 아직 안 되었습니다 (만든 사람이 setup.sql을 실행해야 합니다).")
         if name == "wf_create_post" and a["p_board"] == "bug" and not self.v5:
-            raise share.ShareError("알 수 없는 게시판이에요")
+            raise share.ShareError("알 수 없는 게시판입니다")
         if name == "wf_set_images" and not self.v4:
-            raise share.ShareError("커뮤니티 서버 설정이 아직 안 됐어요 (만든 사람이 setup.sql을 실행해야 해요).")
+            raise share.ShareError("커뮤니티 서버 설정이 아직 안 되었습니다 (만든 사람이 setup.sql을 실행해야 합니다).")
         if name == "wf_set_login":  # setup.sql v12: 비밀번호를 정한 본인만, 남이 쓰는 닉네임이면 false
             import hashlib
             aid, nm = a["p_account_id"].strip().lower(), a["p_name"].strip().lower()[:40]
             h = hashlib.sha256(("wf-mastery-sync/account/v1/" + aid).encode()).hexdigest()
             acc = self.accounts.get(h)
             if not acc or acc["owner"] != self.key(a["p_secret"]):
-                raise share.ShareError("비밀번호를 정한 계정만 등록할 수 있어요")
+                raise share.ShareError("비밀번호를 정한 계정만 등록할 수 있습니다")
             acc["id"] = aid
             if nm and any(v.get("login") == nm for k2, v in self.accounts.items() if k2 != h):
                 return False
@@ -1159,7 +1159,7 @@ class FakeRest:
                 acc["owner"] = kn
                 state = "changed"
             else:
-                raise share.ShareError("이 워프레임 계정은 이미 다른 비밀번호로 쓰고 있어요. 처음 정한 비밀번호를 넣어 주세요. "
+                raise share.ShareError("이 워프레임 계정은 이미 다른 비밀번호로 쓰고 있습니다. 처음 정한 비밀번호를 넣어 주세요. "
                                        "잊어버렸다면 관리자에게 비밀번호 초기화를 부탁하세요.")
             before = {"before_posts": sum(x["author_key"] == kn for x in self.posts),
                       "before_comments": sum(x["author_key"] == kn for x in self.comments),
@@ -1173,7 +1173,7 @@ class FakeRest:
         now = self.stamp()
         if name in ("wf_list_accounts", "wf_reset_account"):
             if not admin:
-                raise share.ShareError("관리자만 할 수 있어요")
+                raise share.ShareError("관리자만 할 수 있습니다")
             if name == "wf_list_accounts":
                 return [{"account": h, "name": v["name"], "reset": v["owner"] is None, "updated_at": now,
                          "posts": sum(x["author_key"] == (v["owner"] or v["prev"]) for x in self.posts)} for h, v in self.accounts.items()]
@@ -1187,7 +1187,7 @@ class FakeRest:
             if not self.v14:
                 raise share.ShareError(f"Could not find the function public.{name}")
             if not admin:
-                raise share.ShareError("관리자만 할 수 있어요")
+                raise share.ShareError("관리자만 할 수 있습니다")
             keys = {x["author_key"]: x["author"] for x in self.posts + self.comments}
             if name == "wf_list_people":
                 return [{"id": kk[:16], "name": nm, "admin": kk in self.admins, "owner": kk in self.owners, "me": kk == k,
@@ -1195,12 +1195,12 @@ class FakeRest:
                          "tag": (self.tags.get(kk) or {}).get("tag"), "color": (self.tags.get(kk) or {}).get("color")} for kk, nm in keys.items()]
             target = next((kk for kk in list(keys) + list(self.admins) if kk[:16] == a["p_id"]), None)
             if not target:
-                raise share.ShareError("그 사람을 찾지 못했어요")
+                raise share.ShareError("그 사람을 찾지 못했습니다")
             if name == "wf_set_admin":
                 if k not in self.owners:
-                    raise share.ShareError("최고 관리자만 관리자를 정할 수 있어요")
+                    raise share.ShareError("최고 관리자만 관리자를 정할 수 있습니다")
                 if not a["p_on"] and target in self.owners:
-                    raise share.ShareError("최고 관리자는 해제할 수 없어요")
+                    raise share.ShareError("최고 관리자는 해제할 수 없습니다")
                 (self.admins.add if a["p_on"] else self.admins.discard)(target)
                 for x in self.posts + self.comments:
                     if x["author_key"] == target:
@@ -1223,16 +1223,16 @@ class FakeRest:
         p = next((x for x in self.posts if x["id"] in (a.get("p_id"), a.get("p_post_id"))), None)
         if name == "wf_delete_post":
             if not p or (p["author_key"] != k and not admin):
-                raise share.ShareError("내가 쓴 글만 지울 수 있어요")
+                raise share.ShareError("내가 쓴 글만 지울 수 있습니다")
             self.posts.remove(p)
             self.images = [x for x in self.images if x["post_id"] != p["id"]]
             return None
         if name in ("wf_update_post", "wf_edit_post"):
             if name == "wf_edit_post" and not self.v10:
-                raise share.ShareError("커뮤니티 서버 설정이 아직 안 됐어요 (만든 사람이 setup.sql을 실행해야 해요).")
+                raise share.ShareError("커뮤니티 서버 설정이 아직 안 되었습니다 (만든 사람이 setup.sql을 실행해야 합니다).")
             mine_p = bool(p) and p["author_key"] == k
             if not p or (not mine_p and (name == "wf_update_post" or not admin)):
-                raise share.ShareError("내가 쓴 글만 수정할 수 있어요")
+                raise share.ShareError("내가 쓴 글만 수정할 수 있습니다")
             new = {"title": a["p_title"], "body": a["p_body"], "mods": a["p_mods"], "arcanes": a["p_arcanes"],
                    "shards": a["p_shards"], "forma": a["p_forma"], "link": a["p_link"]}
             empty = (None, "", 0, [])
@@ -1251,7 +1251,7 @@ class FakeRest:
             return {"ok": True, "by_admin": not mine_p} if name == "wf_edit_post" else None
         if name == "wf_set_images":  # setup.sql 의 wf_set_images 와 같은 확인
             if not p or (p["author_key"] != k and not admin):
-                raise share.ShareError("내가 쓴 글에만 이미지를 넣을 수 있어요")
+                raise share.ShareError("내가 쓴 글에만 이미지를 넣을 수 있습니다")
             imgs = a["p_images"]
             assert len(imgs) <= 4 and all(i["mime"] in ("image/jpeg", "image/png", "image/webp") and 100 <= len(i["data"]) <= 700000
                                           for i in imgs)
@@ -1261,7 +1261,7 @@ class FakeRest:
             return len(imgs)
         if name == "wf_set_files":  # setup.sql 의 wf_set_files 와 같은 확인
             if not p or (p["author_key"] != k and not admin):
-                raise share.ShareError("내가 쓴 글에만 파일을 넣을 수 있어요")
+                raise share.ShareError("내가 쓴 글에만 파일을 넣을 수 있습니다")
             fs = a["p_files"]
             assert len(fs) <= 6 and all(f["mime"] in ("text/plain", "application/json") and len(f["data"]) <= 600000 for f in fs)
             self.files = [x for x in self.files if x["post_id"] != p["id"]]
@@ -1270,14 +1270,14 @@ class FakeRest:
             return len(fs)
         if name == "wf_set_pinned":
             if not admin:
-                raise share.ShareError("관리자만 할 수 있어요")
+                raise share.ShareError("관리자만 할 수 있습니다")
             p["pinned"] = a["p_on"]
             return None
         if name == "wf_set_solved":
             if p["author_key"] != k and not admin:
-                raise share.ShareError("글을 쓴 사람만 할 수 있어요")
+                raise share.ShareError("글을 쓴 사람만 할 수 있습니다")
             if p["board"] not in ("qna", "give"):
-                raise share.ShareError("질문·나눔 글에서만 할 수 있어요")
+                raise share.ShareError("질문·나눔 글에서만 할 수 있습니다")
             for c in self.comments:
                 if c["post_id"] == p["id"]:
                     c["accepted"] = c["id"] == a.get("p_comment_id") and a["p_on"]
@@ -1383,6 +1383,11 @@ def test_share_client():
             assert share.list_posts(board="give")["posts"][0]["solved"]
             share.set_solved(gid, False)
             share.delete(gid)
+            # 건의함·자유게시판 (설정 v15)
+            for b in ("idea", "free"):
+                bid = share.create(b, {"title": b, "body": "내용"}, "", "", "")
+                assert share.list_posts(board=b)["posts"][0]["id"] == bid
+                share.delete(bid)
         with TempAppData() as d3:
             _synced(d3, "Yundol", 25)
             (d3 / "wf-mastery-sync" / "share.json").write_text(json.dumps({"secret": mine_secret}), encoding="utf-8")
@@ -1559,7 +1564,7 @@ def test_share_images():
     img = _png_data_url()
     assert share.clean_images([img]) == [{"mime": "image/png", "data": img.split(",", 1)[1]}]
     for bad, word in (([img] * 5, "4장"), (["data:image/gif;base64,R0lGOD"], "형식"), (["http://x/a.png"], "형식"),
-                      (["data:image/jpeg;base64," + "A" * 700_004], "너무 커요")):
+                      (["data:image/jpeg;base64," + "A" * 700_004], "너무 큽니다")):
         try:
             share.clean_images(bad)
             raise AssertionError("거절해야 함")
@@ -1664,9 +1669,9 @@ def test_server_share_api():
             fake.v4 = True
             assert _call(base, "tok", "/api/share/accounts")["ok"] is False  # 비밀번호 초기화 목록은 관리자만
             assert _call(base, "tok", "/api/share/reset-account", {"account": "0" * 64})["ok"] is False
-            rep = _call(base, "tok", "/api/diag/report", {"note": "리벤 읽기가 이상해요"})  # 버그 신고 게시판에 바로
+            rep = _call(base, "tok", "/api/diag/report", {"note": "리벤 읽기가 이상합니다"})  # 버그 신고 게시판에 바로
             assert rep["ok"] and rep["posted"] and fake.posts[-1]["board"] == "bug" and rep["files"] >= 1
-            assert _call(base, "tok", f"/api/share/posts?board=bug")["posts"][0]["title"] == "[신고] 리벤 읽기가 이상해요"
+            assert _call(base, "tok", f"/api/share/posts?board=bug")["posts"][0]["title"] == "[신고] 리벤 읽기가 이상합니다"
             assert _call(base, "tok", "/api/share/delete", {"id": bid})["ok"]
             nt = _call(base, "tok", "/api/notify?fresh=1")  # 커뮤니티 알림
             assert nt["ok"] and nt["count"] == 0 and nt["popup"] is True and isinstance(nt["noticeRead"], list)
@@ -1990,7 +1995,7 @@ def test_admin_edit_and_history():
             assert [(e["editor"], e["by_admin"], e["changes"]) for e in g["edits"]] == [("관리자", True, [{"f": "shards", "op": "add"}])]
             st = n.poll(force=True)
             assert [i["kind"] for i in st["items"]] == ["edited"] and st["items"][0]["lastWho"] == "관리자"
-            assert pops[-1][0] == "관리자가 내 글을 수정했어요" and "샤드 추가" in pops[-1][1]
+            assert pops[-1][0] == "관리자가 내 글을 수정했습니다" and "샤드 추가" in pops[-1][1]
             assert notify.edit_text(st["items"][0]["changes"]) == "샤드 추가"
             n.saw_post(g["post"], g["comments"], g["edits"])  # 글을 열어 보면 읽음
             assert n.state()["count"] == 0
@@ -2008,7 +2013,7 @@ def test_admin_edit_and_history():
                 fake("POST", "rpc/wf_edit_post", body={"p_id": pid, "p_secret": admin_secret, "p_author": "관리자", "p_mr": 30,
                                                        "p_title": "x", "p_body": "", "p_mods": [], "p_arcanes": [], "p_shards": [],
                                                        "p_forma": 0, "p_link": ""})
-                raise AssertionError("남의 글을 고쳤어요")
+                raise AssertionError("남의 글을 고쳤습니다")
             except share.ShareError:
                 pass
             # v9 서버: 내 글은 예전 wf_update_post 로, 수정 기록은 없어도 글은 열림

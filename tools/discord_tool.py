@@ -54,25 +54,25 @@ class Discord:
                     time.sleep(wait + 0.2)
                     continue
                 if e.code == 401:
-                    sys.exit("봇 토큰이 맞지 않아요. 개발자 페이지 → Bot → Reset Token 으로 새로 받아서 넣어 주세요.")
+                    sys.exit("봇 토큰이 맞지 않습니다. 개발자 페이지 → Bot → Reset Token 으로 새로 받아서 넣어 주세요.")
                 if e.code == 403:
                     raise PermissionError(path) from e
                 raise RuntimeError(f"디스코드 오류 {e.code}: {e.read()[:200]!r}") from e
-        raise RuntimeError("디스코드가 계속 '잠시 뒤에'라고 해요. 조금 있다가 다시 해 주세요.")
+        raise RuntimeError("디스코드가 계속 '잠시 뒤에'라고 합니다. 조금 있다가 다시 해 주세요.")
 
     def get(self, path: str):
         return self.call("GET", path)
 
 
 def token() -> str:
-    t = getpass.getpass("봇 토큰 (붙여 넣어도 화면에 안 보여요. 넣고 Enter): ")
+    t = getpass.getpass("봇 토큰 (붙여 넣어도 화면에 안 보입니다. 넣고 Enter): ")
     # 어떤 터미널은 붙여 넣을 때 보이지 않는 글자(ESC[200~ … ESC[201~ 등)를 붙인다 → 토큰 글자만 남김
     t = re.sub(r"\x1b\[[0-9;]*[~A-Za-z]", "", t)
     t = re.sub(r"[^A-Za-z0-9._-]", "", t)
     if t.lower().startswith("bot"):  # 'Bot ' 까지 같이 복사한 경우
         t = t[3:]
     if len(t) < 50:
-        sys.exit("토큰이 너무 짧아요. 개발자 페이지 → Bot → Reset Token 으로 받은 긴 글자를 그대로 넣어 주세요.")
+        sys.exit("토큰이 너무 짧습니다. 개발자 페이지 → Bot → Reset Token 으로 받은 긴 글자를 그대로 넣어 주세요.")
     return t
 
 
@@ -87,18 +87,18 @@ def pick(prompt: str, n: int) -> int:
 # ---------------------------------------------------------------- /빌드 명령어 등록
 COMMAND = {
     "name": "빌드", "type": 1,
-    "description": "워프레임 도우미 커뮤니티의 빌드를 찾아요",
+    "description": "워프레임 도우미 커뮤니티의 빌드를 찾습니다",
     "options": [{"type": 3, "name": "이름", "description": "워프레임·무기 이름 (예: 세바고스, 쿠바 브라모)",
                  "required": True, "autocomplete": True}],
 }
-DOWNLOAD = {"name": "다운로드", "type": 1, "description": "워프레임 도우미 PC 프로그램·안드로이드 앱 받는 링크를 알려 줘요"}
+DOWNLOAD = {"name": "다운로드", "type": 1, "description": "워프레임 도우미 PC 프로그램·안드로이드 앱 받는 링크를 알려 줍니다"}
 COMMANDS = [COMMAND, DOWNLOAD]
 
 
 def cmd_commands(d: Discord) -> None:
     guilds = d.get("/users/@me/guilds") or []
     if not guilds:
-        sys.exit("봇이 들어간 서버가 없어요. 초대 링크로 먼저 서버에 넣어 주세요.")
+        sys.exit("봇이 들어간 서버가 없습니다. 초대 링크로 먼저 서버에 넣어 주세요.")
     for g in guilds:  # 서버마다 등록하면 바로 보임 (전체 등록은 퍼지는 데 시간이 걸림)
         r = d.call("PUT", f"/applications/{APP_ID}/guilds/{g['id']}/commands", COMMANDS)
         print(f"등록함: {g['name']} → " + ", ".join("/" + c["name"] for c in r))
@@ -223,10 +223,10 @@ def parse_range(s: str, n: int) -> list[int]:
 
 def cmd_import(d: Discord) -> None:
     if not share.author_info():
-        sys.exit("이 PC 프로그램에서 계정 연결·동기화를 한 번 해야 글을 올릴 수 있어요 (글쓴이 이름이 필요해요).")
+        sys.exit("이 PC 프로그램에서 계정 연결·동기화를 한 번 해야 글을 올릴 수 있습니다 (글쓴이 이름이 필요합니다).")
     chs = channels(d)
     if not chs:
-        sys.exit("봇이 볼 수 있는 채널이 없어요. 서버 설정에서 봇에게 그 채널 '채널 보기'·'메시지 기록 보기'를 허용해 주세요.")
+        sys.exit("봇이 볼 수 있는 채널이 없습니다. 서버 설정에서 봇에게 그 채널 '채널 보기'·'메시지 기록 보기'를 허용해 주세요.")
     for i, c in enumerate(chs, 1):
         print(f"{i:3}. [{c['guild']}] #{c['name']}{' (포럼)' if c['type'] == FORUM else ' (공지)' if c['type'] == ANNOUNCE else ''}")
     ch = chs[pick("빌드가 올라와 있는 채널 번호: ", len(chs))]
@@ -234,18 +234,18 @@ def cmd_import(d: Discord) -> None:
     try:
         msgs = forum_posts(d, ch) if ch["type"] == FORUM else text_messages(d, ch["id"])
     except PermissionError:
-        sys.exit("그 채널을 읽을 권한이 없어요. 채널 설정 → 권한에서 봇에게 '채널 보기'·'메시지 기록 보기'를 허용해 주세요.")
+        sys.exit("그 채널을 읽을 권한이 없습니다. 채널 설정 → 권한에서 봇에게 '채널 보기'·'메시지 기록 보기'를 허용해 주세요.")
     done = set(json.loads(DONE_FILE.read_text(encoding="utf-8"))) if DONE_FILE.exists() else set()
     cands = [c for m in msgs if (c := candidate(m, ch["guild_id"], ch["id"])) and c["id"] not in done]
     cands.sort(key=lambda c: c["id"])  # 오래된 것부터
     if not cands:
-        print(f"메시지 {len(msgs)}개 중 새로 가져올 '빌드' 글이 없어요. (이미 가져온 것 {len(done)}개)")
+        print(f"메시지 {len(msgs)}개 중 새로 가져올 '빌드' 글이 없습니다. (이미 가져온 것 {len(done)}개)")
         return
     print(f"\n메시지 {len(msgs)}개 중 빌드 글 {len(cands)}개 (이미 가져온 것 {len(done)}개는 뺌)\n")
     for i, c in enumerate(cands, 1):
         it = c["item"]
         print(f"{i:3}. {c['when']} {c['who']:<14} {('→ ' + it['ko']) if it else '→ (이름 못 찾음)':<18} 사진 {len(c['imgs'])}  {c['title'][:40]}")
-    print("\n'이름 못 찾음'은 워프레임·무기를 정해야 올릴 수 있어요. 예: 3=세바고스")
+    print("\n'이름 못 찾음'은 워프레임·무기를 정해야 올릴 수 있습니다. 예: 3=세바고스")
     while True:
         s = input("올릴 번호 (예: all · 1-10 · 2,5,7 · 3=세바고스 · 그만은 Enter): ").strip()
         if not s:
@@ -259,9 +259,9 @@ def cmd_import(d: Discord) -> None:
         sel = [cands[i] for i in parse_range(s, len(cands))]
         miss = [c for c in sel if not c["item"]]
         if miss:
-            print(f"  이름을 못 찾은 글이 있어요: {', '.join(str(cands.index(c) + 1) for c in miss)}번 — 먼저 '번호=이름'으로 정하거나 빼 주세요.")
+            print(f"  이름을 못 찾은 글이 있습니다: {', '.join(str(cands.index(c) + 1) for c in miss)}번 — 먼저 '번호=이름'으로 정하거나 빼 주세요.")
             continue
-        if sel and input(f"{len(sel)}개를 커뮤니티 빌드 글로 올릴까요? (y/n): ").strip().lower() == "y":
+        if sel and input(f"{len(sel)}개를 커뮤니티 빌드 글로 올리시겠습니까? (y/n): ").strip().lower() == "y":
             break
     up = 0
     for c in sel:
@@ -273,7 +273,7 @@ def cmd_import(d: Discord) -> None:
         except share.ShareError as e:
             print(f"  멈춤: {e}")
             if "30개" in str(e):
-                print("  서버가 하루에 30개까지만 받아요. 내일 다시 실행하면 이어서 올려요.")
+                print("  서버가 하루에 30개까지만 받습니다. 내일 다시 실행하면 이어서 올립니다.")
             break
         imgs = [u for u in (image_data_url(x) for x in c["imgs"]) if u]
         if imgs:
@@ -286,7 +286,7 @@ def cmd_import(d: Discord) -> None:
         up += 1
         print(f"  올림 {up}/{len(sel)}: {c['title']} (사진 {len(imgs)})")
         time.sleep(0.5)
-    print(f"\n끝! {up}개 올렸어요. PC·휴대폰 커뮤니티에서 확인해 보세요.")
+    print(f"\n끝! {up}개 올렸습니다. PC·휴대폰 커뮤니티에서 확인해 보세요.")
 
 
 def main() -> None:
@@ -302,4 +302,4 @@ if __name__ == "__main__":
     try:
         main()
     except KeyboardInterrupt:
-        print("\n그만뒀어요.")
+        print("\n그만뒀습니다.")

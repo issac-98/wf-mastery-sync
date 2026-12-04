@@ -54,8 +54,8 @@ object Updater {
                     act.runOnUiThread {
                         if (act.isFinishing) return@runOnUiThread
                         AlertDialog.Builder(act)
-                            .setTitle("새 버전이 있어요")
-                            .setMessage("WF 도우미 앱 $v 이 나왔어요 (지금 ${BuildConfig.VERSION_NAME}).\n[설치]를 누르면 받아서 설치 화면을 열어요.")
+                            .setTitle("새 버전이 있습니다")
+                            .setMessage("WF 도우미 앱 $v 이 나왔습니다 (지금 ${BuildConfig.VERSION_NAME}).\n[설치]를 누르면 받아서 설치 화면을 엽니다.")
                             .setPositiveButton("설치") { _, _ -> download(act, url, name, size) }
                             .setNegativeButton("나중에", null)
                             .show()
@@ -95,7 +95,7 @@ object Updater {
                             }
                         }
                     }
-                    if (size > 0 && out.length() != size) throw RuntimeException("받은 파일 크기가 달라요")
+                    if (size > 0 && out.length() != size) throw RuntimeException("받은 파일 크기가 다릅니다")
                 } finally { c.disconnect() }
                 null
             } catch (e: Exception) {
@@ -105,7 +105,7 @@ object Updater {
             act.runOnUiThread {
                 dlg.dismiss()
                 if (err != null) {
-                    AlertDialog.Builder(act).setTitle("받지 못했어요").setMessage("인터넷 연결을 확인하고 나중에 다시 해 주세요.\n($err)")
+                    AlertDialog.Builder(act).setTitle("받지 못했습니다").setMessage("인터넷 연결을 확인하고 나중에 다시 해 주세요.\n($err)")
                         .setPositiveButton("확인", null).show()
                 } else install(act, out)
             }
@@ -116,8 +116,8 @@ object Updater {
         if (Build.VERSION.SDK_INT >= 26 && !act.packageManager.canRequestPackageInstalls()) {
             pending = f
             AlertDialog.Builder(act)
-                .setTitle("설치 허용이 한 번 필요해요")
-                .setMessage("다음 화면에서 'WF 도우미'의 [이 출처 허용]을 켜고 뒤로 돌아오면 설치 화면이 열려요.")
+                .setTitle("설치 허용이 한 번 필요합니다")
+                .setMessage("다음 화면에서 'WF 도우미'의 [이 출처 허용]을 켜고 뒤로 돌아오면 설치 화면이 열립니다.")
                 .setPositiveButton("설정 열기") { _, _ ->
                     try {
                         act.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${act.packageName}")))

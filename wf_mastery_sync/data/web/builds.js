@@ -4,7 +4,10 @@
   const { api, toast, esc, josa, $, $$, showModal, hideModals } = window.WF;
   const SLOT_KO = { warframe: "워프레임", primary: "주무기", secondary: "보조무기", melee: "근접무기",
     companion: "동반자", companion_weapon: "동반자 무기", archwing: "아크윙", archweapon: "아크건", archmelee: "아크 근접" };
-  const BOARD_KO = { build: "빌드", qna: "질문·답변", tips: "공략·팁", bug: "버그 신고", give: "나눔" };
+  const BOARD_KO = { build: "빌드", qna: "질문·답변", tips: "공략·팁", bug: "버그 신고", give: "나눔", idea: "건의", free: "자유" };
+  // 게시판 맨 위 안내 (설정 v15: idea = 건의함, free = 자유게시판)
+  const BOARD_GUIDE = { idea: "필요한 기능이나 추가했으면 하는 것이 있다면 여기 적어 주세요. 버그는 '버그 신고'에 올려 주세요.",
+    free: "워프레임 이야기든 잡담이든 자유롭게 적는 곳입니다." };
   const POL = { mad: "V", vaz: "D", nar: "—", zen: "Z", una: "Ω", pen: "Y", umb: "U", any: "✱", uni: "✱", aur: "✱" };
   const POL_KO = { "": "극성 없음", mad: "마두라이", vaz: "바자린", nar: "나라몬", zen: "제누릭", una: "우나이루", pen: "펜자가", umb: "움브라", any: "만능 (옴니)" };
   const SLOT_POLS = ["", "mad", "vaz", "nar", "zen", "una", "pen", "umb", "any"];
@@ -16,7 +19,7 @@
   const SLOT_NAME = { aura: "오라", stance: "스탠스", exilus: "엑실러스", arc0: "아케인", arc1: "아케인" };
   let ST = null;          // {enabled, me:{id, author:{name,mr}|null, mode:"pc"|"account"}, admin}
   let MODS = null;        // {mods, arcanes, shards}
-  const feed = { board: "", slot: "", q: "", sort: "new", mine: false, offset: 0, rows: [] };
+  const feed = { board: "", slot: "", q: "", sort: "new", mine: false, offset: 0, rows: [], seq: 0 };
   let current = null;     // 열린 글 {post, comments}
   let edit = null;        // 편집 중 {id?, board, item, mods, arcanes, shards}
 
@@ -149,7 +152,7 @@
     return `<div class="slot filled ${isTop ? "top" : ""} ${k === "exilus" ? "exi" : ""} ${d?.r ? `r-${d.r}` : ""} ${active ? "active" : ""}" data-k="${k}"
         ${editable ? `draggable="true" tabindex="0" role="button" aria-label="${esc(d ? d.k : entry.n)} (${slotLabel(k)}) 바꾸기"` : ""} title="${esc((d?.s || entry.n) + (d?.c ? ` · ${d.c} 전용` : ""))}">
       ${polBadge(p, k, editable)}
-      <span class="s-cost ${x?.state || ""}" title="${x?.gain !== undefined ? "수용량을 늘려 줘요" : "소모량"}">${num}<i>${esc(POL[d?.p] || "")}</i></span>
+      <span class="s-cost ${x?.state || ""}" title="${x?.gain !== undefined ? "수용량을 늘려 줍니다" : "소모량"}">${num}<i>${esc(POL[d?.p] || "")}</i></span>
       <div class="s-name">${esc(d ? d.k : entry.n)}</div>
       <div class="s-sub">${editable
         ? `<span class="s-rank"><button type="button" data-act="rk-" aria-label="랭크 내리기">−</button><span>랭크 ${r ?? "?"}${d?.m !== undefined ? `/${d.m}` : ""}</span><button type="button" data-act="rk+" aria-label="랭크 올리기">+</button></span>`
@@ -189,7 +192,7 @@
     const pct = Math.max(0, Math.min(100, (cap.used / Math.max(cap.total, 1)) * 100));
     const over = cap.left < 0;
     return `<div class="cap-row"><span>수용량</span><b class="${over ? "over" : ""}">${cap.left}</b><span>/ ${cap.total} ${over ? `<b class="over">${-cap.left} 넘침</b>` : "남음"}</span>
-      ${cap.known ? "" : `<span class="fine-inline">(소모량을 모르는 모드가 있어요)</span>`}
+      ${cap.known ? "" : `<span class="fine-inline">(소모량을 모르는 모드가 있습니다)</span>`}
       <span class="spacer"></span>
       ${editable ? `<label class="check"><input type="checkbox" id="beReactor" ${reactor ? "checked" : ""}> 오로킨 리액터·카탈리스트 (×2)</label>` : `<span class="fine-inline">리액터·카탈리스트 기준</span>`}</div>
       <div class="cap-bar ${over ? "over" : ""}"><i style="width:${pct}%"></i></div>`;
@@ -203,7 +206,7 @@
     el.innerHTML = a
       ? `글쓴이 ${who({ author: a.name, author_mr: a.mr, is_admin: ST.admin })}
          <button type="button" class="acct-chip ${linked ? "on" : ""}" id="shareAcct"
-           title="${linked ? "워프레임 계정 + 커뮤니티 비밀번호로 묶여 있어요. 다른 PC에서도 같은 비밀번호로 쓸 수 있어요." : "지금은 이 PC에서만 '내 글'로 알아봐요. 눌러서 여러 PC에서 쓰기"}">${linked ? "여러 PC ✓" : "이 PC 전용"}</button>`
+           title="${linked ? "워프레임 계정 + 커뮤니티 비밀번호로 묶여 있습니다. 다른 PC에서도 같은 비밀번호로 쓸 수 있습니다." : "지금은 이 PC에서만 '내 글'로 알아봅니다. 눌러서 여러 PC에서 쓰기"}">${linked ? "여러 PC ✓" : "이 PC 전용"}</button>`
       : `<span class="muted">계정 연결·동기화 후 글쓰기 가능</span>`;
     const b = $("#shareAcct");
     if (b) b.onclick = openAcct;
@@ -213,7 +216,7 @@
   async function needAuthor() {
     await status();
     if (ST.me.author) return true;
-    toast("컬렉션 탭에서 <b>계정 연결</b> 후 <b>[동기화]</b>를 한 번 하면 글을 쓸 수 있어요. 글쓴이는 워프레임 닉네임으로 표시돼요.", "warn", 6000);
+    toast("컬렉션 탭에서 <b>계정 연결</b> 후 <b>[동기화]</b>를 한 번 하면 글을 쓸 수 있습니다. 글쓴이는 워프레임 닉네임으로 표시됩니다.", "warn", 6000);
     return false;
   }
 
@@ -223,13 +226,15 @@
     const err = $("#shareError");
     if (!ST.enabled) {
       err.hidden = false;
-      err.textContent = "커뮤니티가 설정돼 있지 않아요.";
+      err.textContent = "커뮤니티가 설정돼 있지 않습니다.";
       return;
     }
     if (reset) { feed.offset = 0; feed.rows = []; }
+    const seq = ++feed.seq;  // 게시판을 바꾸면 늦게 온 예전 목록은 버림
     const qs = new URLSearchParams({ board: feed.board, slot: feed.board === "build" ? feed.slot : "", q: feed.q, sort: feed.sort,
       mine: feed.mine ? "1" : "0", offset: feed.offset, limit: 30 });
     const r = await api(`/api/share/posts?${qs}`);
+    if (seq !== feed.seq) return;
     if (!r.ok) {
       err.hidden = false;
       err.textContent = r.message;
@@ -238,12 +243,13 @@
     }
     err.hidden = true;
     await modData();
+    if (seq !== feed.seq) return;
     feed.rows = feed.rows.concat(r.posts);
     feed.offset += r.posts.length;
     $("#bMore").hidden = !r.more;
-    $("#bList").innerHTML = feed.rows.length
+    $("#bList").innerHTML = (BOARD_GUIDE[feed.board] ? `<div class="d-box board-guide">${BOARD_GUIDE[feed.board]}</div>` : "") + (feed.rows.length
       ? feed.rows.map(cardHtml).join("")
-      : `<div class="muted-box">${feed.mine ? "아직 쓴 글이 없어요." : feed.q || feed.slot ? "조건에 맞는 글이 없어요." : "아직 글이 없어요. 첫 글을 써 보세요!"}</div>`;
+      : `<div class="muted-box">${feed.mine ? "아직 쓴 글이 없습니다." : feed.q || feed.slot ? "조건에 맞는 글이 없습니다." : "아직 글이 없습니다. 첫 글을 써 보세요!"}</div>`);
   }
 
   const modLabel = (m) => modByName(m.n)?.k || m.n;
@@ -323,13 +329,13 @@
     let label, sub;
     if (it.kind === "accepted") {
       label = `<span class="tag solved">채택</span>`;
-      sub = "내 답이 채택됐어요";
+      sub = "내 답이 채택되었습니다";
     } else if (it.kind === "bug") {
       label = `<span class="tag b-bug">버그 신고</span>`;
-      sub = `${esc(it.lastWho)} 님이 올렸어요`;
+      sub = `${esc(it.lastWho)} 님이 올렸습니다`;
     } else if (it.kind === "edited") {
       label = `<span class="tag hot">내 글 수정됨</span>`;
-      sub = `관리자 <b>${esc(it.lastWho)}</b> 님이 내 글을 수정했어요 · ${esc(editText(it.changes))}`;
+      sub = `관리자 <b>${esc(it.lastWho)}</b> 님이 내 글을 수정했습니다 · ${esc(editText(it.changes))}`;
     } else {
       label = `<span class="tag ${it.mine ? "hot" : ""}">${it.mine ? "내 글" : "댓글 단 글"}</span>`;
       const others = it.who.length > 1 ? ` 외 ${it.who.length - 1}명` : "";
@@ -351,9 +357,9 @@
     $("#notifyPopup").checked = NT.popup !== false;
     $("#notifyAdminNote").hidden = !NT.admin;
     $("#notifyAll").hidden = !n;
-    $("#notifyWhen").textContent = NT.error ? "확인하지 못했어요" : NT.checked ? `${ago(new Date(NT.checked).toISOString())} 확인` : "";
+    $("#notifyWhen").textContent = NT.error ? "확인하지 못했습니다" : NT.checked ? `${ago(new Date(NT.checked).toISOString())} 확인` : "";
     $("#notifyList").innerHTML = NT.items.length || news ? (news ? newsItemHtml() : "") + NT.items.map(notifyItemHtml).join("")
-      : `<div class="np-empty">${NT.error ? esc(NT.error) : NT.enabled === false ? "커뮤니티가 설정돼 있지 않아요." : "새 알림이 없어요."}</div>`;
+      : `<div class="np-empty">${NT.error ? esc(NT.error) : NT.enabled === false ? "커뮤니티가 설정돼 있지 않습니다." : "새 알림이 없습니다."}</div>`;
   }
   function openNotify(on = true) {
     const panel = $("#notifyPanel");
@@ -422,7 +428,7 @@
         <ul>${current.edits.slice().reverse().map((e) => `<li><time>${esc(new Date(e.created_at).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }))}</time>
           <b>${esc(e.editor)}</b>${e.by_admin ? ` <span class="tag hot">관리자</span>` : ""} · ${esc(editText(e.changes))}</li>`).join("")}</ul></details>` : ""}
       <div class="d-sec"><h3>${p.board === "qna" ? "답변" : "댓글"} ${current.comments.length}</h3>
-        <div class="cmts">${comments || `<div class="fine">아직 ${p.board === "qna" ? "답변" : "댓글"}이 없어요.</div>`}</div>
+        <div class="cmts">${comments || `<div class="fine">아직 ${p.board === "qna" ? "답변" : "댓글"}이 없습니다.</div>`}</div>
         <form class="cmt-form" id="cmtForm"><textarea name="body" rows="2" maxlength="2000" placeholder="${p.board === "qna" ? "답변 남기기" : "댓글 남기기"}"></textarea><button class="btn primary" type="submit">달기</button></form>
       </div>`;
   }
@@ -449,7 +455,7 @@
       case "close": hideModals(); break;
       case "files-zip": {
         const r = await api("/api/share/files-zip", { id: current.post.id });
-        toast(r.ok ? `<b>${esc(r.name)}</b>로 받았어요 (${esc(r.folder)}).` : esc(r.message), r.ok ? "ok" : "warn", 9000);
+        toast(r.ok ? `<b>${esc(r.name)}</b>로 받았습니다 (${esc(r.folder)}).` : esc(r.message), r.ok ? "ok" : "warn", 9000);
         break;
       }
       case "link": window.open(current.post.link, "_blank", "noopener"); break;
@@ -464,7 +470,7 @@
       }
       case "edit": hideModals(); openEditor(null, current.post); break;
       case "pin":
-        if (await act("/api/share/pin", { post_id: pid, on: !current.post.pinned }, current.post.pinned ? "공지에서 내렸어요." : "공지로 고정했어요.")) {
+        if (await act("/api/share/pin", { post_id: pid, on: !current.post.pinned }, current.post.pinned ? "공지에서 내렸습니다." : "공지로 고정했습니다.")) {
           await openPost(pid); refreshAll();
         }
         break;
@@ -473,15 +479,15 @@
         break;
       case "accept": {
         const cid = b.closest(".cmt").dataset.cid;
-        if (await act("/api/share/solve", { post_id: pid, on: true, comment_id: cid }, "답을 채택했어요.")) { await openPost(pid); refreshAll(); }
+        if (await act("/api/share/solve", { post_id: pid, on: true, comment_id: cid }, "답을 채택했습니다.")) { await openPost(pid); refreshAll(); }
         break;
       }
       case "del":
-        if (!b.dataset.armed) { b.dataset.armed = "1"; b.textContent = "한 번 더 누르면 지워져요"; return; }
-        if (await act("/api/share/delete", { id: pid }, "글을 지웠어요.")) { hideModals(); refreshAll(); }
+        if (!b.dataset.armed) { b.dataset.armed = "1"; b.textContent = "한 번 더 누르면 지워집니다"; return; }
+        if (await act("/api/share/delete", { id: pid }, "글을 지웠습니다.")) { hideModals(); refreshAll(); }
         break;
       case "cdel": {
-        if (!b.dataset.armed) { b.dataset.armed = "1"; b.textContent = "한 번 더 누르면 지워져요"; return; }
+        if (!b.dataset.armed) { b.dataset.armed = "1"; b.textContent = "한 번 더 누르면 지워집니다"; return; }
         const cid = b.closest(".cmt").dataset.cid;
         if (await act("/api/share/comment/delete", { id: cid })) { await openPost(pid); patchCard(current.post); }
         break;
@@ -542,15 +548,15 @@
     if (!list.length) return false;
     let added = 0;
     for (const f of list) {
-      if (edit.images.length >= MAX_IMG) { toast(`이미지는 ${MAX_IMG}장까지예요.`, "warn"); break; }
+      if (edit.images.length >= MAX_IMG) { toast(`이미지는 ${MAX_IMG}장까지입니다.`, "warn"); break; }
       const d = await shrinkImage(f);
-      if (!d) { toast("이미지를 읽지 못했어요.", "warn"); continue; }
+      if (!d) { toast("이미지를 읽지 못했습니다.", "warn"); continue; }
       edit.images.push(d);
       edit.imagesChanged = true;
       added++;
     }
     renderImgs();
-    if (added) toast(`이미지 ${added}장을 넣었어요.`, "ok");
+    if (added) toast(`이미지 ${added}장을 넣었습니다.`, "ok");
     return true;
   }
   function renderImgs() {
@@ -566,7 +572,7 @@
 
   async function openEditor(itemRow, post, board) {
     await status();
-    if (!ST.enabled) return toast("커뮤니티가 설정돼 있지 않아요.", "warn");
+    if (!ST.enabled) return toast("커뮤니티가 설정돼 있지 않습니다.", "warn");
     if (!(await needAuthor())) return;
     await modData();
     const f = $("#buildForm");
@@ -597,7 +603,7 @@
     $("#beTitle").textContent = post ? "글 수정" : "글쓰기";
     const others = !!post && !post.mine;  // 관리자가 남의 글을 고침
     $("#beAdminNote").hidden = !others;
-    if (others) $("#beAdminNote").textContent = `관리자로 ${post.author} 님의 글을 수정해요. 글쓴이는 그대로이고, 수정 기록이 남고 글쓴이에게 알림이 가요.`;
+    if (others) $("#beAdminNote").textContent = `관리자로 ${post.author} 님의 글을 수정합니다. 글쓴이는 그대로이고, 수정 기록이 남고 글쓴이에게 알림이 갑니다.`;
     $("#beSave").textContent = post ? "저장" : "올리기";
     $("#beAs").innerHTML = `글쓴이: ${who({ author: ST.me.author.name, author_mr: ST.me.author.mr, is_admin: ST.admin })}`;
     renderEditor();
@@ -637,12 +643,14 @@
     $("#beItemLabel").textContent = isBuild ? "워프레임·무기" : "관련 워프레임·무기 (선택)";
     $("#beBodyLabel").textContent = isBuild ? "설명" : "내용";
     $("#buildForm").body.placeholder = isBuild ? "어떻게 쓰는지, 어디서 쓰기 좋은지, 대체 모드 등"
-      : edit.board === "qna" ? "궁금한 걸 자세히 적어 주세요. 답이 달리면 '채택'할 수 있어요."
-      : edit.board === "bug" ? "무엇을 하다가 어떻게 이상했는지 적어 주세요. 게임 화면 캡처도 넣어 주면 좋아요. (화면 읽기 문제는 ⋯ 메뉴의 '버그 신고'가 기록까지 같이 올려요)"
+      : edit.board === "qna" ? "궁금한 걸 자세히 적어 주세요. 답이 달리면 '채택'할 수 있습니다."
+      : edit.board === "bug" ? "무엇을 하다가 어떻게 이상했는지 적어 주세요. 게임 화면 캡처도 넣어 주면 좋습니다. (화면 읽기 문제는 ⋯ 메뉴의 '버그 신고'가 기록까지 같이 올립니다)"
       : edit.board === "give" ? "나눔할 것(아이템·부품·모드 등), 개수, 받는 방법(게임 닉네임으로 귓속말 등)을 적어 주세요. 다 나눴으면 글에서 '나눔 완료'를 눌러 주세요."
+      : edit.board === "idea" ? "필요한 기능, 추가했으면 하는 것, 불편한 점을 적어 주세요." : edit.board === "free" ? "자유롭게 적어 주세요."
       : "파밍 루트, 공략 순서, 알아 두면 좋은 것";
     $("#buildForm").title.placeholder = isBuild ? "예: 스포어 강철의 길 빌드" : edit.board === "qna" ? "예: 쿠바 빨리 모으는 법?"
-      : edit.board === "bug" ? "예: 리벤 읽기에서 마이너스 옵션이 안 잡혀요" : edit.board === "give" ? "예: 쿠바 브라모 리벤 나눔해요"
+      : edit.board === "bug" ? "예: 리벤 읽기에서 마이너스 옵션이 안 잡힙니다" : edit.board === "give" ? "예: 쿠바 브라모 리벤 나눔합니다"
+      : edit.board === "idea" ? "예: 숙제 목록에 서킷도 넣어 주세요" : edit.board === "free" ? "예: 오늘 리벤 대박 났습니다"
       : "예: 집정관 사냥 빠르게 도는 법";
     $("#beItem").innerHTML = it
       ? `<span class="tag">${it.exalted ? `익절 · ${esc(it.frame)}` : SLOT_KO[it.slot]}</span> <b>${esc(it.name)}</b> <span class="fine-inline">${esc(it.en)}</span>${edit.id ? "" : ` <button type="button" class="linklike" data-act="item-clear">${isBuild ? "바꾸기" : "빼기"}</button>`}`
@@ -669,7 +677,7 @@
   function renderSlots() {
     const it = edit.item;
     if (!it || edit.board !== "build") {
-      $("#beSlots").innerHTML = `<div class="fine slot-off">먼저 워프레임·무기를 고르면 게임과 같은 모드 칸이 나와요.</div>`;
+      $("#beSlots").innerHTML = `<div class="fine slot-off">먼저 워프레임·무기를 고르면 게임과 같은 모드 칸이 나옵니다.</div>`;
       $("#beCap").innerHTML = "";
       $("#beModCount").textContent = "";
       $("#beSlotPick").hidden = true;
@@ -682,12 +690,12 @@
     $("#beCap").innerHTML = capHtml(capacity(edit.slots, edit.pol, it.kind, edit.reactor, it.maxRank), true, edit.reactor);
     $("#beHowto").hidden = false;
     $("#beHowto").innerHTML = edit.extra.length
-      ? `<span class="warn-text">예전에 올린 모드 중 ${edit.extra.map((m) => esc(modByName(m.n)?.k || m.n)).join(", ")}${josa(modByName(edit.extra[edit.extra.length - 1].n)?.k || edit.extra[edit.extra.length - 1].n, "은/는")} 칸이 모자라 저장할 때 빠져요.</span>`
-      : "칸을 누르면 그 칸에 맞는 모드만 보여요. 칸 왼쪽 위 동그라미로 극성(포르마)을 정하고, 모드를 끌어다 놓으면 칸을 바꿔요.";
+      ? `<span class="warn-text">예전에 올린 모드 중 ${edit.extra.map((m) => esc(modByName(m.n)?.k || m.n)).join(", ")}${josa(modByName(edit.extra[edit.extra.length - 1].n)?.k || edit.extra[edit.extra.length - 1].n, "은/는")} 칸이 모자라 저장할 때 빠집니다.</span>`
+      : "칸을 누르면 그 칸에 맞는 모드만 보입니다. 칸 왼쪽 위 동그라미로 극성(포르마)을 정하고, 모드를 끌어다 놓으면 칸을 바꿉니다.";
   }
 
   function pickList(listEl, rows, render) {
-    listEl.innerHTML = rows.length ? rows.map(render).join("") : `<div class="pick-empty">찾는 것이 없어요</div>`;
+    listEl.innerHTML = rows.length ? rows.map(render).join("") : `<div class="pick-empty">찾는 것이 없습니다</div>`;
     listEl.hidden = false;
   }
 
@@ -811,7 +819,7 @@
     $("#beSave").disabled = false;
     if (!r.ok) return toast(esc(r.message), "warn");
     hideModals();
-    toast(edit.id ? "글을 수정했어요." : "글을 올렸어요!", "ok");
+    toast(edit.id ? "글을 수정했습니다." : "글을 올렸습니다!", "ok");
     if (r.imageError) toast(esc(r.imageError), "warn", 7000);
     refreshAll();
     openPost(r.id);
@@ -886,7 +894,7 @@
         if (act === "pick-close") return closePick();
         if (act === "scan-report") {  // 편집 창은 그대로 두고 바로 올린다
           const got = (scanPick?.mods || []).map((m) => m.k).join(", ");
-          return window.WF.openReport(`빌드 읽기가 이상해요: ${edit.item ? edit.item.name : "?"}\n찾은 모드: ${got || "없음"}`, true);
+          return window.WF.openReport(`빌드 읽기가 이상합니다: ${edit.item ? edit.item.name : "?"}\n찾은 모드: ${got || "없음"}`, true);
         }
         if (act === "img-x") {
           edit.images.splice(Number(b.closest("[data-i]").dataset.i), 1);
@@ -1015,15 +1023,15 @@
     const haveArc = new Set(edit.arcs.filter(Boolean).map((a) => a.n));
     const mods = st.result.mods || [];
     const arcs = st.result.arcanes || [];
-    const itemNote = st.result.item && !edit.item ? `<div class="fine">화면에서 <b>${esc(st.result.item.ko)}</b>${josa(st.result.item.ko, "을/를")} 찾았어요. 넣으면 이 항목으로 골라져요.</div>` : "";
+    const itemNote = st.result.item && !edit.item ? `<div class="fine">화면에서 <b>${esc(st.result.item.ko)}</b>${josa(st.result.item.ko, "을/를")} 찾았습니다. 넣으면 이 항목으로 골라집니다.</div>` : "";
     const row = (m, i, attr, has) => `<label class="scan-row"><input type="checkbox" ${attr}="${i}" ${has ? "disabled" : "checked"}>
           <b>${esc(m.k)}</b><span>${m.kind === "arcane" ? "아케인" : "모드"}${has ? " · 이미 넣음" : ""}</span></label>`;
     box.innerHTML = `<div class="scan-head">${esc(st.message)}</div>${itemNote}
       ${mods.length || arcs.length ? `<div class="scan-list">${mods.map((m, i) => row(m, i, "data-si", have.has(m.n))).join("")}${arcs.map((a, i) => row(a, i, "data-sa", haveArc.has(a.n))).join("")}</div>
-        ${st.shot && edit.images.length < MAX_IMG ? `<label class="scan-row scan-shot"><input type="checkbox" id="scanShot" checked><b>찍은 게임 화면도 이미지로 넣기</b><span>글에 사진으로 들어가요</span></label>` : ""}
+        ${st.shot && edit.images.length < MAX_IMG ? `<label class="scan-row scan-shot"><input type="checkbox" id="scanShot" checked><b>찍은 게임 화면도 이미지로 넣기</b><span>글에 사진으로 들어갑니다</span></label>` : ""}
         <div class="btn-row"><button class="btn small primary" type="button" data-act="scan-add">고른 것 넣기</button>
           <button class="btn small ghost" type="button" data-act="scan-close">닫기</button></div>
-        <div class="fine">장착 칸만 읽었어요 (아래쪽 모드 목록은 빼요). 못 찾은 모드는 직접 넣어 주세요. 랭크는 최대로 들어가니 필요하면 고쳐 주세요.
+        <div class="fine">장착 칸만 읽었습니다 (아래쪽 모드 목록은 뺍니다). 못 찾은 모드는 직접 넣어 주세요. 랭크는 최대로 들어가니 필요하면 고쳐 주세요.
           잘 안 읽혔다면 <button type="button" class="linklike" data-act="scan-report">신고용 파일 만들기</button></div>`
       : `<div class="btn-row"><button class="btn small ghost" type="button" data-act="scan-close">닫기</button>
           <button class="btn small ghost" type="button" data-act="scan-report">신고용 파일 만들기</button></div>`}`;
@@ -1035,7 +1043,7 @@
       const row = (window.WF.items() || []).find((r) => r.key === scanPick.item.key);
       if (row) { edit.item = itemInfo(row); clearBuild(); }
     }
-    if (!edit.item) return toast("먼저 워프레임·무기를 골라 주세요. (어느 칸에 넣을지 정해야 해서요)", "warn");
+    if (!edit.item) return toast("먼저 워프레임·무기를 골라 주세요. (어느 칸에 넣을지 정해야 하기 때문입니다)", "warn");
     const picks = $$("#beScan input[data-si]:checked").map((c) => scanPick.mods[Number(c.dataset.si)]);
     const arcPicks = $$("#beScan input[data-sa]:checked").map((c) => scanPick.arcanes[Number(c.dataset.sa)]);
     const top = topKind(edit.item.kind);
@@ -1072,21 +1080,21 @@
         if (s.ok && s.image) { edit.images.push(s.image); edit.imagesChanged = true; renderImgs(); }
       });
     }
-    toast(`모드 ${added}개${addedArc ? `, 아케인 ${addedArc}개` : ""}를 칸에 넣었어요.${left.length ? ` (칸이 모자라 뺀 것: ${esc(left.join(", "))})` : ""} 극성(포르마)은 칸 동그라미에서 정해 주세요.`, "ok", 6000);
+    toast(`모드 ${added}개${addedArc ? `, 아케인 ${addedArc}개` : ""}를 칸에 넣었습니다.${left.length ? ` (칸이 모자라 뺀 것: ${esc(left.join(", "))})` : ""} 극성(포르마)은 칸 동그라미에서 정해 주세요.`, "ok", 6000);
   }
 
   // ------------------------------------------------------------------ 관리자 등록
   async function openAdmin() {
     await status(true);
-    if (!ST.enabled) return toast("커뮤니티가 설정돼 있지 않아요.", "warn");
+    if (!ST.enabled) return toast("커뮤니티가 설정돼 있지 않습니다.", "warn");
     const w = $("#adminWatch");
     w.className = `watch ${ST.admin ? "ok" : ""}`;
-    w.innerHTML = `<span class="dot"></span><span>${ST.admin ? "이미 관리자예요" : "아직 관리자가 아니에요"}</span>`;
+    w.innerHTML = `<span class="dot"></span><span>${ST.admin ? "이미 관리자입니다" : "아직 관리자가 아닙니다"}</span>`;
     renderAccts(); renderPeople();
     $("#adminTitle").textContent = ST.admin ? "커뮤니티 관리자" : "커뮤니티 관리자 등록";
     $("#adminAcctHint").innerHTML = ST.me.mode === "account"
-      ? "(워프레임 계정 + 커뮤니티 비밀번호로 묶여 있어서 다른 PC에서도 관리자예요)"
-      : "(지금은 이 PC 전용이에요. 메뉴의 <b>여러 PC에서 쓰기</b>로 비밀번호를 정하면 관리자 권한도 함께 옮겨져요 — 등록 전이든 후든 괜찮아요)";
+      ? "(워프레임 계정 + 커뮤니티 비밀번호로 묶여 있어서 다른 PC에서도 관리자입니다)"
+      : "(지금은 이 PC 전용입니다. 메뉴의 <b>여러 PC에서 쓰기</b>로 비밀번호를 정하면 관리자 권한도 함께 옮겨집니다 — 등록 전이든 후든 괜찮습니다)";
     showModal("#adminModal");
   }
 
@@ -1106,7 +1114,7 @@
       $("#acctQr").innerHTML = qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
     } catch { $("#acctQr").innerHTML = ""; }
     $("#acctMobileCopy").onclick = async () => {
-      try { await navigator.clipboard.writeText(m.url); toast("주소를 복사했어요. 휴대폰으로 보내서 열어 주세요.", "ok"); }
+      try { await navigator.clipboard.writeText(m.url); toast("주소를 복사했습니다. 휴대폰으로 보내서 열어 주세요.", "ok"); }
       catch { toast(esc(m.url), "", 10000); }
     };
   }
@@ -1126,7 +1134,7 @@
         <span class="fine-inline">글 ${a.posts}개 · ${ago(a.updated_at)}</span>
         <span class="spacer"></span>
         ${a.reset ? "" : `<button type="button" class="btn small ghost danger" data-act="reset-acct">초기화</button>`}
-      </div>`).join("") : `<div class="fine">아직 비밀번호를 정한 계정이 없어요.</div>`;
+      </div>`).join("") : `<div class="fine">아직 비밀번호를 정한 계정이 없습니다.</div>`;
   }
   // (관리자) 사람 관리: 이름 태그 + (최고 관리자) 관리자 지정·해제
   const COLOR_KO = { blue: "파랑", green: "초록", purple: "보라", orange: "주황", red: "빨강", pink: "분홍", gray: "회색" };
@@ -1139,8 +1147,8 @@
     const r = await api("/api/share/people");
     if (!r.ok) { list.innerHTML = `<div class="fine">${esc(r.message)}</div>`; return; }
     $("#adminPeopleHint").textContent = r.owner
-      ? "최고 관리자라서 다른 사람을 관리자로 정하거나 해제할 수 있어요."
-      : "관리자 지정·해제는 최고 관리자만 할 수 있어요. 태그는 붙일 수 있어요.";
+      ? "최고 관리자라서 다른 사람을 관리자로 정하거나 해제할 수 있습니다."
+      : "관리자 지정·해제는 최고 관리자만 할 수 있습니다. 태그는 붙일 수 있습니다.";
     const colors = r.colors || Object.keys(COLOR_KO);
     list.innerHTML = r.people.length ? r.people.map((p) => `<div class="acct-row person" data-pid="${esc(p.id)}">
         <b>${esc(p.name || "(이름 없음)")}</b>${p.tag ? `<span class="utag c-${esc(p.color || "blue")}">${esc(p.tag)}</span>` : ""}
@@ -1150,7 +1158,7 @@
         <select class="tag-color" aria-label="태그 색">${colors.map((c) => `<option value="${c}" ${c === (p.color || "blue") ? "selected" : ""}>${COLOR_KO[c] || c}</option>`).join("")}</select>
         <button type="button" class="btn small" data-act="save-tag">태그 저장</button>
         ${r.owner && !p.owner ? `<button type="button" class="btn small ${p.admin ? "ghost danger" : ""}" data-act="toggle-admin" data-on="${p.admin ? "0" : "1"}">${p.admin ? "관리자 해제" : "관리자로"}</button>` : ""}</div>
-      </div>`).join("") : `<div class="fine">아직 글이나 댓글을 쓴 사람이 없어요.</div>`;
+      </div>`).join("") : `<div class="fine">아직 글이나 댓글을 쓴 사람이 없습니다.</div>`;
   }
   async function onPeopleClick(e) {
     const b = e.target.closest("[data-act]");
@@ -1160,12 +1168,12 @@
     if (b.dataset.act === "save-tag") {
       const tag = row.querySelector(".tag-in").value.trim();
       const r = await api("/api/share/set-tag", { id: row.dataset.pid, tag, color: row.querySelector(".tag-color").value });
-      toast(r.ok ? (tag ? `<b>${esc(name)}</b>에게 태그 <b>${esc(tag)}</b>를 붙였어요.` : `<b>${esc(name)}</b>의 태그를 지웠어요.`) : esc(r.message || "저장하지 못했어요."), r.ok ? "ok" : "warn");
+      toast(r.ok ? (tag ? `<b>${esc(name)}</b>에게 태그 <b>${esc(tag)}</b>를 붙였습니다.` : `<b>${esc(name)}</b>의 태그를 지웠습니다.`) : esc(r.message || "저장하지 못했습니다."), r.ok ? "ok" : "warn");
     } else if (b.dataset.act === "toggle-admin") {
       const on = b.dataset.on === "1";
       if (!b.dataset.armed) { b.dataset.armed = "1"; b.textContent = on ? "한 번 더 누르면 관리자로" : "한 번 더 누르면 해제"; return; }
       const r = await api("/api/share/set-admin", { id: row.dataset.pid, on });
-      toast(r.ok ? `<b>${esc(name)}</b>${on ? "을(를) 관리자로 정했어요." : "의 관리자를 해제했어요."}` : esc(r.message || "바꾸지 못했어요."), r.ok ? "ok" : "warn");
+      toast(r.ok ? `<b>${esc(name)}</b>${on ? "을(를) 관리자로 정했습니다." : "의 관리자를 해제했습니다."}` : esc(r.message || "바꾸지 못했습니다."), r.ok ? "ok" : "warn");
     } else return;
     renderPeople();
     refreshAll();
@@ -1176,7 +1184,7 @@
     if (!b.dataset.armed) { b.dataset.armed = "1"; b.textContent = "한 번 더 누르면 초기화"; return; }
     const row = b.closest("[data-acct]");
     const r = await api("/api/share/reset-account", { account: row.dataset.acct });
-    toast(r.ok ? `<b>${esc(row.querySelector("b").textContent)}</b>의 비밀번호를 초기화했어요. 새 비밀번호를 정하라고 알려 주세요.` : esc(r.message || "초기화하지 못했어요."), r.ok ? "ok" : "warn", 7000);
+    toast(r.ok ? `<b>${esc(row.querySelector("b").textContent)}</b>의 비밀번호를 초기화했습니다. 새 비밀번호를 정하라고 알려 주세요.` : esc(r.message || "초기화하지 못했습니다."), r.ok ? "ok" : "warn", 7000);
     renderAccts(); renderPeople();
   }
 
@@ -1188,13 +1196,13 @@
   }
   async function openAcct() {
     await status(true);
-    if (!ST.enabled) return toast("커뮤니티가 설정돼 있지 않아요.", "warn");
+    if (!ST.enabled) return toast("커뮤니티가 설정돼 있지 않습니다.", "warn");
     const linked = ST.me.mode === "account";
     const f = $("#acctForm");
     f.reset();
     acctWatch(linked ? "ok" : "", linked
-      ? "워프레임 계정 + 비밀번호로 묶여 있어요. 비밀번호를 바꾸려면 새 비밀번호를 넣으세요."
-      : "지금은 이 PC 전용이에요.");
+      ? "워프레임 계정 + 비밀번호로 묶여 있습니다. 비밀번호를 바꾸려면 새 비밀번호를 넣으세요."
+      : "지금은 이 PC 전용입니다.");
     $("#acctUnlink").hidden = !linked;
     renderMobile(linked);
     delete $("#acctUnlink").dataset.armed;
@@ -1206,7 +1214,7 @@
   async function saveAcct(e) {
     e.preventDefault();
     const f = e.target;
-    if (f.pw.value !== f.pw2.value) { acctWatch("err", "두 비밀번호가 달라요. 다시 넣어 주세요."); return; }
+    if (f.pw.value !== f.pw2.value) { acctWatch("err", "두 비밀번호가 다릅니다. 다시 넣어 주세요."); return; }
     const btn = $("#acctSave");
     btn.disabled = true;
     acctWatch("", "확인하는 중…");
@@ -1218,12 +1226,12 @@
       await status(true);
       const what = `글 ${r.posts}개 · 댓글 ${r.comments}개${r.admin ? " · 관리자" : ""}`;
       const msg = {
-        new: `비밀번호를 정했어요. (${what}) 다른 PC에서도 같은 계정 연결 + 같은 비밀번호를 넣으면 돼요.`,
-        same: `같은 비밀번호로 쓰던 계정을 불러왔어요. (${what})`,
-        changed: `비밀번호를 바꿨어요. (${what}) 다른 PC에서도 새 비밀번호를 넣어 주세요.`,
-        reset: `초기화된 계정에 새 비밀번호를 정했어요. 예전 글·체크도 그대로 이어져요. (${what})`,
-      }[r.state] || `연결했어요. (${what})`;
-      acctWatch("ok", msg + " 체크·숙제도 이 계정에 저장해서 다른 PC와 맞춰요.");
+        new: `비밀번호를 정했습니다. (${what}) 다른 PC에서도 같은 계정 연결 + 같은 비밀번호를 넣으면 됩니다.`,
+        same: `같은 비밀번호로 쓰던 계정을 불러왔습니다. (${what})`,
+        changed: `비밀번호를 바꿨습니다. (${what}) 다른 PC에서도 새 비밀번호를 넣어 주세요.`,
+        reset: `초기화된 계정에 새 비밀번호를 정했습니다. 예전 글·체크도 그대로 이어집니다. (${what})`,
+      }[r.state] || `연결했습니다. (${what})`;
+      acctWatch("ok", msg + " 체크·숙제도 이 계정에 저장해서 다른 PC와 맞춥니다.");
       $("#acctUnlink").hidden = false;
       $("#acctSave").textContent = "비밀번호 바꾸기";
       renderMobile(true);
@@ -1234,13 +1242,13 @@
   }
   async function unlinkAcct(e) {
     const b = e.currentTarget;
-    if (!b.dataset.armed) { b.dataset.armed = "1"; b.textContent = "한 번 더 누르면 해제돼요"; return; }
+    if (!b.dataset.armed) { b.dataset.armed = "1"; b.textContent = "한 번 더 누르면 해제됩니다"; return; }
     const r = await api("/api/share/unlink", {});
     if (!r.ok) return toast(esc(r.message), "warn");
     ST = null;
     await status(true);
     hideModals();
-    toast("이 PC에서 커뮤니티 계정을 해제했어요. 쓴 글은 그대로 있고, 같은 비밀번호를 다시 넣으면 이어져요.", "ok", 6000);
+    toast("이 PC에서 커뮤니티 계정을 해제했습니다. 쓴 글은 그대로 있고, 같은 비밀번호를 다시 넣으면 이어집니다.", "ok", 6000);
     refreshAll();
   }
 
@@ -1263,8 +1271,8 @@
     box.innerHTML = r.posts.length
       ? r.posts.map((p) => `<button type="button" class="d-build" data-id="${esc(p.id)}"><b><span class="tag b-${p.board}">${BOARD_KO[p.board]}</span> ${esc(p.title)}</b>
           <span>${esc(p.author)} · ${ago(p.created_at)}</span><span class="b-stat ${p.liked ? "liked" : ""}">${heart}${p.likes}</span><span class="b-stat">${bubble}${p.comment_count}</span></button>`).join("")
-        + (r.more ? `<div class="fine">더 있어요 — 커뮤니티 탭에서 '${esc(row.ko || row.en)}'로 찾아보세요.</div>` : "")
-      : `<div class="fine">아직 글이 없어요.</div>`;
+        + (r.more ? `<div class="fine">더 있습니다 — 커뮤니티 탭에서 '${esc(row.ko || row.en)}'로 찾아보세요.</div>` : "")
+      : `<div class="fine">아직 글이 없습니다.</div>`;
     box.onclick = (ev) => { const b = ev.target.closest(".d-build"); if (b) openPost(b.dataset.id); };
   });
 
@@ -1313,7 +1321,7 @@
         const ta = document.createElement("textarea");
         ta.value = r.sql; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove();
       }
-      $("#adminCopy").textContent = "복사했어요 ✓";
+      $("#adminCopy").textContent = "복사했습니다 ✓";
       setTimeout(() => ($("#adminCopy").textContent = "등록 명령 복사"), 2500);
     };
     $("#adminAcctList").addEventListener("click", onAcctListClick);
@@ -1322,7 +1330,7 @@
       await status(true);
       const w = $("#adminWatch");
       w.className = `watch ${ST.admin ? "ok" : "err"}`;
-      w.innerHTML = `<span class="dot"></span><span>${ST.admin ? "관리자로 등록됐어요! 글마다 공지 고정·삭제 버튼이 생겨요." : "아직 등록이 안 됐어요. SQL Editor에서 Run을 눌렀는지 확인해 주세요."}</span>`;
+      w.innerHTML = `<span class="dot"></span><span>${ST.admin ? "관리자로 등록되었습니다! 글마다 공지 고정·삭제 버튼이 생깁니다." : "아직 등록이 안 되었습니다. SQL Editor에서 Run을 눌렀는지 확인해 주세요."}</span>`;
       if (ST.admin) { refreshAll(); renderAccts(); renderPeople(); }
     };
     bindEditor();

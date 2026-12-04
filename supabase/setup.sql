@@ -1,7 +1,7 @@
 -- =====================================================================
--- 워프레임 도우미: 커뮤니티 (빌드 · 질문·답변 · 공략·팁 · 버그 신고) + 댓글 + 추천 + 관리자 + 내 체크 저장 + 휴대폰(월드·커뮤니티) + 글 수정 기록 + 동반자·아크 빌드 + 닉네임 로그인 + 나눔 게시판 + 관리자 지정·이름 태그     [설정 v14]
+-- 워프레임 도우미: 커뮤니티 (빌드 · 질문·답변 · 공략·팁 · 버그 신고) + 댓글 + 추천 + 관리자 + 내 체크 저장 + 휴대폰(월드·커뮤니티) + 글 수정 기록 + 동반자·아크 빌드 + 닉네임 로그인 + 나눔 게시판 + 관리자 지정·이름 태그 + 건의함·자유게시판     [설정 v15]
 -- Supabase → SQL Editor → New query → 이 파일 내용을 전부 붙여 넣기 → Run
--- 여러 번 실행해도 괜찮아요. 예전(v1) 빌드·댓글·추천이 있으면 새 표로 옮겨 줘요.
+-- 여러 번 실행해도 괜찮습니다. 예전(v1) 빌드·댓글·추천이 있으면 새 표로 옮겨 줍니다.
 --
 -- 구조
 --  · 읽기: 누구나 (비밀 열은 못 읽음)
@@ -41,7 +41,7 @@ create table if not exists public.posts (
   id            uuid primary key default gen_random_uuid(),
   created_at    timestamptz not null default now(),
   updated_at    timestamptz not null default now(),
-  board         text not null,                    -- build / qna / tips / bug / give(나눔, v11)
+  board         text not null,                    -- build / qna / tips / bug / give(나눔, v11) / idea(건의함, v15) / free(자유, v15)
   author        text not null,                    -- 워프레임 닉네임
   author_mr     integer not null default 0,       -- 마스터리 랭크
   author_id     text not null,                    -- 공개용 짧은 ID
@@ -270,13 +270,13 @@ create or replace function public._wf_check_user(p_secret text, p_author text, p
 language plpgsql set search_path = '' as $$
 begin
   if p_secret is null or length(p_secret) < 32 or length(p_secret) > 128 then
-    raise exception '프로그램 정보가 올바르지 않아요' using errcode = 'P0001';
+    raise exception '프로그램 정보가 올바르지 않습니다' using errcode = 'P0001';
   end if;
   if p_author is not null and (length(btrim(p_author)) < 1 or length(btrim(p_author)) > 40) then
-    raise exception '워프레임 닉네임이 올바르지 않아요' using errcode = 'P0001';
+    raise exception '워프레임 닉네임이 올바르지 않습니다' using errcode = 'P0001';
   end if;
   if coalesce(p_mr, 0) not between 0 and 99 then
-    raise exception '마스터리 랭크가 올바르지 않아요' using errcode = 'P0001';
+    raise exception '마스터리 랭크가 올바르지 않습니다' using errcode = 'P0001';
   end if;
 end $$;
 
@@ -285,46 +285,46 @@ create or replace function public._wf_check_post(
   p_mods jsonb, p_arcanes jsonb, p_shards jsonb, p_forma integer, p_link text) returns void
 language plpgsql set search_path = '' as $$
 begin
-  if p_board is null or p_board not in ('build', 'qna', 'tips', 'bug', 'give') then  -- v11: give = 나눔
-    raise exception '알 수 없는 게시판이에요' using errcode = 'P0001';
+  if p_board is null or p_board not in ('build', 'qna', 'tips', 'bug', 'give', 'idea', 'free') then  -- v11: give = 나눔, v15: idea = 건의함, free = 자유
+    raise exception '알 수 없는 게시판입니다' using errcode = 'P0001';
   end if;
   if coalesce(p_slot, '') not in ('', 'warframe', 'primary', 'secondary', 'melee',
                                   'companion', 'companion_weapon', 'archwing', 'archweapon', 'archmelee') then  -- v11: 동반자·아크
-    raise exception '알 수 없는 종류예요' using errcode = 'P0001';
+    raise exception '알 수 없는 종류입니다' using errcode = 'P0001';
   end if;
   if p_board = 'build' and (coalesce(p_slot, '') = '' or coalesce(length(btrim(p_item_key)), 0) = 0) then
-    raise exception '빌드는 워프레임이나 무기를 골라야 해요' using errcode = 'P0001';
+    raise exception '빌드는 워프레임이나 무기를 골라야 합니다' using errcode = 'P0001';
   end if;
   if coalesce(length(p_item_key), 0) > 80 or coalesce(length(p_item_name), 0) > 80 then
-    raise exception '워프레임·무기 이름이 너무 길어요' using errcode = 'P0001';
+    raise exception '워프레임·무기 이름이 너무 깁니다' using errcode = 'P0001';
   end if;
   if coalesce(length(btrim(p_title)), 0) not between 1 and 80 then
     raise exception '제목은 1~80자로 해 주세요' using errcode = 'P0001';
   end if;
   if length(coalesce(p_body, '')) > 5000 then
-    raise exception '내용은 5000자까지예요' using errcode = 'P0001';
+    raise exception '내용은 5000자까지입니다' using errcode = 'P0001';
   end if;
   if p_board <> 'build' and (jsonb_array_length(coalesce(p_mods, '[]'::jsonb)) > 0
       or jsonb_array_length(coalesce(p_arcanes, '[]'::jsonb)) > 0 or jsonb_array_length(coalesce(p_shards, '[]'::jsonb)) > 0) then
-    raise exception '모드·샤드는 빌드 게시판에서만 넣을 수 있어요' using errcode = 'P0001';
+    raise exception '모드·샤드는 빌드 게시판에서만 넣을 수 있습니다' using errcode = 'P0001';
   end if;
   if jsonb_typeof(coalesce(p_mods, '[]'::jsonb)) <> 'array' or jsonb_array_length(coalesce(p_mods, '[]'::jsonb)) > 12
      or length(coalesce(p_mods, '[]'::jsonb)::text) > 3000 then
-    raise exception '모드는 12개까지예요' using errcode = 'P0001';
+    raise exception '모드는 12개까지입니다' using errcode = 'P0001';
   end if;
   if jsonb_typeof(coalesce(p_arcanes, '[]'::jsonb)) <> 'array' or jsonb_array_length(coalesce(p_arcanes, '[]'::jsonb)) > 2
      or length(coalesce(p_arcanes, '[]'::jsonb)::text) > 600 then
-    raise exception '아케인은 2개까지예요' using errcode = 'P0001';
+    raise exception '아케인은 2개까지입니다' using errcode = 'P0001';
   end if;
   if jsonb_typeof(coalesce(p_shards, '[]'::jsonb)) <> 'array' or jsonb_array_length(coalesce(p_shards, '[]'::jsonb)) > 5
      or length(coalesce(p_shards, '[]'::jsonb)::text) > 800 then
-    raise exception '샤드는 5개까지예요' using errcode = 'P0001';
+    raise exception '샤드는 5개까지입니다' using errcode = 'P0001';
   end if;
   if coalesce(p_forma, 0) not between 0 and 99 then
-    raise exception '포르마 수가 올바르지 않아요' using errcode = 'P0001';
+    raise exception '포르마 수가 올바르지 않습니다' using errcode = 'P0001';
   end if;
   if length(coalesce(p_link, '')) > 300 or (coalesce(p_link, '') <> '' and p_link !~ '^https://') then
-    raise exception '링크는 https:// 로 시작하는 주소만 돼요' using errcode = 'P0001';
+    raise exception '링크는 https:// 로 시작하는 주소만 됩니다' using errcode = 'P0001';
   end if;
 end $$;
 
@@ -377,7 +377,7 @@ begin
   perform public._wf_check_user(p_secret, p_author, p_mr);
   select * into b from public.posts where id = p_id;
   if not found or b.author_key <> public._wf_key(p_secret) then
-    raise exception '내가 쓴 글만 고칠 수 있어요' using errcode = 'P0001';
+    raise exception '내가 쓴 글만 고칠 수 있습니다' using errcode = 'P0001';
   end if;
   perform public._wf_check_post(b.board, b.item_key, b.item_name, b.slot, p_title, p_body,
                                 p_mods, p_arcanes, p_shards, p_forma, p_link);
@@ -453,11 +453,11 @@ begin
   perform public._wf_check_user(p_secret, p_author, p_mr);
   select * into b from public.posts where id = p_id;
   if not found then
-    raise exception '지워진 글이에요' using errcode = 'P0001';
+    raise exception '지워진 글입니다' using errcode = 'P0001';
   end if;
   is_mine := b.author_key = k;
   if not is_mine and not public._wf_is_admin(k) then
-    raise exception '내가 쓴 글만 수정할 수 있어요' using errcode = 'P0001';
+    raise exception '내가 쓴 글만 수정할 수 있습니다' using errcode = 'P0001';
   end if;
   perform public._wf_check_post(b.board, b.item_key, b.item_name, b.slot, p_title, p_body,
                                 p_mods, p_arcanes, p_shards, p_forma, p_link);
@@ -486,7 +486,7 @@ begin
   perform public._wf_check_user(p_secret, null);
   delete from public.posts where id = p_id and (author_key = k or public._wf_is_admin(k));
   if not found then
-    raise exception '내가 쓴 글만 지울 수 있어요' using errcode = 'P0001';
+    raise exception '내가 쓴 글만 지울 수 있습니다' using errcode = 'P0001';
   end if;
 end $$;
 
@@ -503,20 +503,20 @@ begin
   perform public._wf_check_user(p_secret, null);
   select * into b from public.posts where id = p_id;
   if not found then
-    raise exception '지워진 글이에요' using errcode = 'P0001';
+    raise exception '지워진 글입니다' using errcode = 'P0001';
   end if;
   if b.author_key <> k and not public._wf_is_admin(k) then
-    raise exception '내가 쓴 글에만 이미지를 넣을 수 있어요' using errcode = 'P0001';
+    raise exception '내가 쓴 글에만 이미지를 넣을 수 있습니다' using errcode = 'P0001';
   end if;
   if jsonb_typeof(coalesce(p_images, '[]'::jsonb)) <> 'array' or jsonb_array_length(coalesce(p_images, '[]'::jsonb)) > 4 then
-    raise exception '이미지는 4장까지예요' using errcode = 'P0001';
+    raise exception '이미지는 4장까지입니다' using errcode = 'P0001';
   end if;
   for img in select * from jsonb_array_elements(coalesce(p_images, '[]'::jsonb)) loop
     if coalesce(img->>'mime', '') not in ('image/jpeg', 'image/png', 'image/webp') then
-      raise exception '이미지 형식이 올바르지 않아요' using errcode = 'P0001';
+      raise exception '이미지 형식이 올바르지 않습니다' using errcode = 'P0001';
     end if;
     if coalesce(length(img->>'data'), 0) not between 100 and 700000 or (img->>'data') !~ '^[A-Za-z0-9+/=]+$' then
-      raise exception '이미지가 너무 크거나 올바르지 않아요' using errcode = 'P0001';
+      raise exception '이미지가 너무 크거나 올바르지 않습니다' using errcode = 'P0001';
     end if;
   end loop;
   delete from public.post_images where post_id = p_id;
@@ -542,28 +542,28 @@ begin
   perform public._wf_check_user(p_secret, null);
   select * into b from public.posts where id = p_id;
   if not found then
-    raise exception '지워진 글이에요' using errcode = 'P0001';
+    raise exception '지워진 글입니다' using errcode = 'P0001';
   end if;
   if b.author_key <> k and not public._wf_is_admin(k) then
-    raise exception '내가 쓴 글에만 파일을 넣을 수 있어요' using errcode = 'P0001';
+    raise exception '내가 쓴 글에만 파일을 넣을 수 있습니다' using errcode = 'P0001';
   end if;
   if jsonb_typeof(coalesce(p_files, '[]'::jsonb)) <> 'array' or jsonb_array_length(coalesce(p_files, '[]'::jsonb)) > 6 then
-    raise exception '파일은 6개까지예요' using errcode = 'P0001';
+    raise exception '파일은 6개까지입니다' using errcode = 'P0001';
   end if;
   for f in select * from jsonb_array_elements(coalesce(p_files, '[]'::jsonb)) loop
     if coalesce(f->>'name', '') !~ '^[^/\\:*?"<>|]{1,100}$' then
-      raise exception '파일 이름이 올바르지 않아요' using errcode = 'P0001';
+      raise exception '파일 이름이 올바르지 않습니다' using errcode = 'P0001';
     end if;
     if coalesce(f->>'mime', '') not in ('text/plain', 'application/json') then
-      raise exception '파일 형식이 올바르지 않아요' using errcode = 'P0001';
+      raise exception '파일 형식이 올바르지 않습니다' using errcode = 'P0001';
     end if;
     if coalesce(length(f->>'data'), 0) > 600000 then
-      raise exception '파일이 너무 커요' using errcode = 'P0001';
+      raise exception '파일이 너무 큽니다' using errcode = 'P0001';
     end if;
     total := total + coalesce(length(f->>'data'), 0);
   end loop;
   if total > 1500000 then
-    raise exception '파일이 모두 합쳐 너무 커요' using errcode = 'P0001';
+    raise exception '파일이 모두 합쳐 너무 큽니다' using errcode = 'P0001';
   end if;
   delete from public.post_files where post_id = p_id;
   for f in select * from jsonb_array_elements(coalesce(p_files, '[]'::jsonb)) loop
@@ -582,7 +582,7 @@ declare
   a public.wf_accounts%rowtype;
 begin
   if p_account is null or p_account !~ '^[0-9a-f]{64}$' then
-    raise exception '워프레임 계정 정보가 올바르지 않아요' using errcode = 'P0001';
+    raise exception '워프레임 계정 정보가 올바르지 않습니다' using errcode = 'P0001';
   end if;
   select * into a from public.wf_accounts where account_hash = p_account;
   if not found then
@@ -591,10 +591,10 @@ begin
     select * into a from public.wf_accounts where account_hash = p_account;
   end if;
   if a.owner_key is null then
-    raise exception '관리자가 비밀번호를 초기화했어요. 메뉴의 [여러 PC에서 쓰기]에서 비밀번호를 새로 정해 주세요.' using errcode = 'P0001';
+    raise exception '관리자가 비밀번호를 초기화했습니다. 메뉴의 [여러 PC에서 쓰기]에서 비밀번호를 새로 정해 주세요.' using errcode = 'P0001';
   end if;
   if a.owner_key <> p_key then
-    raise exception '이 계정의 비밀번호와 달라요. 메뉴의 [여러 PC에서 쓰기]에서 비밀번호를 다시 넣어 주세요.' using errcode = 'P0001';
+    raise exception '이 계정의 비밀번호와 다릅니다. 메뉴의 [여러 PC에서 쓰기]에서 비밀번호를 다시 넣어 주세요.' using errcode = 'P0001';
   end if;
 end $$;
 
@@ -627,7 +627,7 @@ begin
   perform public._wf_check_user(p_secret, null);
   perform public._wf_account_ok(p_account, k, null);
   if p_data is null or jsonb_typeof(p_data) <> 'object' or length(p_data::text) > 500000 then
-    raise exception '저장할 내용이 너무 크거나 올바르지 않아요' using errcode = 'P0001';
+    raise exception '저장할 내용이 너무 크거나 올바르지 않습니다' using errcode = 'P0001';
   end if;
   select * into cur from public.user_data where owner_key = k for update;
   if not found then
@@ -692,14 +692,14 @@ declare
 begin
   perform public._wf_check_user(p_secret, null);
   if id !~ '^[0-9a-f]{24}$' then
-    raise exception '워프레임 계정 번호가 올바르지 않아요' using errcode = 'P0001';
+    raise exception '워프레임 계정 번호가 올바르지 않습니다' using errcode = 'P0001';
   end if;
   if length(nm) > 40 then
     nm := left(nm, 40);
   end if;
   acc := encode(pg_catalog.sha256(pg_catalog.convert_to('wf-mastery-sync/account/v1/' || id, 'UTF8')), 'hex');
   if not exists (select 1 from public.wf_accounts a where a.account_hash = acc and a.owner_key = public._wf_key(p_secret)) then
-    raise exception '비밀번호를 정한 계정만 등록할 수 있어요' using errcode = 'P0001';
+    raise exception '비밀번호를 정한 계정만 등록할 수 있습니다' using errcode = 'P0001';
   end if;
   if nm <> '' and exists (select 1 from public.wf_accounts a where a.login_name = nm and a.account_hash <> acc) then
     update public.wf_accounts set account_id = id where account_hash = acc;
@@ -730,13 +730,13 @@ begin
   perform public._wf_check_user(p_secret, null);
   if not exists (select 1 from public.wf_accounts a
                  where a.account_hash = p_account and a.owner_key = public._wf_key(p_secret)) then
-    raise exception '여러 PC에서 쓰기로 비밀번호를 정한 PC만 올릴 수 있어요' using errcode = 'P0001';
+    raise exception '여러 PC에서 쓰기로 비밀번호를 정한 PC만 올릴 수 있습니다' using errcode = 'P0001';
   end if;
   if p_data is null or jsonb_typeof(p_data) <> 'object' or length(p_data::text) > 300000 then
-    raise exception '월드 정보가 너무 크거나 올바르지 않아요' using errcode = 'P0001';
+    raise exception '월드 정보가 너무 크거나 올바르지 않습니다' using errcode = 'P0001';
   end if;
   if p_fetched is null or p_fetched > (extract(epoch from now()) * 1000)::bigint + 600000 then
-    raise exception '받은 시각이 올바르지 않아요' using errcode = 'P0001';
+    raise exception '받은 시각이 올바르지 않습니다' using errcode = 'P0001';
   end if;
   select fetched_at into cur from public.world_cache where id = 1 for update;
   if not found then
@@ -762,7 +762,7 @@ language plpgsql security definer set search_path = '' as $$
 begin
   perform public._wf_check_user(p_secret, null);
   if not public._wf_is_admin(public._wf_key(p_secret)) then
-    raise exception '관리자만 할 수 있어요' using errcode = 'P0001';
+    raise exception '관리자만 할 수 있습니다' using errcode = 'P0001';
   end if;
   return coalesce((select jsonb_agg(jsonb_build_object(
       'account', a.account_hash, 'name', a.name, 'reset', a.owner_key is null, 'updated_at', a.updated_at,
@@ -775,7 +775,7 @@ language plpgsql security definer set search_path = '' as $$
 begin
   perform public._wf_check_user(p_secret, null);
   if not public._wf_is_admin(public._wf_key(p_secret)) then
-    raise exception '관리자만 할 수 있어요' using errcode = 'P0001';
+    raise exception '관리자만 할 수 있습니다' using errcode = 'P0001';
   end if;
   update public.wf_accounts set prev_key = coalesce(owner_key, prev_key), owner_key = null, updated_at = now()
     where account_hash = p_account;
@@ -789,11 +789,11 @@ language plpgsql security definer set search_path = '' as $$
 begin
   perform public._wf_check_user(p_secret, null);
   if not public._wf_is_admin(public._wf_key(p_secret)) then
-    raise exception '관리자만 할 수 있어요' using errcode = 'P0001';
+    raise exception '관리자만 할 수 있습니다' using errcode = 'P0001';
   end if;
   update public.posts set pinned = coalesce(p_on, false) where id = p_id;
   if not found then
-    raise exception '지워진 글이에요' using errcode = 'P0001';
+    raise exception '지워진 글입니다' using errcode = 'P0001';
   end if;
 end $$;
 
@@ -808,13 +808,13 @@ begin
   perform public._wf_check_user(p_secret, null);
   select * into b from public.posts where id = p_id;
   if not found then
-    raise exception '지워진 글이에요' using errcode = 'P0001';
+    raise exception '지워진 글입니다' using errcode = 'P0001';
   end if;
   if b.author_key <> k and not public._wf_is_admin(k) then
-    raise exception '글을 쓴 사람만 할 수 있어요' using errcode = 'P0001';
+    raise exception '글을 쓴 사람만 할 수 있습니다' using errcode = 'P0001';
   end if;
   if b.board not in ('qna', 'give') then  -- v13: 나눔 글은 '나눔 완료' (답 채택은 없음)
-    raise exception '질문·나눔 글에서만 할 수 있어요' using errcode = 'P0001';
+    raise exception '질문·나눔 글에서만 할 수 있습니다' using errcode = 'P0001';
   end if;
   if b.board = 'give' then
     p_comment_id := null;
@@ -840,10 +840,10 @@ begin
     raise exception '댓글은 1~2000자로 해 주세요' using errcode = 'P0001';
   end if;
   if not exists (select 1 from public.posts where id = p_post_id) then
-    raise exception '지워진 글이에요' using errcode = 'P0001';
+    raise exception '지워진 글입니다' using errcode = 'P0001';
   end if;
   if (select count(*) from public.post_comments c where c.author_key = k and c.created_at > now() - interval '1 day') >= 200 then
-    raise exception '하루에 쓸 수 있는 댓글은 200개까지예요' using errcode = 'P0001';
+    raise exception '하루에 쓸 수 있는 댓글은 200개까지입니다' using errcode = 'P0001';
   end if;
   insert into public.post_comments (post_id, author, author_mr, author_id, author_key, is_admin, body)
   values (p_post_id, btrim(p_author), coalesce(p_mr, 0), left(k, 16), k, public._wf_is_admin(k), btrim(p_body))
@@ -863,7 +863,7 @@ begin
   delete from public.post_comments where id = p_id and (author_key = k or public._wf_is_admin(k))
   returning post_id into pid;
   if pid is null then
-    raise exception '내가 쓴 댓글만 지울 수 있어요' using errcode = 'P0001';
+    raise exception '내가 쓴 댓글만 지울 수 있습니다' using errcode = 'P0001';
   end if;
   update public.posts set comment_count = greatest(comment_count - 1, 0) where id = pid;
 end $$;
@@ -879,7 +879,7 @@ declare
 begin
   perform public._wf_check_user(p_secret, null);
   if not exists (select 1 from public.posts where id = p_post_id) then
-    raise exception '지워진 글이에요' using errcode = 'P0001';
+    raise exception '지워진 글입니다' using errcode = 'P0001';
   end if;
   delete from public.post_likes where post_id = p_post_id and voter_key = k;
   if found then
@@ -959,7 +959,7 @@ begin
   perform public._wf_check_user(p_old, null);
   perform public._wf_check_user(p_new, null);
   if p_account is null or p_account !~ '^[0-9a-f]{64}$' then
-    raise exception '워프레임 계정 정보가 올바르지 않아요' using errcode = 'P0001';
+    raise exception '워프레임 계정 정보가 올바르지 않습니다' using errcode = 'P0001';
   end if;
   select * into a from public.wf_accounts where account_hash = p_account for update;
   if not found then
@@ -978,7 +978,7 @@ begin
       where account_hash = p_account;
     state := 'changed';
   else
-    raise exception '이 워프레임 계정은 이미 다른 비밀번호로 쓰고 있어요. 처음 정한 비밀번호를 넣어 주세요. 잊어버렸다면 관리자에게 비밀번호 초기화를 부탁하세요.'
+    raise exception '이 워프레임 계정은 이미 다른 비밀번호로 쓰고 있습니다. 처음 정한 비밀번호를 넣어 주세요. 잊어버렸다면 관리자에게 비밀번호 초기화를 부탁하세요.'
       using errcode = 'P0001';
   end if;
   select count(*) into bp from public.posts where author_key = kn;
@@ -1005,7 +1005,7 @@ language plpgsql security definer set search_path = '' as $$
 begin
   perform public._wf_check_user(p_secret, null);
   if not public._wf_is_admin(public._wf_key(p_secret)) then
-    raise exception '관리자만 할 수 있어요' using errcode = 'P0001';
+    raise exception '관리자만 할 수 있습니다' using errcode = 'P0001';
   end if;
   return coalesce((select jsonb_agg(jsonb_build_object(
       'id', left(x.k, 16), 'name', x.name, 'posts', x.posts, 'comments', x.comments, 'last', x.last,
@@ -1043,17 +1043,17 @@ declare
 begin
   perform public._wf_check_user(p_secret, null);
   if not exists (select 1 from public.wf_admins a where a.author_key = public._wf_key(p_secret) and a.owner) then
-    raise exception '최고 관리자만 관리자를 정할 수 있어요' using errcode = 'P0001';
+    raise exception '최고 관리자만 관리자를 정할 수 있습니다' using errcode = 'P0001';
   end if;
   k := public._wf_key_of(p_id);
   if k is null then
-    raise exception '그 사람을 찾지 못했어요' using errcode = 'P0001';
+    raise exception '그 사람을 찾지 못했습니다' using errcode = 'P0001';
   end if;
   if coalesce(p_on, false) then
     insert into public.wf_admins (author_key) values (k) on conflict do nothing;
   else
     if exists (select 1 from public.wf_admins a where a.author_key = k and a.owner) then
-      raise exception '최고 관리자는 해제할 수 없어요' using errcode = 'P0001';
+      raise exception '최고 관리자는 해제할 수 없습니다' using errcode = 'P0001';
     end if;
     delete from public.wf_admins where author_key = k;
   end if;
@@ -1071,21 +1071,21 @@ declare
 begin
   perform public._wf_check_user(p_secret, null);
   if not public._wf_is_admin(public._wf_key(p_secret)) then
-    raise exception '관리자만 할 수 있어요' using errcode = 'P0001';
+    raise exception '관리자만 할 수 있습니다' using errcode = 'P0001';
   end if;
   k := public._wf_key_of(p_id);
   if k is null then
-    raise exception '그 사람을 찾지 못했어요' using errcode = 'P0001';
+    raise exception '그 사람을 찾지 못했습니다' using errcode = 'P0001';
   end if;
   if t = '' then
     delete from public.wf_tags where author_key = k;
     return false;
   end if;
   if char_length(t) > 10 then
-    raise exception '태그는 10글자까지예요' using errcode = 'P0001';
+    raise exception '태그는 10글자까지입니다' using errcode = 'P0001';
   end if;
   if coalesce(p_color, '') not in ('blue', 'green', 'purple', 'orange', 'red', 'pink', 'gray') then
-    raise exception '알 수 없는 색이에요' using errcode = 'P0001';
+    raise exception '알 수 없는 색입니다' using errcode = 'P0001';
   end if;
   insert into public.wf_tags (author_key, author_id, tag, color) values (k, left(k, 16), t, p_color)
     on conflict (author_key) do update set tag = excluded.tag, color = excluded.color, updated_at = now();
@@ -1097,13 +1097,13 @@ create or replace function public.wf_make_admin(p_key text) returns text
 language plpgsql security definer set search_path = '' as $$
 begin
   if p_key !~ '^[0-9a-f]{64}$' then
-    raise exception '관리자 코드가 올바르지 않아요';
+    raise exception '관리자 코드가 올바르지 않습니다';
   end if;
   insert into public.wf_admins (author_key, owner) values (p_key, true)  -- SQL Editor 로 등록 = 프로젝트 주인 = 최고 관리자 (v14)
     on conflict (author_key) do update set owner = true;
   update public.posts set is_admin = true where author_key = p_key;
   update public.post_comments set is_admin = true where author_key = p_key;
-  return '관리자로 등록했어요. 프로그램의 관리자 등록 창에서 [확인]을 누르세요.';
+  return '관리자로 등록했습니다. 프로그램의 관리자 등록 창에서 [확인]을 누르세요.';
 end $$;
 
 -- ---------------------------------------------------------------- 함수 권한
@@ -1176,4 +1176,4 @@ grant execute on function public.wf_save_data(text, text, integer, jsonb) to ano
 -- 프로그램이 새 함수를 바로 알아보게
 notify pgrst, 'reload schema';
 
--- 끝! 아래에 "Success. No rows returned" 가 나오면 성공이에요.
+-- 끝! 아래에 "Success. No rows returned" 가 나오면 성공입니다.

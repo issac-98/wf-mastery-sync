@@ -154,7 +154,7 @@ def _extract_exe(data: bytes, name: str) -> bytes:
     with zipfile.ZipFile(io.BytesIO(data)) as z:
         exes = [n for n in z.namelist() if n.lower().endswith(".exe") and "console" not in n.lower()]
         if not exes:
-            raise ValueError("받은 파일 안에 프로그램(exe)이 없어요.")
+            raise ValueError("받은 파일 안에 프로그램(exe)이 없습니다.")
         return z.read(exes[0])
 
 
@@ -249,14 +249,14 @@ def install(info: dict) -> None:
     """새 exe를 받아 프로그램 옆에 두고, 그 새 exe를 '마무리' 모드로 켠다. (그다음 이 프로그램을 끄는 건 호출한 쪽)"""
     asset = info.get("asset") or {}
     if not asset.get("url"):
-        raise ValueError("다운로드할 파일이 없어요.")
+        raise ValueError("다운로드할 파일이 없습니다.")
     if not can_self_update():
-        raise ValueError("이 위치에서는 자동 업데이트를 할 수 없어요. 다운로드 페이지에서 받아 주세요.")
+        raise ValueError("이 위치에서는 자동 업데이트를 할 수 없습니다. 다운로드 페이지에서 받아 주세요.")
     data = _download(asset["url"])
     _set(state="prepare")
     exe_bytes = _extract_exe(data, asset.get("name", ""))
     if len(exe_bytes) < 1_000_000 or exe_bytes[:2] != b"MZ":
-        raise ValueError("받은 파일이 올바른 프로그램이 아니에요.")
+        raise ValueError("받은 파일이 올바른 프로그램이 아닙니다.")
     cur = Path(sys.executable)
     helper = cur.with_name(cur.stem + HELPER_SUFFIX)
     try:
@@ -300,7 +300,7 @@ def finish_update(args: list[str]) -> None:
         except OSError:
             pass
         from . import winutil
-        winutil.message_box("새 버전으로 바꾸지 못했어요. 프로그램을 다시 켜고, 새 버전 알림의 [다운로드 페이지]에서 받아 주세요.\n\n"
+        winutil.message_box("새 버전으로 바꾸지 못했습니다. 프로그램을 다시 켜고, 새 버전 알림의 [다운로드 페이지]에서 받아 주세요.\n\n"
                             f"({err})")
     _spawn([str(target)], cwd=target.parent)
 

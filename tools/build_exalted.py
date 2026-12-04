@@ -66,7 +66,7 @@ def main() -> None:
             if base in NECRAMECHS:
                 group, note = "", "네크라메크 모드"
             elif "POWER_WEAPON_LITE" in tags:
-                group, note = "", "장착한 근접 무기의 모드를 따라가요"
+                group, note = "", "장착한 근접 무기의 모드를 따라갑니다"
             elif holster in MELEE_HOLSTER:
                 group, note = "melee", ""
             elif holster in PRIMARY_HOLSTER:
