@@ -165,7 +165,7 @@ python tools\build_exalted.py <export-plus 폴더> <WFCD json 폴더>  :: data\e
   - 화면 문구 전체를 ~입니다 말투로 (PC·휴대폰·안드로이드·SQL 오류·Edge Function·얻는 법 자료 `acq_extra.json`·`weapons_catalog.json`·`exalted.json`).
     게임 공식 번역(`world.json`)은 그대로. 코드가 오류 글자로 판단하는 곳은 '설정'·'게시판'·'30개' 같은 낱말만 봐서 끝말이 바뀌어도 괜찮음.
   - 게시판을 빨리 바꾸면 늦게 온 예전 목록이 덮어쓰던 것 고침 (PC `feed.seq`, 휴대폰 `postSeq`).
-- (docs + 안드로이드 1.3.0) 휴대폰 [지금 새로 받기]·위 새로 고침 = `refreshAll`: 체크·숙제 + 알림 + 월드 + 커뮤니티, 끝나면 '새로 받았습니다',
+- (docs + 안드로이드 1.3.0) 휴대폰 [정보 새로 고침](예전 이름 '지금 새로 받기', 앱 받기로 헷갈려서 바꿈)·위 새로 고침 = `refreshAll`: 체크·숙제 + 알림 + 월드 + 커뮤니티, 끝나면 '정보를 새로 받았습니다',
   `data/meta.json`의 version·built가 바뀌었으면 페이지를 새로 불러옴. 안드로이드 앱 버전 표시 + [앱 업데이트 확인].
 
 - 2.19.0 알림 더하기 (설정 v16, 안드로이드 1.2.0):

@@ -157,7 +157,7 @@
     }
     render();
   }
-  // [지금 새로 받기]·위 새로 고침: 체크·숙제 + 알림 + 월드 + 커뮤니티 목록. 화면(웹앱) 새 버전이 올라왔으면 페이지를 새로 불러옴
+  // [정보 새로 고침]·위 새로 고침: 체크·숙제 + 알림 + 월드 + 커뮤니티 목록. 화면(웹앱) 새 버전이 올라왔으면 페이지를 새로 불러옴
   const REF = { busy: false };
   async function refreshAll(manual) {
     if (REF.busy || !LOGIN) return;
@@ -172,7 +172,7 @@
       }
       await Promise.all([load(), nPoll(true), loadWorld()]);
       if (ui.view === "community") loadPosts();
-      if (manual) toast(S.error ? esc(S.error) : "새로 받았습니다.", S.error ? "warn" : "ok", 2500);
+      if (manual) toast(S.error ? esc(S.error) : "정보를 새로 받았습니다.", S.error ? "warn" : "ok", 2500);
     } finally {
       REF.busy = false;
       if (ui.view === "settings") renderSettings();
@@ -2090,7 +2090,7 @@
       <div class="links"><button class="btn ${newsNew() ? "primary" : ""}" type="button" data-act="news">업데이트 소식${newsNew() ? " (새 소식)" : ""}</button></div>
       ${window.WfmAndroid ? `<div class="links"><button class="btn" type="button" data-act="app-update">앱 업데이트 확인</button></div>
         ${APPUP.msg ? `<p class="fine">${esc(APPUP.msg)}</p>` : ""}` : ""}
-      <div class="links"><button class="btn" type="button" data-act="refresh" ${REF.busy ? "disabled" : ""}>${REF.busy ? "받는 중…" : "지금 새로 받기"}</button><button class="btn" type="button" data-act="logout">이 휴대폰에서 연결 끊기</button></div>
+      <div class="links"><button class="btn" type="button" data-act="refresh" ${REF.busy ? "disabled" : ""}>${REF.busy ? "받는 중…" : "정보 새로 고침"}</button><button class="btn" type="button" data-act="logout">이 휴대폰에서 연결 끊기</button></div>
       ${alertsHtml()}`;
   }
 
