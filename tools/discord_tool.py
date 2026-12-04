@@ -92,7 +92,12 @@ COMMAND = {
                  "required": True, "autocomplete": True}],
 }
 DOWNLOAD = {"name": "다운로드", "type": 1, "description": "워프레임 도우미 PC 프로그램·안드로이드 앱 받는 링크를 알려 줍니다"}
-COMMANDS = [COMMAND, DOWNLOAD]
+WORLD = {
+    "name": "월드", "type": 1, "description": "지금 중재·출격·집정관 사냥·얼럿·바로 키티어·균열을 보여 줍니다",
+    "options": [{"type": 3, "name": "보기", "description": "무엇을 볼지 (안 고르면 요약)", "required": False,
+                 "choices": [{"name": "요약", "value": "all"}, {"name": "균열 전체", "value": "fissures"}]}],
+}
+COMMANDS = [COMMAND, DOWNLOAD, WORLD]
 
 
 def cmd_commands(d: Discord) -> None:
@@ -102,7 +107,7 @@ def cmd_commands(d: Discord) -> None:
     for g in guilds:  # 서버마다 등록하면 바로 보임 (전체 등록은 퍼지는 데 시간이 걸림)
         r = d.call("PUT", f"/applications/{APP_ID}/guilds/{g['id']}/commands", COMMANDS)
         print(f"등록함: {g['name']} → " + ", ".join("/" + c["name"] for c in r))
-    print("\n디스코드에서 /빌드 · /다운로드 를 쳐 보세요. (안 보이면 디스코드를 껐다 켜기)")
+    print("\n디스코드에서 /빌드 · /다운로드 · /월드 를 쳐 보세요. (안 보이면 디스코드를 껐다 켜기)")
 
 
 # ---------------------------------------------------------------- 예전 '~빌드' 글 가져오기

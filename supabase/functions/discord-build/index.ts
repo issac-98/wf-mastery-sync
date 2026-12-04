@@ -1,4 +1,4 @@
-// 디스코드 /빌드 · /다운로드 명령어 (Supabase Edge Function, 디스코드 Interactions 주소로 등록)
+// 디스코드 /빌드 · /다운로드 · /월드 명령어 (Supabase Edge Function, 디스코드 Interactions 주소로 등록)
 //  /다운로드 → 최신 PC 프로그램 zip · 안드로이드 APK · 휴대폰 웹 주소 (GitHub Releases, 부른 사람에게만 보임)
 //  /빌드 이름:<워프레임·무기 이름>  → 커뮤니티 빌드 글 중 추천 많은 것 하나를 모드·샤드·사진과 함께 + 다른 빌드 몇 개
 //  - 답은 부른 사람에게만 보이고, [채널에 올리기]를 누르면 같은 빌드를 채널에 모두에게 보이게 올린다.
@@ -185,20 +185,119 @@ async function download(it: Record<string, any>) {
     const buttons = [
       pc ? link(`PC 프로그램 v${pc.ver}`, pc.url, "💻") : link("PC 프로그램 (릴리스 페이지)", RELEASES, "💻"),
       ...(apk ? [link(`안드로이드 앱 v${apk.ver}`, apk.url, "📱")] : []),
-      link("휴대폰 웹", SITE, "🌐"),
+      link("휴대폰 웹 (아이폰)", SITE, "🌐"),
     ];
     const lines = [
       pc ? `**💻 PC 프로그램 v${pc.ver}** (${pc.mb}MB)\nzip을 풀고 \`wf-mastery-sync.exe\`를 실행하면 됩니다. 한 번 설치하면 새 버전은 프로그램이 알려 줍니다.`
         : "**💻 PC 프로그램**\n릴리스 페이지에서 `…-windows.zip`을 받으면 됩니다.",
       apk ? `**📱 안드로이드 앱 v${apk.ver}** (${apk.mb}MB)\nAPK를 받아서 설치하면 됩니다. '출처를 알 수 없는 앱' 허용을 물어보면 허용하면 됩니다.`
         : "**📱 안드로이드 앱**\n아직 준비 중입니다. 그동안은 휴대폰 웹을 사용하면 됩니다.",
-      "**🌐 휴대폰 웹**\n브라우저로 열고 게임 닉네임 + 비밀번호로 로그인하면 됩니다. (홈 화면에 추가하면 앱처럼 쓸 수 있습니다)",
+      "**🌐 휴대폰 웹 (아이폰)**\n브라우저로 열고 게임 닉네임 + 비밀번호로 로그인하면 됩니다. (사파리 공유 버튼 → '홈 화면에 추가'를 하면 앱처럼 쓸 수 있습니다)",
       "문제나 버그가 있으면 양윤석한테 카톡하셈",
     ];
     out = { payload: { embeds: [{ title: "워프레임 도우미 받기", url: RELEASES, color: 0x4f8cff, description: lines.join("\n\n") }],
       components: [{ type: 1, components: buttons }] }, file: null };
   } catch (e) {
-    out = { payload: { content: `최신 버전을 확인하지 못했습니다 (${String((e as Error)?.message || e)}).\n받는 곳: ${RELEASES}\n휴대폰 웹: ${SITE}` }, file: null };
+    out = { payload: { content: `최신 버전을 확인하지 못했습니다 (${String((e as Error)?.message || e)}).\n받는 곳: ${RELEASES}\n휴대폰 웹 (아이폰): ${SITE}` }, file: null };
+  }
+  await edit(it, out);
+}
+
+// /월드 보기:<요약|균열>: 중재(티어)·출격·집정관·얼럿·바로 키티어·균열. 자료는 Edge Function world (휴대폰 월드 탭과 같은 것)
+//  시각은 디스코드 시간 표시(<t:초:R>)라서 보는 사람 시간대로 보인다. 부른 사람에게만 + [채널에 올리기]
+const FACTION: Record<string, string> = { Grineer: "그리니어", Corpus: "코퍼스", Infestation: "인페스티드", Infested: "인페스티드",
+  Corrupted: "오로킨 타락자", Orokin: "오로킨 타락자", Narmer: "나르메르", Murmur: "속삭임", Scaldra: "스칼드라", Techrot: "테크롯" };
+const ts = (ms: number, f = "R") => `<t:${Math.floor(Number(ms) / 1000)}:${f}>`;
+const fit = (lines: string[], max = 1000) => {  // 디스코드 칸 하나는 1024자까지
+  const out: string[] = [];
+  let n = 0;
+  for (const [i, l] of lines.entries()) {
+    if (n + l.length + 1 > max - 20) { out.push(`… 외 ${lines.length - i}개`); break; }
+    out.push(l);
+    n += l.length + 1;
+  }
+  return out.join("\n") || "없음";
+};
+async function worldData() {
+  const m = await meta();
+  const r = await fetch(m.rest.replace(/\/rest\/v1$/, "/functions/v1/world"), { signal: AbortSignal.timeout(20000) });
+  const w = await r.json();
+  if (!w?.data) throw new Error(w?.error || `HTTP ${r.status}`);
+  return { at: Number(w.fetched_at || w.data.fetchedAt || Date.now()), d: w.data };
+}
+function worldEmbed(view: string, at: number, d: Record<string, any>) {
+  const now = Date.now();
+  const fis = (d.fissures || []).filter((f: any) => f.expiry > now);
+  const kinds: [string, (f: any) => boolean][] = [["일반", (f) => !f.hard && !f.storm], ["강철의 길", (f) => f.hard], ["보이드 폭풍", (f) => f.storm]];
+  const old = now - at > 30 * 60000 ? "\n⚠️ 정보를 새로 받지 못해서 오래되었습니다 (끝난 것은 뺐습니다)." : "";
+  const embed: Record<string, any> = { title: "워프레임 월드", url: SITE, color: 0x4f8cff, timestamp: new Date(at).toISOString(),
+    footer: { text: "정보 받은 시각" }, fields: [] };
+  if (view === "fissures") {
+    embed.title = "워프레임 월드 · 균열";
+    embed.description = `지금 열린 균열 ${fis.length}개${old}`;
+    for (const [name, ok] of kinds) {
+      const list = fis.filter(ok).map((f: any) => `**${f.tier}** ${f.mission} · ${f.node} · ${f.enemy} · ${ts(f.expiry)} 끝`);
+      embed.fields.push({ name: `${name} (${list.length})`, value: fit(list) });
+    }
+    return embed;
+  }
+  embed.description = old.trim() || undefined;
+  const tier = (t?: string) => (t ? `**[${t}]** ` : "");
+  const a = d.arbitration || {};
+  const arbs = [a.current, ...(a.next || [])].filter(Boolean);
+  const cur = arbs.find((x: any) => (x.start || 0) <= now && now < x.expiry);
+  const nexts = arbs.filter((x: any) => (x.start || 0) > now).slice(0, 3);
+  const best = (a.best || []).filter((x: any) => (x.start || 0) > now && !nexts.some((n: any) => n.start === x.start)).slice(0, 3);
+  const arbLine = (x: any) => `${ts(x.start, "t")} ${tier(x.tier)}${x.mission} · ${x.node}`;
+  embed.fields.push({ name: "⚔️ 중재", value: cur ? fit([
+    `${tier(cur.tier)}**${cur.mission}** · ${cur.node} · ${cur.enemy} — ${ts(cur.expiry)} 끝`,
+    ...(nexts.length ? ["다음:", ...nexts.map(arbLine)] : []),
+    ...(best.length ? ["다음 S·A 티어:", ...best.map(arbLine)] : []),
+    ...(cur.tier ? ["-# 티어: 비투스 정수 효율 (S가 가장 좋음, arbi.guide 기준)"] : []),
+  ]) : "지금 중재 정보가 없습니다." });
+  const s = d.sortie && d.sortie.expiry > now ? d.sortie : null;
+  embed.fields.push({ name: "🗡️ 출격", value: s ? fit([
+    `**${s.boss}**${s.faction ? ` (${FACTION[s.faction] || s.faction})` : ""} — ${ts(s.expiry)} 끝`,
+    ...(s.missions || []).map((m: any, i: number) => `${i + 1}. ${m.mission} · ${m.node}${m.modifier ? ` — ${m.modifier}` : ""}`),
+  ]) : "출격 정보가 없습니다." });
+  const ar = d.archon && d.archon.expiry > now ? d.archon : null;
+  embed.fields.push({ name: "👑 집정관 사냥", value: ar ? fit([
+    `**${ar.boss}** — ${ts(ar.expiry)} 끝`, ...(ar.missions || []).map((m: any, i: number) => `${i + 1}. ${m.mission} · ${m.node}`),
+  ]) : "집정관 사냥 정보가 없습니다." });
+  const counts = kinds.map(([name, ok]) => `${name} ${fis.filter(ok).length}`).join(" · ");
+  embed.fields.push({ name: "🌀 균열", value: `${counts}\n전체 목록은 \`/월드 보기:균열\`` });
+  const alerts = (d.alerts || []).filter((x: any) => x.expiry > now);
+  embed.fields.push({ name: "📢 얼럿", value: alerts.length ? fit(alerts.map((x: any) =>
+    `**${x.mission}** · ${x.node} — ${(x.rewards || []).join(", ") || "보상 정보 없음"} — ${ts(x.expiry)} 끝`)) : "지금은 얼럿이 없습니다." });
+  const b = d.baro;
+  let baro = "바로 키티어 정보가 없습니다.";
+  if (b && b.expiry > now) {
+    if (b.activation > now) baro = `${ts(b.activation)} 도착 · ${b.location}`;
+    else {
+      const items = (b.items || []).map((i: any) => i.name).filter(Boolean);
+      baro = fit([`지금 와 있습니다 · **${b.location}** — ${ts(b.expiry)} 떠남`, ...(items.length ? [`물건 ${items.length}개: ${items.slice(0, 12).join(", ")}${items.length > 12 ? " …" : ""}`] : [])]);
+    }
+  }
+  embed.fields.push({ name: "🛒 바로 키티어", value: baro });
+  return embed;
+}
+async function world(it: Record<string, any>, view: string, shared = false) {
+  let out: Out;
+  try {
+    const { at, d } = await worldData();
+    out = { payload: { embeds: [worldEmbed(view, at, d)] }, file: null };
+    if (shared) {
+      const who = it.member?.user?.id ?? it.user?.id;
+      if (who) out.payload.content = `<@${who}> 님이 공유한 월드 정보`;
+      out.payload.allowed_mentions = { parse: [] };
+    } else {
+      out.payload.components = [{ type: 1, components: [
+        { type: 2, style: 1, label: "채널에 올리기", emoji: { name: "📢" }, custom_id: `wshare:${view}` },
+        ...(view === "fissures" ? [] : [{ type: 2, style: 2, label: "균열 전체", emoji: { name: "🌀" }, custom_id: "wview:fissures" }]),
+      ] }];
+    }
+  } catch (e) {
+    out = { payload: { content: `월드 정보를 받지 못했습니다 (${String((e as Error)?.message || e)}). 잠시 뒤 다시 해 주세요.` }, file: null };
   }
   await edit(it, out);
 }
@@ -214,7 +313,15 @@ async function complete(it: Record<string, any>) {
 }
 
 Deno.serve(async (req) => {
-  if (req.method !== "POST") return new Response("ok");
+  if (req.method !== "POST") {
+    // 확인용: ?preview=world|fissures → /월드 가 만들 카드(JSON). 공개 월드 정보뿐이라 서명 없이도 괜찮음
+    const pv = new URL(req.url).searchParams.get("preview");
+    if (pv === "world" || pv === "fissures") {
+      const { at, d } = await worldData();
+      return new Response(JSON.stringify(worldEmbed(pv === "fissures" ? "fissures" : "all", at, d)), { headers: { "Content-Type": "application/json" } });
+    }
+    return new Response("ok");
+  }
   const body = await req.text();
   if (!(await verified(req, body))) return new Response("bad signature", { status: 401 });
   const it = JSON.parse(body);
@@ -233,7 +340,23 @@ Deno.serve(async (req) => {
     EdgeRuntime.waitUntil(download(it));
     return json({ type: 5, data: { flags: 64 } });
   }
+  if (it.type === 2 && it.data?.name === "월드") {
+    const view = String(it.data?.options?.find((o: any) => o.name === "보기")?.value ?? "all") === "fissures" ? "fissures" : "all";
+    // @ts-ignore
+    EdgeRuntime.waitUntil(world(it, view));
+    return json({ type: 5, data: { flags: 64 } });
+  }
   const cid = String(it.data?.custom_id ?? "");
+  if (it.type === 3 && cid.startsWith("wshare:")) {  // 월드 정보를 채널에 (모두에게 보임, 누를 때 새로 받음)
+    // @ts-ignore
+    EdgeRuntime.waitUntil(world(it, cid === "wshare:fissures" ? "fissures" : "all", true));
+    return json({ type: 5 });
+  }
+  if (it.type === 3 && cid.startsWith("wview:")) {  // [균열 전체]: 같은 메시지(부른 사람에게만)를 균열 목록으로 바꿈
+    // @ts-ignore
+    EdgeRuntime.waitUntil(world(it, "fissures"));
+    return json({ type: 6 });
+  }
   if (it.type === 3 && cid.startsWith("share:")) {
     // @ts-ignore
     EdgeRuntime.waitUntil(share(it, cid.slice(6)));

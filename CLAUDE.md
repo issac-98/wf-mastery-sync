@@ -206,7 +206,12 @@ python tools\build_exalted.py <export-plus 폴더> <WFCD json 폴더>  :: data\e
 1. ~~휴대폰 로그인을 '게임 닉네임(아이디) + 비밀번호'로~~ (2.15.1)
 2. ~~디스코드 `/다운로드`~~ (끝남, 2026-12-04): 같은 Edge Function `discord-build`의 `download()`. GitHub API `releases?per_page=15`
    (10분 기억)에서 `-windows.zip`·`.apk`가 붙은 가장 최근 것 → 링크 버튼(style 5) + 휴대폰 웹. 부른 사람에게만 보임.
-   APK가 아직 어느 릴리스에도 없으면 '준비 중'. 명령어는 `discord_tool.py commands`가 `COMMANDS`(빌드·다운로드)로 등록 (끝남).
+   APK가 아직 어느 릴리스에도 없으면 '준비 중'. 명령어는 `discord_tool.py commands`가 `COMMANDS`(빌드·다운로드·월드)로 등록.
+   휴대폰 웹 항목·버튼은 "휴대폰 웹 (아이폰)" (사용자 요청, 사파리 '홈 화면에 추가' 안내).
+   `/월드 보기:<요약|균열 전체>` (2026-12-04): 같은 함수의 `world()`·`worldEmbed()`. 자료는 Edge Function `world`(휴대폰 월드 탭과 같은 것)를
+   불러 씀. 중재(티어·다음·다음 S·A)·출격·집정관·균열 개수·얼럿·바로 키티어, 시각은 `<t:초:R>`(보는 사람 시간대). 부른 사람에게만 +
+   [채널에 올리기](`wshare:<view>`, 누를 때 새로 받음) · [균열 전체](`wview:fissures`, 같은 메시지를 바꿈 type 6).
+   확인용 `GET …/discord-build?preview=world|fissures` → 카드 JSON (공개 월드 정보뿐).
 3. ~~안드로이드 앱 업데이트를 앱 안에서 받아 '설치' 한 번으로~~ (앱 1.1.0, 2.17.3)
 4. ~~나눔 게시판~~ (2.16.0)
 - 주조소·소지품 목록은 공식 API가 없고 메모리·패킷 읽기는 금지라 안 함 (화면 읽기로만 가능, 사용자에게 설명함).
