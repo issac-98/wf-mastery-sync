@@ -991,3 +991,12 @@ button.s-pol:hover { border-color: var(--accent); }
 .rp-attrs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 2px; }
 .ra { font-size: 12.5px; padding: 1px 6px; border-radius: 6px; background: var(--ok-soft); color: var(--ok); }
 .ra.neg { background: rgba(220, 80, 70, .14); color: var(--bad); }
+
+/* 사람 태그 (@이름) */
+.at-tag { color: var(--accent); font-weight: 600; }
+.at-pop { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0 2px; padding: 8px; border: 1px solid var(--border);
+  border-radius: 10px; background: var(--surface-2); }
+.at-pop button { border: 1px solid var(--border); background: var(--surface); color: var(--text); border-radius: 999px; padding: 4px 10px;
+  font: inherit; font-size: 13px; cursor: pointer; }
+.at-pop button:hover { border-color: var(--accent); color: var(--accent); }
+.at-pop .fine { flex-basis: 100%; }

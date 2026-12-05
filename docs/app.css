@@ -452,3 +452,12 @@ textarea { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px sol
 .pair-pick { margin-top: 8px; display: grid; gap: 6px; }
 .pair-pick input { padding: 9px 11px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; }
 .pair-pick .rel-posts { max-height: 50vh; overflow: auto; }
+
+/* 사람 태그 (@이름) */
+.at-tag { color: var(--accent); font-weight: 600; }
+.at-pop { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0 2px; padding: 8px; border: 1px solid var(--border);
+  border-radius: 10px; background: var(--surface-2); }
+.at-pop button { border: 1px solid var(--border); background: var(--surface); color: var(--text); border-radius: 999px; padding: 4px 10px;
+  font: inherit; font-size: 13px; cursor: pointer; }
+.at-pop button:hover { border-color: var(--accent); color: var(--accent); }
+.at-pop .fine { flex-basis: 100%; }

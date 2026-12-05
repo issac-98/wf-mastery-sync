@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import os
 import time as _time
 import sys
@@ -708,6 +709,67 @@ def test_world_publish_for_phone():
         os.environ.pop("WFMS_SHARE_REST", None)
 
 
+def test_tag_notify():
+    """사람 태그 (@이름, 2.23.0): 이름 찾기 규칙, 나를 태그한 글·댓글 알림 (같은 글의 새 댓글 알림 대신), '@' 고르기 목록"""
+    from wf_mastery_sync import notify, share
+    names = notify.tag_names([{"author": "Yundol"}, {"author": "yundol"}, {"author": "a b"}], [{"author": "Old_Name.2"}, {"author": None}])
+    assert names == ["Yundol", "Old_Name.2"]
+    assert notify.tagged("@yundol 이거 봐", names) and notify.tagged("끝에 @YUNDOL", names) and notify.tagged("(@Old_Name.2)", names)
+    assert not notify.tagged("@Yundol2 아님", names) and not notify.tagged("@Yundol_ 아님", names) and not notify.tagged("Yundol", names)
+    assert notify.tagged("@Yundol2 말고 @Yundol!", names) and not notify.tagged("", [])
+    fake = FakeRest()
+    old = share._req
+    share._req = fake
+    os.environ["WFMS_SHARE_REST"] = "http://fake"
+    other = "b" * 64
+
+    def friend(name, args):
+        return fake("POST", f"rpc/{name}", body={"p_secret": other, **args})
+
+    def friend_post(title, body):
+        return friend("wf_create_post", {"p_author": "친구", "p_mr": 10, "p_board": "free", "p_title": title, "p_body": body,
+                                         "p_item_key": "", "p_item_name": "", "p_slot": "", "p_mods": [], "p_arcanes": [],
+                                         "p_shards": [], "p_forma": 0, "p_link": ""})
+
+    def friend_comment(pid, body):
+        return friend("wf_add_comment", {"p_post_id": pid, "p_author": "친구", "p_mr": 10, "p_body": body})
+
+    try:
+        with TempAppData() as d:
+            _synced(d, "Yundol")
+            n = notify.Notifier()
+            pops = []
+            n.popup = lambda t, x: pops.append((t, x))
+            n.poll(force=True)  # 기준 시각
+            mine = share.create("qna", {"title": "내 질문", "body": "?"})  # 이름 Yundol 이 내 글에 남음
+            p1 = friend_post("같이 갈 사람", "@yundol 오늘 스틸 패스?")
+            friend_comment(p1, "@Yundol2 는 다른 사람")
+            st = n.poll(force=True)
+            assert [(i["kind"], i["post_id"], i["count"]) for i in st["items"]] == [("mention", p1, 1)]
+            assert pops[-1][0] == "친구 님이 나를 태그했습니다" and "같이 갈 사람" in pops[-1][1]
+            assert notify.line(st["items"][0]) == "친구 님이 나를 태그했습니다 · 같이 갈 사람"
+            # 내 글의 새 댓글에 태그가 있으면 '새 댓글' 대신 태그 하나로
+            friend_comment(mine, "보통 댓글")
+            friend_comment(mine, "@Yundol 확인해 주세요")
+            st = n.poll(force=True)
+            kinds = {i["post_id"]: (i["kind"], i["count"]) for i in st["items"]}
+            assert kinds == {p1: ("mention", 1), mine: ("mention", 1)} and st["byPost"][mine] == 1
+            # 남의 글에 달린 댓글로 태그 (지켜보는 글이 아니어도)
+            p2 = friend_post("잡담", "아무 말")
+            friend_comment(p2, "여기 @Yundol 도 와")
+            st = n.poll(force=True)
+            assert any(i["post_id"] == p2 and i["kind"] == "mention" for i in st["items"])
+            # 글을 열면 읽음
+            g = share.get_post(p2)
+            n.saw_post(g["post"], g["comments"])
+            assert all(i["post_id"] != p2 for i in n.state()["items"])
+            # '@' 고르기 목록: 최근에 쓴 사람 (나는 빼고)
+            assert share.tag_people() == ["친구"]
+    finally:
+        share._req = old
+        os.environ.pop("WFMS_SHARE_REST", None)
+
+
 def test_community_notify():
     """알림: 내 글의 새 댓글, 내가 댓글 단 글의 새 댓글, 내 답 채택, (관리자) 새 버그 신고, 읽음·모두 읽음·윈도우 알림, 맞추기"""
     import time as _t
@@ -1169,6 +1231,14 @@ class FakeRest:
                     elif v.startswith("gt."):  # 시각 비교
                         from datetime import datetime
                         ok &= datetime.fromisoformat(str(r.get(k)).replace("Z", "+00:00")) > datetime.fromisoformat(v[3:].replace("Z", "+00:00"))
+                if ok and "or" in params and path in ("posts", "post_comments"):  # or=(col.ilike.*낱말*,…) 하나라도
+                    any_ok = False
+                    for cond in params["or"][1:-1].split(","):
+                        col, op, pat = cond.split(".", 2)
+                        if op == "ilike":
+                            rx = "".join(".*" if ch == "*" else "." if ch == "_" else re.escape(ch) for ch in pat)
+                            any_ok |= re.fullmatch(rx, str(r.get(col) or ""), re.I | re.S) is not None
+                    ok &= any_ok
                 if ok:
                     sel = params.get("select", "")
                     out.append({k: v for k, v in r.items() if (not k.endswith("_key") or k == "item_key")

@@ -406,6 +406,7 @@
   let NT = { loaded: false, items: [], count: 0, byPost: {}, bugs: new Set(), noticeRead: new Set(), popup: true };
   const NT_ICON = {
     comment: bubble,
+    mention: `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.6"/><path d="M15.6 12v1.6a2.4 2.4 0 0 0 4.8 0V12a8.4 8.4 0 1 0-3.3 6.7"/></svg>`,
     accepted: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>`,
     bug: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8a4 4 0 0 1 4 4v3a4 4 0 0 1-8 0v-3a4 4 0 0 1 4-4zM9 6l1.5 2M15 6l-1.5 2M4 12h4M16 12h4M5 18l3-1.5M19 18l-3-1.5"/></svg>`,
     edited: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></svg>`,
@@ -437,6 +438,9 @@
     } else if (it.kind === "bug") {
       label = it.board === "idea" ? `<span class="tag b-idea">건의</span>` : `<span class="tag b-bug">버그 신고</span>`;
       sub = `${esc(it.lastWho)} 님이 올렸습니다`;
+    } else if (it.kind === "mention") {  // 나를 태그함 (@내이름)
+      label = `<span class="tag hot">@ 태그</span>`;
+      sub = `<b>${esc(it.lastWho)}</b> 님이 나를 태그했습니다${it.count > 1 ? ` (${it.count}개)` : ""}: ${esc(it.last)}`;
     } else if (it.kind === "edited") {
       label = `<span class="tag hot">내 글 수정됨</span>`;
       sub = `관리자 <b>${esc(it.lastWho)}</b> 님이 내 글을 수정했습니다 · ${esc(editText(it.changes))}`;
@@ -520,7 +524,7 @@
           ${canReply ? `<button type="button" class="linklike" data-act="reply">답글</button>` : ""}
           ${qnaOwner && !c.accepted && !reply ? `<button type="button" class="linklike" data-act="accept">이 답 채택</button>` : ""}
           ${c.mine || admin ? `<button type="button" class="linklike" data-act="cdel">${c.mine ? "지우기" : "관리자 삭제"}</button>` : ""}</div>
-        <div class="cmt-body">${esc(c.body)}</div></div>`;
+        <div class="cmt-body">${withTags(c.body)}</div></div>`;
     const comments = current.comments.filter(isTop).map((t) => `<div class="cmt-thread" data-top="${esc(t.id)}">${cmtHtml(t, false)}${
       current.comments.filter((c) => !isTop(c) && c.parent_id === t.id).map((c) => cmtHtml(c, true)).join("")}</div>`).join("");
     const edited = p.updated_at && p.updated_at.slice(0, 16) !== p.created_at.slice(0, 16);
@@ -545,19 +549,72 @@
         ${p.files.map((f) => `<span class="tag">${esc(f.name)}</span>`).join(" ")}
         <button type="button" class="btn small" data-act="files-zip">기록·사진 모두 받기 (zip)</button></div></div>` : ""}
       ${(p.images || []).length ? `<div class="bd-imgs">${p.images.map((src, i) => `<img src="${src}" alt="이미지 ${i + 1}" data-zoom="${i}" loading="lazy">`).join("")}</div>` : ""}
-      ${p.body && p.board !== "build" ? `<div class="d-sec"><div class="d-box bd-desc">${esc(p.body)}</div></div>` : ""}
+      ${p.body && p.board !== "build" ? `<div class="d-sec"><div class="d-box bd-desc">${withTags(p.body)}</div></div>` : ""}
       ${board}
       ${shards ? `<div class="d-sec"><h3>집정관 샤드</h3><div class="shard-list">${shards}</div></div>` : ""}
-      ${p.body && p.board === "build" ? `<div class="d-sec"><h3>설명</h3><div class="d-box bd-desc">${esc(p.body)}</div></div>` : ""}
+      ${p.body && p.board === "build" ? `<div class="d-sec"><h3>설명</h3><div class="d-box bd-desc">${withTags(p.body)}</div></div>` : ""}
       ${p.board === "build" ? relatedHtml() : ""}
       ${(current.edits || []).length ? `<details class="d-sec bd-edits" ${current.edits.some((e) => e.by_admin) ? "open" : ""}><summary>수정 기록 ${current.edits.length}</summary>
         <ul>${current.edits.slice().reverse().map((e) => `<li><time>${esc(new Date(e.created_at).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }))}</time>
           <b>${esc(e.editor)}</b>${e.by_admin ? ` <span class="tag hot">관리자</span>` : ""} · ${esc(editText(e.changes))}</li>`).join("")}</ul></details>` : ""}
       <div class="d-sec"><h3>${p.board === "qna" ? "답변" : "댓글"} ${current.comments.length}</h3>
         <div class="cmts">${comments || `<div class="fine">아직 ${p.board === "qna" ? "답변" : "댓글"}이 없습니다.</div>`}</div>
-        <form class="cmt-form" id="cmtForm"><textarea name="body" rows="2" maxlength="2000" placeholder="${p.board === "qna" ? "답변 남기기" : "댓글 남기기"}"></textarea><button class="btn primary" type="submit">달기</button></form>
+        <form class="cmt-form" id="cmtForm"><textarea name="body" rows="2" maxlength="2000" placeholder="${p.board === "qna" ? "답변 남기기" : "댓글 남기기"} (@로 사람 태그)"></textarea><button class="btn primary" type="submit">달기</button></form>
       </div>`;
   }
+
+  // ------------------------------------------------------------------ 사람 태그 (@이름, 2.23.0)
+  //  쓰는 칸에서 '@' → 최근에 글·댓글을 쓴 사람 고르기, 본문의 @이름은 강조. 태그된 사람에게는 알림 (notify 의 'mention')
+  //  이름 글자는 notify.py TAG_CH 와 같게
+  const TAG_RE = /(^|[^0-9A-Za-z가-힣_.\-@])@([0-9A-Za-z가-힣_.\-]{2,24})/g;
+  const withTags = (t) => esc(t).replace(TAG_RE, '$1<b class="at-tag">@$2</b>');
+  const TAG_Q = /(^|[^0-9A-Za-z가-힣_.\-])@([0-9A-Za-z가-힣_.\-]{0,24})$/;
+  const tagPeople = { names: null, at: 0 };
+  let tagBox = null;  // 열린 이름 고르기 {ta, el, start}
+  function tagClose() { tagBox?.el.remove(); tagBox = null; }
+  async function tagInput(ta) {
+    const before = ta.value.slice(0, ta.selectionStart);
+    const m = TAG_Q.exec(before);
+    if (!m) { tagClose(); return; }
+    const q = m[2].toLowerCase();
+    const names = (await tagNameList()).filter((n) => n.toLowerCase().includes(q))
+      .sort((a, b) => b.toLowerCase().startsWith(q) - a.toLowerCase().startsWith(q)).slice(0, 6);
+    if (ta.value.slice(0, ta.selectionStart) !== before) return;  // 기다리는 사이 더 침
+    if (!names.length) { tagClose(); return; }
+    if (tagBox?.ta !== ta) {
+      tagClose();
+      const el = document.createElement("div");
+      el.className = "at-pop";
+      (ta.closest(".cmt-form, label.field") || ta).after(el);
+      tagBox = { ta, el };
+    }
+    tagBox.start = before.length - m[2].length - 1;
+    tagBox.el.innerHTML = names.map((n) => `<button type="button" data-at="${esc(n)}">@${esc(n)}</button>`).join("")
+      + `<span class="fine">사람 태그 — 그 사람에게 알림이 갑니다</span>`;
+  }
+  function tagPick(n) {
+    const { ta, start } = tagBox;
+    const end = ta.selectionStart;
+    ta.value = ta.value.slice(0, start) + "@" + n + " " + ta.value.slice(end);
+    const c = start + n.length + 2;
+    tagClose();
+    ta.focus();
+    ta.setSelectionRange(c, c);
+  }
+  async function tagNameList() {
+    if (!tagPeople.names || Date.now() - tagPeople.at > 300000) {
+      const r = await api("/api/share/tagnames").catch(() => null);
+      if (r?.ok) Object.assign(tagPeople, { names: r.names, at: Date.now() });
+    }
+    return tagPeople.names || [];
+  }
+  const TAG_AREAS = "#cmtForm textarea, #replyForm textarea, #buildForm textarea[name=body]";
+  document.addEventListener("input", (e) => { if (e.target.matches?.(TAG_AREAS)) tagInput(e.target); });
+  document.addEventListener("mousedown", (e) => {
+    const b = e.target.closest?.(".at-pop [data-at]");
+    if (b) { e.preventDefault(); tagPick(b.dataset.at); } else if (tagBox && !e.target.closest?.(".at-pop")) tagClose();
+  });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && tagBox) { e.stopPropagation(); tagClose(); } }, true);
 
   async function act(path, body, okMsg) {
     const r = await api(path, body);

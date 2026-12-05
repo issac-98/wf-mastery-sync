@@ -595,6 +595,8 @@ def make_handler(app: AppState, token: str):
                                            ids=favs.ids() if one("fav") == "1" else None,
                                            items=one("items").split(",") if one("items") else None)
                     return {"ok": True, **res}
+                if action == "tagnames":  # 글쓰기의 '@' 사람 고르기
+                    return {"ok": True, "names": share.tag_people()}
                 if action == "post":
                     res = share.get_post(one("id"))
                     try:

@@ -64,6 +64,7 @@ class NotifyWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params)
                     "bug" -> "${if (it.board == "idea") "건의" else "버그 신고"} · ${it.title}"
                     "world", "chores" -> it.title
                     "edited" -> "내 글 수정됨 · ${it.title}"
+                    "mention" -> "태그 · ${it.title}"
                     "news" -> "업데이트 소식 · ${it.title}"
                     else -> it.title
                 }

@@ -94,6 +94,36 @@ object Notify {
     private fun ids(a: JSONArray, field: String = "id"): List<String> = (0 until a.length()).map { a.getJSONObject(it).getString(field) }
     private fun objs(a: JSONArray): List<JSONObject> = (0 until a.length()).map { a.getJSONObject(it) }
 
+    // 사람 태그 (@이름): PC notify.py TAG_CH·tag_names·tagged 와 같게
+    private const val TAG_CH = "0-9A-Za-z가-힣_.\\-"
+    private val TAG_NAME = Regex("[$TAG_CH]{2,24}")
+    private val TAG_CHAR = Regex("[$TAG_CH]")
+
+    /** 내 글·댓글(최근 것부터)에 쓴 이름 중 태그로 찾을 것 (최근 3개) */
+    fun tagNames(rows: List<JSONObject>): List<String> {
+        val out = mutableListOf<String>()
+        for (r in rows) {
+            val n = (if (r.isNull("author")) "" else r.optString("author")).trim()
+            if (TAG_NAME.matches(n) && out.none { it.lowercase() == n.lowercase() }) out += n
+        }
+        return out.take(3)
+    }
+
+    /** 본문에 '@이름' (대소문자 무시, 뒤에 이름 글자가 더 붙으면 다른 사람) */
+    fun tagged(text: String?, names: List<String>): Boolean {
+        val low = (text ?: "").lowercase()
+        for (n in names) {
+            val needle = "@" + n.lowercase()
+            var i = low.indexOf(needle)
+            while (i >= 0) {
+                val j = i + needle.length
+                if (j >= low.length || !TAG_CHAR.matches(low[j].toString())) return true
+                i = low.indexOf(needle, i + 1)
+            }
+        }
+        return false
+    }
+
     // ---------------------------------------------------------------- 업데이트 소식
     /** 아직 안 본(웹 기준) 새 업데이트 소식. 6시간에 한 번만 받고, 버전마다 한 번만 띄움 */
     private fun news(ctx: Context): Item? {
@@ -150,8 +180,15 @@ object Notify {
         val now = System.currentTimeMillis()
         val floor = maxOf(st.base, now - WINDOW)
         val since = Instant.ofEpochMilli(floor).toString()
-        val mine = api.rest("posts", listOf("select" to "id,title,board,created_at", "author_id" to "eq.$me", "order" to "created_at.desc", "limit" to "100"))
-        val myc = api.rest("post_comments", listOf("select" to "id,post_id,accepted", "author_id" to "eq.$me", "order" to "created_at.desc", "limit" to "300"))
+        val mine = api.rest("posts", listOf("select" to "id,title,board,created_at,author", "author_id" to "eq.$me", "order" to "created_at.desc", "limit" to "100"))
+        val myc = api.rest("post_comments", listOf("select" to "id,post_id,accepted,author", "author_id" to "eq.$me", "order" to "created_at.desc", "limit" to "300"))
+        // 나를 태그한 글·댓글 (본문에 '@내이름')
+        val names = tagNames(objs(mine) + objs(myc))
+        val cond = "(" + names.joinToString(",") { "body.ilike.*@$it*" } + ")"
+        val tposts = if (names.isEmpty()) JSONArray() else api.rest("posts", listOf("select" to "id,title,board,author,created_at,body",
+            "author_id" to "neq.$me", "created_at" to "gt.$since", "or" to cond, "order" to "created_at.desc", "limit" to "50"))
+        val tcomments = if (names.isEmpty()) JSONArray() else api.rest("post_comments", listOf("select" to "id,post_id,author,created_at,body",
+            "author_id" to "neq.$me", "created_at" to "gt.$since", "or" to cond, "order" to "created_at.desc", "limit" to "100"))
         val mineIds = ids(mine)
         val watch = (mineIds + ids(myc, "post_id")).distinct().take(150)
         val comments = if (watch.isEmpty()) JSONArray() else api.rest("post_comments", listOf(
@@ -166,8 +203,10 @@ object Notify {
         } catch (e: Exception) { JSONArray() }  // 서버 설정 v10 전
         val accepted = objs(myc).filter { it.optBoolean("accepted") }
         val posts = objs(mine).associateBy { it.getString("id") }.toMutableMap()
+        objs(tposts).forEach { posts.putIfAbsent(it.getString("id"), it) }
         val acc = st.acc ?: emptySet()
-        val need = (objs(comments).map { it.getString("post_id") } + accepted.filter { it.getString("id") !in acc }.map { it.getString("post_id") })
+        val need = (objs(comments).map { it.getString("post_id") } + accepted.filter { it.getString("id") !in acc }.map { it.getString("post_id") } +
+            objs(tcomments).map { it.getString("post_id") })
             .distinct().filter { it !in posts }
         if (need.isNotEmpty()) objs(api.rest("posts", listOf("select" to "id,title,board,created_at", "id" to "in.(${need.take(150).joinToString(",")})")))
             .forEach { posts[it.getString("id")] = it }
@@ -175,8 +214,22 @@ object Notify {
         // nCompute
         val items = mutableListOf<Item>()
         val mineSet = mineIds.toSet()
+        fun snip(t: String) = t.split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ").let { if (it.length > 60) it.take(59) + "…" else it }
+        // 나를 태그함: 글마다 하나로, 그 글의 '새 댓글' 알림 대신
+        val tags = objs(tposts).map { Triple(it.getString("id"), it, ms(it.optString("created_at"))) } +
+            objs(tcomments).map { Triple(it.getString("post_id"), it, ms(it.optString("created_at"))) }
+        val tg = tags.filter { (pid, t, at) -> posts[pid] != null && at > maxOf(floor, st.read[pid] ?: 0) && tagged(t.optString("body"), names) }
+            .groupBy { it.first }
+        tg.forEach { (pid, ts) ->
+            val p = posts[pid]!!
+            val (_, last, at) = ts.maxBy { it.third }
+            items += Item("mention", pid, p.optString("title"), p.optString("board"), at, last.optString("author"),
+                "${last.optString("author")} 님이 나를 태그했습니다${if (ts.size > 1) " (${ts.size}개)" else ""}: ${snip(last.optString("body"))}",
+                ts.size, "mention:$pid")
+        }
         objs(comments).groupBy { it.getString("post_id") }.forEach { (pid, cs) ->
             val p = posts[pid] ?: return@forEach
+            if (pid in tg) return@forEach
             val fresh = cs.filter { ms(it.optString("created_at")) > maxOf(floor, st.read[pid] ?: 0) }
             if (fresh.isEmpty()) return@forEach
             val last = fresh.maxBy { ms(it.optString("created_at")) }

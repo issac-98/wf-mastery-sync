@@ -134,17 +134,52 @@ const EDIT_F = { title: "제목", body: "내용", mods: "모드", arcanes: "아�
 const EDIT_OP = { add: "추가", mod: "변경", del: "삭제" };
 const snip = (t, n = 60) => { t = String(t || "").split(/\s+/).filter(Boolean).join(" "); return t.length <= n ? t : t.slice(0, n - 1) + "…"; };
 
+// 사람 태그 (@이름): PC notify.py TAG_CH·tag_names·tagged 와 같게
+const TAG_CH = "0-9A-Za-z가-힣_.\\-";
+const TAG_NAME = new RegExp(`^[${TAG_CH}]{2,24}$`), TAG_CHAR = new RegExp(`[${TAG_CH}]`);
+export function tagNames(mine, myc) {  // 내 글·댓글(최근 것부터)에 쓴 이름 중 태그로 찾을 것 (최근 3개)
+  const out = [];
+  for (const r of [...mine, ...myc]) {
+    const n = String(r.author || "").trim();
+    if (TAG_NAME.test(n) && !out.some((x) => x.toLowerCase() === n.toLowerCase())) out.push(n);
+  }
+  return out.slice(0, 3);
+}
+export function tagged(text, names) {  // 본문에 '@이름' (대소문자 무시, 뒤에 이름 글자가 더 붙으면 다른 사람)
+  const low = String(text || "").toLowerCase();
+  for (const n of names) {
+    const needle = "@" + n.toLowerCase();
+    for (let i = low.indexOf(needle); i >= 0; i = low.indexOf(needle, i + 1)) {
+      const j = i + needle.length;
+      if (j >= low.length || !TAG_CHAR.test(low[j])) return true;
+    }
+  }
+  return false;
+}
+
 // raw: {mine:[id], posts:{id:{title,board}}, comments:[{id,post_id,author,at,body}], accepted:[{id,post_id}],
-//       bugs:[{id,title,board,author,at}], edits:[{post_id,editor,at,changes}]}  (at = ms)
+//       bugs:[{id,title,board,author,at}], edits:[{post_id,editor,at,changes}],
+//       names:[내 이름], tags:[{post_id,author,at,body}] (본문에 '@내이름'이 있을 수 있는 남의 글·댓글)}  (at = ms)
 // → [{key, at, kind, open, title, text}]  (at 이 기록보다 크면 새 알림 — 안드로이드 alerted 와 같음)
 export function communityItems(raw, st, now) {
   const fl = nFloor(st, now), read = st.read, mine = new Set(raw.mine), out = [];
   const after = (pid) => Math.max(fl, read[pid] || 0);
+  const tg = {};  // 나를 태그함: 글마다 하나로, 그 글의 '새 댓글' 알림 대신
+  for (const t of raw.tags || []) {
+    const p = raw.posts[t.post_id];
+    if (!p || !(t.at > after(t.post_id)) || !tagged(t.body, raw.names || [])) continue;
+    (tg[t.post_id] ||= []).push(t);
+  }
+  for (const [pid, ts] of Object.entries(tg)) {
+    const last = ts.reduce((x, y) => (y.at > x.at ? y : x));
+    out.push({ key: `mention:${pid}`, at: last.at, kind: "mention", open: pid, title: `태그 · ${raw.posts[pid].title || ""}`,
+      text: `${last.author || ""} 님이 나를 태그했습니다${ts.length > 1 ? ` (${ts.length}개)` : ""}: ${snip(last.body)}` });
+  }
   const groups = {};
   for (const c of raw.comments) (groups[c.post_id] ||= []).push(c);
   for (const [pid, cs] of Object.entries(groups)) {
     const p = raw.posts[pid];
-    if (!p) continue;
+    if (!p || tg[pid]) continue;
     const fresh = cs.filter((c) => c.at > after(pid));
     if (!fresh.length) continue;
     const last = fresh.reduce((x, y) => (y.at > x.at ? y : x));

@@ -1,6 +1,7 @@
 """커뮤니티 알림.
 
-알리는 것: 내 글에 달린 새 댓글, 내가 댓글 단 글의 새 댓글, 내 답이 채택됨, (관리자만) 새 버그 신고·건의(2.19.0~).
+알리는 것: 내 글에 달린 새 댓글, 내가 댓글 단 글의 새 댓글, 내 답이 채택됨, (관리자만) 새 버그 신고·건의(2.19.0~),
+나를 태그한 글·댓글(2.23.0~, 본문의 "@내이름" — 이름은 내 글·댓글에 쓴 이름 중 최근 3개, 같은 글의 새 댓글 알림 대신).
 월드·숙제 알림은 alerts.py (같은 2분 확인에서 함께).
 공지는 알리지 않고, 목록에서 '아직 안 읽은 공지'만 눈에 띄게 한다.
 PC: 켜져 있는 동안 2분마다 서버에 물어보고, 새 알림이 오면 윈도우 알림을 띄운다 (설정에서 끌 수 있음).
@@ -17,6 +18,7 @@ PC: 켜져 있는 동안 2분마다 서버에 물어보고, 새 알림이 오면
 from __future__ import annotations
 
 import json
+import re
 import threading
 import time
 from datetime import datetime, timedelta, timezone
@@ -164,13 +166,43 @@ def _snip(text: str, n: int = 60) -> str:
     return t if len(t) <= n else t[: n - 1] + "…"
 
 
+# 사람 태그 (@이름): 이름에 쓸 수 있는 글자 — 휴대폰 docs/app.js · 안드로이드 Notify.kt · push/rules.js 와 같게
+TAG_CH = "0-9A-Za-z가-힣_.\\-"
+_TAG_NAME = re.compile(f"[{TAG_CH}]{{2,24}}")
+_TAG_CHAR = re.compile(f"[{TAG_CH}]")
+
+
+def tag_names(mine: list[dict], myc: list[dict]) -> list[str]:
+    """내 글·댓글(최근 것부터)에 쓴 이름 중 태그로 찾을 것 (최근 3개)"""
+    out: list[str] = []
+    for r in list(mine) + list(myc):
+        n = str(r.get("author") or "").strip()
+        if _TAG_NAME.fullmatch(n) and n.lower() not in [x.lower() for x in out]:
+            out.append(n)
+    return out[:3]
+
+
+def tagged(text, names: list[str]) -> bool:
+    """본문에 '@이름'이 있는지 (대소문자 무시, 뒤에 이름 글자가 더 붙으면 다른 사람)"""
+    low = str(text or "").lower()
+    for n in names:
+        needle = "@" + n.lower()
+        i = low.find(needle)
+        while i >= 0:
+            j = i + len(needle)
+            if j >= len(low) or not _TAG_CHAR.match(low[j]):
+                return True
+            i = low.find(needle, i + 1)
+    return False
+
+
 def fetch(st: dict, me: str, admin: bool) -> dict:
     """알림 계산에 필요한 것을 서버에서 받는다 (GET 3~5번)"""
     since = to_iso(floor_of(st))
     req = share._req
-    mine = req("GET", "posts", {"select": "id,title,board,created_at", "author_id": "eq." + me,
+    mine = req("GET", "posts", {"select": "id,title,board,created_at,author", "author_id": "eq." + me,
                                 "order": "created_at.desc", "limit": "100"}) or []
-    myc = req("GET", "post_comments", {"select": "id,post_id,accepted", "author_id": "eq." + me,
+    myc = req("GET", "post_comments", {"select": "id,post_id,accepted,author", "author_id": "eq." + me,
                                         "order": "created_at.desc", "limit": "300"}) or []
     watch = list(dict.fromkeys([p["id"] for p in mine] + [c["post_id"] for c in myc]))[:150]
     comments = []
@@ -192,16 +224,30 @@ def fetch(st: dict, me: str, admin: bool) -> dict:
                                               "order": "created_at.desc", "limit": "100"}) or []
         except share.ShareError:
             edits = []
+    names = tag_names(mine, myc)
+    tposts, tcomments = [], []  # 나를 태그한 글·댓글 (본문에 '@내이름')
+    if names:
+        cond = "(" + ",".join(f"body.ilike.*@{n}*" for n in names) + ")"
+        tposts = req("GET", "posts", {"select": "id,title,board,author,created_at,body", "author_id": "neq." + me,
+                                      "created_at": "gt." + since, "or": cond, "order": "created_at.desc", "limit": "50"}) or []
+        tcomments = req("GET", "post_comments", {"select": "id,post_id,author,created_at,body", "author_id": "neq." + me,
+                                                 "created_at": "gt." + since, "or": cond, "order": "created_at.desc", "limit": "100"}) or []
     accepted = [c for c in myc if c.get("accepted")]
     posts = {p["id"]: p for p in mine}
+    for p in tposts:
+        posts.setdefault(p["id"], {"id": p["id"], "title": p.get("title", ""), "board": p.get("board", ""), "created_at": p.get("created_at")})
     acc = set(st["acc"] or [])
-    need = {c["post_id"] for c in comments} | {c["post_id"] for c in accepted if c["id"] not in acc}
+    need = ({c["post_id"] for c in comments} | {c["post_id"] for c in accepted if c["id"] not in acc}
+            | {c["post_id"] for c in tcomments})
     miss = [i for i in need if i not in posts]
     if miss:
         for p in req("GET", "posts", {"select": "id,title,board,created_at", "id": f"in.({','.join(miss[:150])})"}) or []:
             posts[p["id"]] = p
     return {"mine": [p["id"] for p in mine], "posts": posts, "comments": comments, "accepted": accepted, "bugs": bugs,
-            "edits": edits}
+            "edits": edits, "names": names,
+            "tags": [{"post_id": p["id"], "author": p.get("author"), "created_at": p.get("created_at"), "body": p.get("body")}
+                     for p in tposts] + [{"post_id": c["post_id"], "author": c.get("author"), "created_at": c.get("created_at"),
+                                          "body": c.get("body")} for c in tcomments]}
 
 
 def compute(raw: dict, st: dict, acc_seen: dict, now: int | None = None) -> list[dict]:
@@ -223,7 +269,20 @@ def compute(raw: dict, st: dict, acc_seen: dict, now: int | None = None) -> list
             g["who"].append(c["author"])
         if at > g["at"]:
             g.update(at=at, last=_snip(c.get("body")), lastWho=c.get("author") or "")
-    items = list(groups.values())
+    tg: dict[str, dict] = {}  # 나를 태그함: 글마다 하나로, 그 글의 '새 댓글' 알림 대신
+    for t in raw.get("tags") or []:
+        pid, at = t["post_id"], to_ms(t.get("created_at"))
+        p = posts.get(pid)
+        if not p or at <= max(fl, read.get(pid, 0)) or not tagged(t.get("body"), raw.get("names") or []):
+            continue
+        g = tg.setdefault(pid, {"kind": "mention", "post_id": pid, "title": p.get("title", ""), "board": p.get("board", ""),
+                                "count": 0, "who": [], "at": 0, "last": "", "lastWho": ""})
+        g["count"] += 1
+        if t.get("author") and t["author"] not in g["who"]:
+            g["who"].append(t["author"])
+        if at > g["at"]:
+            g.update(at=at, last=_snip(t.get("body")), lastWho=t.get("author") or "")
+    items = [g for pid, g in groups.items() if pid not in tg] + list(tg.values())
     acc = set(st["acc"] or []) if st["acc"] is not None else None
     if acc is not None:
         for c in raw["accepted"]:
@@ -273,6 +332,9 @@ def line(it: dict) -> str:
     """알림 한 줄 (윈도우 알림·목록 공통)"""
     if it["kind"] == "edited":
         return f"관리자가 내 글을 수정했습니다 · {it['title']}"
+    if it["kind"] == "mention":
+        n = f" ({it['count']}개)" if it["count"] > 1 else ""
+        return f"{it['lastWho']} 님이 나를 태그했습니다{n} · {it['title']}"
     if it["kind"] == "accepted":
         return f"내 답이 채택되었습니다 · {it['title']}"
     if it["kind"] == "bug":
@@ -290,6 +352,9 @@ def popup_text(new: list[dict]) -> tuple[str, str]:
             n = f" {it['count']}개" if it["count"] > 1 else ""
             title = f"{'내 글' if it.get('mine') else '댓글 단 글'}에 새 댓글{n}"
             text = f"{it['title']}\n{it['lastWho']}: {it['last']}"
+        elif it["kind"] == "mention":
+            title = f"{it['lastWho']} 님이 나를 태그했습니다"
+            text = f"{it['title']}\n{it['last']}"
         elif it["kind"] == "accepted":
             title, text = "내 답이 채택되었습니다", it["title"]
         elif it["kind"] == "edited":
@@ -329,7 +394,7 @@ class Notifier:
         by_post: dict[str, int] = {}
         bugs = []
         for it in self.items:
-            if it["kind"] == "comment":
+            if it["kind"] in ("comment", "mention"):  # 목록의 '새 댓글' 표시
                 by_post[it["post_id"]] = it["count"]
             elif it["kind"] == "bug":
                 bugs.append(it["post_id"])

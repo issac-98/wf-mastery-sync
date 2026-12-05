@@ -13,8 +13,8 @@
   PC와 같은 비밀번호(또는 게임 닉네임)로 연결해 컬렉션·체크·숙제·월드·커뮤니티·알림을 쓴다. 빌드 도구 없음(순수 HTML/JS/CSS).
 - **안드로이드 앱**: `android/` (휴대폰 웹앱을 감싼 WebView 앱, 버전은 따로 — 아래 '안드로이드 앱').
 - **디스코드 봇 '스토커'**: Edge Function `discord-build` (`/빌드`·`/다운로드`·`/월드`) — 아래 '디스코드 봇'.
-- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.22.1), Supabase 설정 **v18** (`supabase/setup.sql` 맨 위),
-  안드로이드 1.3.0.
+- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.23.0), Supabase 설정 **v18** (`supabase/setup.sql` 맨 위),
+  안드로이드 1.4.0.
 - UI·주석·커밋 설명은 한국어. 화면 문구는 "~입니다·~됩니다"(2.18.0부터, 사용자가 "~해요"는 AI 같다고 함), 부탁은 "~해 주세요"·"~하세요" 그대로.
   디스코드 봇 `/다운로드` 맨 아래 줄 "문제나 버그가 있으면 양윤석한테 카톡하셈"은 사용자가 정한 문구라 그대로. 컴퓨터를 잘 모르는 친구도 쓰게 선택지는 적게.
 - 업데이트 소식: 새 버전마다 `wf_mastery_sync/data/changelog.json` 맨 위에 짧은 반말·명사형(예: "~추가", "~가능")으로 적고 `build_mobile.py`.
@@ -27,7 +27,7 @@ build_exe.bat
 
 :: 따로 할 때
 python -m pip install -r requirements.txt pyinstaller pytest
-python -m pytest -q tests                 :: 전부 통과해야 함 (지금 51개)
+python -m pytest -q tests                 :: 전부 통과해야 함 (지금 52개)
 python -m PyInstaller --noconfirm --clean wf-mastery-sync.spec
 python tools\make_release.py              :: release\wf-mastery-sync-v<버전>-windows.zip + SHA256SUMS.txt
 python tools\build_mobile.py              :: docs\data\*.json (휴대폰용 고정 데이터) — 버전 올릴 때마다
@@ -72,6 +72,8 @@ python tools\build_riven_attrs.py         :: data\riven_attrs.json (리벤 옵�
   처리하므로 앞으로도 빼면 안 된다. 진행 기록: `%APPDATA%\wf-mastery-sync\update\update.log`.
 - **같은 규칙이 여러 군데 — 한쪽을 바꾸면 나머지도 똑같이**:
   - 커뮤니티 알림: PC `notify.py` ↔ 휴대폰 `docs/app.js` `nMerge·nCompute` ↔ 안드로이드 `Notify.kt` ↔ 웹 푸시 `supabase/functions/push/rules.js` `communityItems`
+    (사람 태그 `TAG_CH`·`tag_names`/`tagNames`·`tagged` 도 — 웹 푸시는 `push/index.ts`가 SQL로 같은 조건을 읽음)
+  - 사람 태그 글쓰기·강조: PC `builds.js` ↔ 휴대폰 `docs/app.js` (`TAG_RE`·`withTags`·`tagInput`·`tagPick`, 고르기 목록 PC `share.tag_people` ↔ 휴대폰 `tagNameList`)
   - 월드·숙제 알림: PC `alerts.py` ↔ 안드로이드 `Notify.kt`(`worldAlerts`·`choresDue`) ↔ `push/rules.js`
   - 빌드 칸 규칙: PC `builds.js` ↔ 휴대폰 `docs/app.js` '빌드 글쓰기'(`fits`·`toSlots`·`fromSlots`·`drain`, `PLAIN`·`normalKeys`)
   - 월드 정리: PC `world.py` `parse()` ↔ Edge Function `world`
@@ -145,6 +147,11 @@ python tools\build_riven_attrs.py         :: data\riven_attrs.json (리벤 옵�
   `data-b="exalted"`)은 익절 무기 이름들(`slot === "exalted"` 또는 `frame`이 있는 행)로 `item_key=in.(…)` — `share.list_posts(items=…)` 60개까지.
   빌드 글 아래 '익절 무기 빌드 · 이름'이 비어 있으면 [+ ○○ 빌드 쓰기](`relatedOf().write`, 익절 무기는 기본형만), 휴대폰 무기 상세에도 [+ ○○ 빌드 쓰기]
   (`openWriter(null, key)`). 실제 서버 익절 빌드는 6개(2026-12-05).
+- 2.23.0 (설정 변경 없음) 사람 태그 `@이름`: 따로 저장하지 않고 본문 글자로. 알림 종류 `mention` — 내 글·댓글에 쓴 이름(`author`) 중 최근 3개를
+  `or=(body.ilike.*@이름*)`로 남의 글·댓글에서 찾고 `tagged()`로 정확히 확인(대소문자 무시, 뒤에 이름 글자가 더 붙으면 다른 사람). 글마다 하나로 묶고
+  그 글의 '새 댓글' 알림 대신 띄움, 읽음은 글을 열 때(`read`). 이름 글자 `0-9A-Za-z가-힣_.-` 2~24자(`[DE]…`처럼 다른 글자가 있는 이름은 태그 안 됨).
+  고르기 목록 = 최근 글 300·댓글 500의 글쓴이(사람마다 최근 이름, 나 빼고, 5분 기억), PC `/api/share/tagnames`. 예전 버전은 `@이름`을 그냥 글자로 보여 줌.
+  확인: 무작위 500경우(문장 3000개)로 PC·휴대폰·웹 푸시 결과 같음. Kotlin은 이 PC에서 못 돌려서 Actions 빌드로만 확인.
 
 ## 디스코드 봇 (끝남, 봇 이름 '스토커')
 
@@ -177,7 +184,7 @@ python tools\build_riven_attrs.py         :: data\riven_attrs.json (리벤 옵�
   `wf-helper-android-<버전>.apk` → [설치] → 앱 안에서 받기(우리 저장소 releases/download 주소만, 크기 확인) → 처음엔 '이 출처 허용' 설정 →
   FileProvider(`${applicationId}.files`)로 설치 화면. `versionCode`는 `versionName`에서 계산(1.3.0 → 10300) — 덮어 설치하려면 올라가야 함.
   **1.2.0 이하 앱은 `releases/latest`만 보고 거기서 처음 찾은 APK 하나만 비교함** → 한 릴리스에 APK를 두 개 붙이지 말 것
-  (새 APK를 예전 릴리스에 붙이면 예전 APK는 지움). PC 릴리스와 같은 태그에 붙인다. 지금 v2.22.0 릴리스에 1.3.0 APK.
+  (새 APK를 예전 릴리스에 붙이면 예전 APK는 지움). PC 릴리스와 같은 태그에 붙인다. 지금 v2.22.1 릴리스에 1.3.0 APK (1.4.0 = 태그 알림, 2.23.0과 같이 낼 것).
   **PC 릴리스를 새로 게시하면 APK도 새 릴리스로 옮기기** (받기 → `gh release upload <새 태그>` → `gh release delete-asset <예전 태그> <apk> --yes`) — 안 그러면 1.2.0 이하 앱에 업데이트 안내가 안 뜸.
 - **빌드**: `.github/workflows/android.yml` (android/ 를 바꿔 push 하면 자동, 또는 `gh workflow run android.yml -f release_tag=<태그>`로 릴리스에 첨부).
   서명 키 Secrets: `WFH_KEYSTORE_B64`·`WFH_KEYSTORE_PASSWORD`·`WFH_KEY_ALIAS`(wfhelper)·`WFH_KEY_PASSWORD`.

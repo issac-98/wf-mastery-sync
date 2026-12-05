@@ -929,7 +929,7 @@
   }
 
   // ------------------------------------------------------------------ 알림 (PC notify.py 와 같은 규칙)
-  // 내 글·내가 댓글 단 글의 새 댓글, 내 답 채택, (관리자) 새 버그 신고·건의. 공지는 목록에서 '안 읽은 공지'만 표시.
+  // 내 글·내가 댓글 단 글의 새 댓글, 나를 태그한 글·댓글(2.23.0), 내 답 채택, (관리자) 새 버그 신고·건의. 공지는 목록에서 '안 읽은 공지'만 표시.
   // 읽음 기록 {base, read, nread, acc} 은 내 저장 공간(notify)으로 PC·다른 휴대폰과 맞춘다.
   const N_WINDOW = 30 * 86400000;
   const N = { items: [], byPost: {}, bugs: new Set(), raw: null, at: 0, loading: false, error: "", accSeen: store.get("wfm.accseen") || {} };
@@ -967,12 +967,42 @@
     store.set("wfm.notify", st);
     if (S.data && nCanon(st) !== nCanon(nPrune(nClean(S.data.notify)))) { S.data.notify = st; changed(); }
   }
+  // 사람 태그 (@이름): PC notify.py TAG_CH·tag_names·tagged 와 같게 (안드로이드 Notify.kt · push/rules.js 도)
+  const TAG_CH = "0-9A-Za-z가-힣_.\\-";
+  const TAG_NAME = new RegExp(`^[${TAG_CH}]{2,24}$`), TAG_CHAR = new RegExp(`[${TAG_CH}]`);
+  function tagNames(mine, myc) {  // 내 글·댓글(최근 것부터)에 쓴 이름 중 태그로 찾을 것 (최근 3개)
+    const out = [];
+    for (const r of [...mine, ...myc]) {
+      const n = String(r.author || "").trim();
+      if (TAG_NAME.test(n) && !out.some((x) => x.toLowerCase() === n.toLowerCase())) out.push(n);
+    }
+    return out.slice(0, 3);
+  }
+  function tagged(text, names) {  // 본문에 '@이름' (대소문자 무시, 뒤에 이름 글자가 더 붙으면 다른 사람)
+    const low = String(text || "").toLowerCase();
+    for (const n of names) {
+      const needle = "@" + n.toLowerCase();
+      for (let i = low.indexOf(needle); i >= 0; i = low.indexOf(needle, i + 1)) {
+        const j = i + needle.length;
+        if (j >= low.length || !TAG_CHAR.test(low[j])) return true;
+      }
+    }
+    return false;
+  }
   async function nFetch(st, me, admin) {
     const since = new Date(nFloor(st)).toISOString();
     const [mine, myc] = await Promise.all([
-      rest("posts", { select: "id,title,board,created_at", author_id: "eq." + me, order: "created_at.desc", limit: "100" }),
-      rest("post_comments", { select: "id,post_id,accepted", author_id: "eq." + me, order: "created_at.desc", limit: "300" }),
+      rest("posts", { select: "id,title,board,created_at,author", author_id: "eq." + me, order: "created_at.desc", limit: "100" }),
+      rest("post_comments", { select: "id,post_id,accepted,author", author_id: "eq." + me, order: "created_at.desc", limit: "300" }),
     ]);
+    const names = tagNames(mine, myc);
+    const cond = `(${names.map((n) => `body.ilike.*@${n}*`).join(",")})`;
+    const [tposts, tcomments] = names.length ? await Promise.all([  // 나를 태그한 글·댓글 (본문에 '@내이름')
+      rest("posts", { select: "id,title,board,author,created_at,body", author_id: "neq." + me, created_at: "gt." + since, or: cond,
+        order: "created_at.desc", limit: "50" }),
+      rest("post_comments", { select: "id,post_id,author,created_at,body", author_id: "neq." + me, created_at: "gt." + since, or: cond,
+        order: "created_at.desc", limit: "100" }),
+    ]) : [[], []];
     const watch = [...new Set([...mine.map((p) => p.id), ...myc.map((c) => c.post_id)])].slice(0, 150);
     const [comments, bugs, edits] = await Promise.all([
       watch.length ? rest("post_comments", { select: "id,post_id,author,author_id,created_at,body", post_id: `in.(${watch.join(",")})`,
@@ -985,10 +1015,14 @@
     ]);
     const accepted = myc.filter((c) => c.accepted);
     const posts = Object.fromEntries(mine.map((p) => [p.id, p]));
+    for (const p of tposts) posts[p.id] ||= { id: p.id, title: p.title || "", board: p.board || "", created_at: p.created_at };
     const acc = new Set(st.acc || []);
-    const need = [...new Set([...comments.map((c) => c.post_id), ...accepted.filter((c) => !acc.has(c.id)).map((c) => c.post_id)])].filter((i) => !posts[i]);
+    const need = [...new Set([...comments.map((c) => c.post_id), ...accepted.filter((c) => !acc.has(c.id)).map((c) => c.post_id),
+      ...tcomments.map((c) => c.post_id)])].filter((i) => !posts[i]);
     if (need.length) for (const p of await rest("posts", { select: "id,title,board,created_at", id: `in.(${need.slice(0, 150).join(",")})` })) posts[p.id] = p;
-    return { mine: mine.map((p) => p.id), posts, comments, accepted, bugs, edits };
+    const tags = [...tposts.map((p) => ({ post_id: p.id, author: p.author, created_at: p.created_at, body: p.body })),
+      ...tcomments.map((c) => ({ post_id: c.post_id, author: c.author, created_at: c.created_at, body: c.body }))];
+    return { mine: mine.map((p) => p.id), posts, comments, accepted, bugs, edits, names, tags };
   }
   const snip = (t, n = 60) => { t = String(t || "").split(/\s+/).filter(Boolean).join(" "); return t.length <= n ? t : t.slice(0, n - 1) + "…"; };
   function nCompute(raw, st) {
@@ -1002,7 +1036,16 @@
       if (c.author && !g.who.includes(c.author)) g.who.push(c.author);
       if (at > g.at) Object.assign(g, { at, last: snip(c.body), lastWho: c.author || "" });
     }
-    const items = Object.values(groups);
+    const tg = {};  // 나를 태그함: 글마다 하나로, 그 글의 '새 댓글' 알림 대신
+    for (const t of raw.tags || []) {
+      const pid = t.post_id, at = Date.parse(t.created_at), p = raw.posts[pid];
+      if (!p || !(at > Math.max(fl, read[pid] || 0)) || !tagged(t.body, raw.names || [])) continue;
+      const g = tg[pid] ||= { kind: "mention", post_id: pid, title: p.title || "", board: p.board || "", count: 0, who: [], at: 0, last: "", lastWho: "" };
+      g.count++;
+      if (t.author && !g.who.includes(t.author)) g.who.push(t.author);
+      if (at > g.at) Object.assign(g, { at, last: snip(t.body), lastWho: t.author || "" });
+    }
+    const items = [...Object.values(groups).filter((g) => !tg[g.post_id]), ...Object.values(tg)];
     if (st.acc) {
       const acc = new Set(st.acc);
       for (const c of raw.accepted) {
@@ -1036,7 +1079,7 @@
       N.byPost = {};
       N.bugs = new Set();
       for (const it of N.items) {
-        if (it.kind === "comment") N.byPost[it.post_id] = it.count;
+        if (it.kind === "comment" || it.kind === "mention") N.byPost[it.post_id] = it.count;
         else if (it.kind === "bug") N.bugs.add(it.post_id);
       }
     }
@@ -1090,6 +1133,7 @@
   }
   const NT_ICON = {
     comment: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14v9H9l-4 3z"/></svg>`,
+    mention: `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.6"/><path d="M15.6 12v1.6a2.4 2.4 0 0 0 4.8 0V12a8.4 8.4 0 1 0-3.3 6.7"/></svg>`,
     accepted: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>`,
     bug: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8a4 4 0 0 1 4 4v3a4 4 0 0 1-8 0v-3a4 4 0 0 1 4-4zM9 6l1.5 2M15 6l-1.5 2M4 12h4M16 12h4M5 18l3-1.5M19 18l-3-1.5"/></svg>`,
     edited: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></svg>`,
@@ -1109,6 +1153,10 @@
     else if (it.kind === "bug") {  // 새 버그 신고·건의 (관리자)
       label = it.board === "idea" ? `<span class="tag b-idea">건의</span>` : `<span class="tag b-bug">버그 신고</span>`;
       sub = `${esc(it.lastWho)} 님이 올렸습니다`;
+    }
+    else if (it.kind === "mention") {  // 나를 태그함 (@내이름)
+      label = `<span class="tag pin">@ 태그</span>`;
+      sub = `<b>${esc(it.lastWho)}</b> 님이 나를 태그했습니다${it.count > 1 ? ` (${it.count}개)` : ""}: ${esc(it.last)}`;
     }
     else if (it.kind === "edited") {
       label = `<span class="tag pin">내 글 수정됨</span>`;
@@ -1134,7 +1182,7 @@
     $("#sheetBody").innerHTML = `<div class="sh-row"><h2>알림</h2><button class="close" type="button" data-act="close" aria-label="닫기">×</button></div>
       <div class="nt-list">${n ? (news ? newsNtHtml() : "") + N.items.map(ntHtml).join("") : `<div class="empty">${N.error ? esc(N.error) : N.loading && !N.raw ? "확인하는 중…" : "새 알림이 없습니다."}</div>`}</div>
       ${n ? `<div class="links"><button class="btn small" type="button" data-act="nt-all">모두 읽음</button></div>` : ""}
-      <p class="fine">알려 주는 것: 내 글·내가 댓글 단 글의 새 댓글, 내 답 채택, 관리자가 내 글을 수정함${C.admin ? ", 새 버그 신고·건의(관리자)" : ""}, 안 읽은 업데이트 소식.
+      <p class="fine">알려 주는 것: 내 글·내가 댓글 단 글의 새 댓글, 나를 태그한 글·댓글(@내이름), 내 답 채택, 관리자가 내 글을 수정함${C.admin ? ", 새 버그 신고·건의(관리자)" : ""}, 안 읽은 업데이트 소식.
         이 목록은 앱을 열었을 때 확인합니다. 앱을 닫아 두어도 휴대폰 알림을 받으려면 내 정보 → 알림에서 켜 주세요. 공지는 목록에서 안 읽은 것만 표시합니다.</p>`;
   }
   function openNotifySheet() {
@@ -1363,14 +1411,14 @@
       ${pairsPostHtml()}
       ${p.images.length ? `<div class="p-imgs">${p.images.map((src, i) => `<img src="${src}" alt="사진 ${i + 1}" data-zoom loading="lazy">`).join("")}</div>` : ""}
       ${p.board === "build" && md ? buildHtml(p, md) : ""}
-      ${p.body ? `<div class="p-body">${esc(p.body)}</div>` : ""}
+      ${p.body ? `<div class="p-body">${withTags(p.body)}</div>` : ""}
       ${files.length ? `<h3>첨부 기록 ${files.length}개</h3><div class="dbox fine">${files.map((f) => esc(f.name)).join(" · ")}<br>기록 파일은 PC 프로그램에서 받을 수 있습니다.</div>` : ""}
       ${p.link ? `<div class="links"><a class="btn small" href="${esc(p.link)}" target="_blank" rel="noopener">참고 링크 ↗</a></div>` : ""}
       ${p.board === "build" ? relatedPostHtml() : ""}
       ${history}
       <h3>${p.board === "qna" ? "답변" : "댓글"} ${comments.length}</h3>
       <div class="cmts">${cmtsHtml(p, comments, owner) || `<div class="fine">아직 ${p.board === "qna" ? "답변" : "댓글"}이 없습니다.</div>`}</div>
-      <form class="cmt-form" id="cmtForm"><textarea name="body" rows="2" maxlength="2000" placeholder="${p.board === "qna" ? "답변 남기기" : "댓글 남기기"}"></textarea>
+      <form class="cmt-form" id="cmtForm"><textarea name="body" rows="2" maxlength="2000" placeholder="${p.board === "qna" ? "답변 남기기" : "댓글 남기기"} (@로 사람 태그)"></textarea>
         <button class="btn primary" type="submit">달기</button></form>`;
   }
   // 같이 쓰는 빌드 (설정 v17 post_pairs, PC builds.js pairsHtml 와 같게): 글쓴이가 직접 이어 둔 빌드. 양쪽 글 위쪽에 보임.
@@ -1446,6 +1494,62 @@
     renderPost(C.mods);
   }
   // 대댓글 (설정 v18, PC builds.js 와 같게): 맨 위 댓글 아래에 답글을 모아서. parent_id 가 없으면(v17 이하 서버) 예전처럼 한 줄로
+  // ------------------------------------------------------------------ 사람 태그 (@이름, 2.23.0)
+  //  쓰는 칸에서 '@' → 최근에 글·댓글을 쓴 사람 고르기, 본문의 @이름은 강조. 태그된 사람에게는 알림 (notify 의 'mention')
+  //  이름 글자는 notify.py TAG_CH 와 같게
+  const TAG_RE = /(^|[^0-9A-Za-z가-힣_.\-@])@([0-9A-Za-z가-힣_.\-]{2,24})/g;
+  const withTags = (t) => esc(t).replace(TAG_RE, '$1<b class="at-tag">@$2</b>');
+  const TAG_Q = /(^|[^0-9A-Za-z가-힣_.\-])@([0-9A-Za-z가-힣_.\-]{0,24})$/;
+  const tagPeople = { names: null, at: 0 };
+  let tagBox = null;  // 열린 이름 고르기 {ta, el, start}
+  function tagClose() { tagBox?.el.remove(); tagBox = null; }
+  async function tagInput(ta) {
+    const before = ta.value.slice(0, ta.selectionStart);
+    const m = TAG_Q.exec(before);
+    if (!m) { tagClose(); return; }
+    const q = m[2].toLowerCase();
+    const names = (await tagNameList()).filter((n) => n.toLowerCase().includes(q))
+      .sort((a, b) => b.toLowerCase().startsWith(q) - a.toLowerCase().startsWith(q)).slice(0, 6);
+    if (ta.value.slice(0, ta.selectionStart) !== before) return;  // 기다리는 사이 더 침
+    if (!names.length) { tagClose(); return; }
+    if (tagBox?.ta !== ta) {
+      tagClose();
+      const el = document.createElement("div");
+      el.className = "at-pop";
+      (ta.closest(".cmt-form, label.field") || ta).after(el);
+      tagBox = { ta, el };
+    }
+    tagBox.start = before.length - m[2].length - 1;
+    tagBox.el.innerHTML = names.map((n) => `<button type="button" data-at="${esc(n)}">@${esc(n)}</button>`).join("")
+      + `<span class="fine">사람 태그 — 그 사람에게 알림이 갑니다</span>`;
+  }
+  function tagPick(n) {
+    const { ta, start } = tagBox;
+    const end = ta.selectionStart;
+    ta.value = ta.value.slice(0, start) + "@" + n + " " + ta.value.slice(end);
+    const c = start + n.length + 2;
+    tagClose();
+    ta.focus();
+    ta.setSelectionRange(c, c);
+  }
+  async function tagNameList() {  // 최근에 글·댓글을 쓴 사람들 (사람마다 가장 최근 이름, 나는 빼고) — PC share.tag_people 과 같게
+    if (!tagPeople.names || Date.now() - tagPeople.at > 300000) {
+      try {
+        const sel = { select: "author,author_id,created_at", order: "created_at.desc" };
+        const [a, b] = await Promise.all([rest("posts", { ...sel, limit: "300" }), rest("post_comments", { ...sel, limit: "500" })]);
+        const me = await myId(), seen = new Set(), out = [];
+        const rows = [...a, ...b].sort((x, y) => (String(y.created_at) > String(x.created_at) ? 1 : String(y.created_at) < String(x.created_at) ? -1 : 0));
+        for (const r of rows) {
+          const n = String(r.author || "").trim();
+          if (seen.has(r.author_id) || r.author_id === me) continue;
+          seen.add(r.author_id);
+          if (TAG_NAME.test(n) && !out.some((x) => x.toLowerCase() === n.toLowerCase())) out.push(n);
+        }
+        Object.assign(tagPeople, { names: out, at: Date.now() });
+      } catch { /* 못 받으면 고르기만 안 뜸 */ }
+    }
+    return tagPeople.names || [];
+  }
   function cmtsHtml(p, comments, owner) {
     const canReply = comments.some((c) => "parent_id" in c);
     const ids = new Set(comments.map((c) => c.id));
@@ -1455,7 +1559,7 @@
           ${canReply && LOGIN ? `<button type="button" class="linkish" data-act="reply">답글</button>` : ""}
           ${owner && p.board === "qna" && !c.accepted && !reply ? `<button type="button" class="linkish" data-act="accept">채택</button>` : ""}
           ${c.mine || C.admin ? `<button type="button" class="linkish" data-act="del-cmt">지우기</button>` : ""}</div>
-        <div class="c-body">${esc(c.body)}</div></div>`;
+        <div class="c-body">${withTags(c.body)}</div></div>`;
     return comments.filter(isTop).map((t) => `<div class="cmt-thread" data-top="${esc(t.id)}">${one(t, false)}${
       comments.filter((c) => !isTop(c) && c.parent_id === t.id).map((c) => one(c, true)).join("")}</div>`).join("");
   }
@@ -2179,6 +2283,13 @@
       pairT = setTimeout(() => pickSearch(e.target.value), 300);
     });
     $("#sheetBody").addEventListener("submit", (e) => { if (e.target.id === "cmtForm" || e.target.id === "replyForm") addComment(e); });
+    // 사람 태그: 댓글·답글·글 내용 칸에서 '@' → 이름 고르기
+    document.addEventListener("input", (e) => { if (e.target.matches?.("#cmtForm textarea, #replyForm textarea, #writeForm textarea[name=body]")) tagInput(e.target); });
+    document.addEventListener("click", (e) => {
+      const b = e.target.closest?.(".at-pop [data-at]");
+      if (b) { tagPick(b.dataset.at); return; }
+      if (tagBox && !e.target.closest?.(".at-pop") && e.target !== tagBox.ta) tagClose();
+    }, true);
     $("#settingsCard").addEventListener("change", (e) => {  // 알림 설정
       const t = e.target.closest("[data-al]");
       if (t) alSet(t.dataset.al, t.type === "checkbox" ? t.checked : t.value);

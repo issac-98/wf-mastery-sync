@@ -596,6 +596,28 @@ def list_posts(board: str | None = None, item: str | None = None, slot: str | No
     return {"posts": rows, "more": more}
 
 
+_TAG_NAME = re.compile(r"[0-9A-Za-z가-힣_.\-]{2,24}")  # notify.py TAG_CH 와 같은 글자
+_tag_cache: dict = {"at": 0.0, "names": None}
+
+
+def tag_people() -> list[str]:
+    """글쓰기의 '@' 사람 고르기: 최근에 글·댓글을 쓴 사람들 (사람마다 가장 최근 이름, 나는 빼고). 5분 기억"""
+    if _tag_cache["names"] is not None and time.time() - _tag_cache["at"] < 300:
+        return _tag_cache["names"]
+    rows = (_req("GET", "posts", {"select": "author,author_id,created_at", "order": "created_at.desc", "limit": "300"}) or [])         + (_req("GET", "post_comments", {"select": "author,author_id,created_at", "order": "created_at.desc", "limit": "500"}) or [])
+    rows.sort(key=lambda r: str(r.get("created_at") or ""), reverse=True)
+    me, seen, out = my_id(), set(), []
+    for r in rows:
+        aid, n = r.get("author_id") or "", str(r.get("author") or "").strip()
+        if aid in seen or aid == me:
+            continue
+        seen.add(aid)
+        if _TAG_NAME.fullmatch(n) and n.lower() not in {x.lower() for x in out}:
+            out.append(n)
+    _tag_cache.update(at=time.time(), names=out)
+    return out
+
+
 def liked_ids(ids: list[str]) -> set[str]:
     ids = [i for i in ids if _UUID.match(i)]
     if not ids:

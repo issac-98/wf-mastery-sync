@@ -8,7 +8,7 @@
 //  - 배포: supabase functions deploy push --no-verify-jwt
 import postgres from "npm:postgres@3.4.5";
 import * as webpush from "jsr:@negrel/webpush@0.5.0";
-import { alClean, choresDue, communityItems, nClean, nFloor, worldAlerts } from "./rules.js";
+import { alClean, choresDue, communityItems, nClean, nFloor, tagNames, worldAlerts } from "./rules.js";
 
 const sql = postgres(Deno.env.get("SUPABASE_DB_URL") || "", { prepare: false, max: 2, idle_timeout: 20 });
 const GAP = 4 * 60_000;            // 이보다 짧은 간격으로는 다시 안 돎
@@ -54,9 +54,16 @@ async function community(owner: string, st: ReturnType<typeof nClean>, now: numb
   const me = owner.slice(0, 16);  // author_id = 열쇠 앞 16글자
   const since = new Date(nFloor(st, now));
   const admin = (await sql`select 1 from public.wf_admins where author_key = ${owner}`).length > 0;
-  const mine = await sql`select id::text as id, title, board from public.posts where author_id = ${me} order by created_at desc limit 100`;
-  const myc = await sql`select id::text as id, post_id::text as post_id, accepted from public.post_comments
+  const mine = await sql`select id::text as id, title, board, author from public.posts where author_id = ${me} order by created_at desc limit 100`;
+  const myc = await sql`select id::text as id, post_id::text as post_id, accepted, author from public.post_comments
     where author_id = ${me} order by created_at desc limit 300`;
+  // 나를 태그한 글·댓글 (본문에 '@내이름', docs/app.js nFetch 와 같은 조건)
+  const names = tagNames(mine, myc);
+  const pats = names.map((n) => `%@${n}%`);
+  const tposts = names.length ? await sql`select id::text as id, title, board, author, created_at, body from public.posts
+    where author_id <> ${me} and created_at > ${since} and body ilike any(${sql.array(pats)}::text[]) order by created_at desc limit 50` : [];
+  const tcomments = names.length ? await sql`select post_id::text as post_id, author, created_at, body from public.post_comments
+    where author_id <> ${me} and created_at > ${since} and body ilike any(${sql.array(pats)}::text[]) order by created_at desc limit 100` : [];
   const mineIds = mine.map((p) => p.id as string);
   const watch = [...new Set([...mineIds, ...myc.map((c) => c.post_id as string)])].slice(0, 150);
   const comments = watch.length ? await sql`select id::text as id, post_id::text as post_id, author, created_at, body
@@ -69,9 +76,11 @@ async function community(owner: string, st: ReturnType<typeof nClean>, now: numb
     order by created_at desc limit 100` : [];
   const accepted = myc.filter((c) => c.accepted);
   const posts: Record<string, { title: string; board: string }> = Object.fromEntries(mine.map((p) => [p.id, { title: p.title, board: p.board }]));
+  for (const p of tposts) posts[p.id] ||= { title: p.title, board: p.board };
   const acc = new Set(st.acc || []);
   const need = [...new Set([...comments.map((c) => c.post_id as string),
-    ...accepted.filter((c) => !acc.has(c.id)).map((c) => c.post_id as string)])].filter((i) => !posts[i]);
+    ...accepted.filter((c) => !acc.has(c.id)).map((c) => c.post_id as string),
+    ...tcomments.map((c) => c.post_id as string)])].filter((i) => !posts[i]);
   if (need.length) {
     for (const p of await sql`select id::text as id, title, board from public.posts where id = any(${sql.array(need.slice(0, 150))}::uuid[])`) {
       posts[p.id] = { title: p.title, board: p.board };
@@ -83,6 +92,9 @@ async function community(owner: string, st: ReturnType<typeof nClean>, now: numb
     accepted: accepted.map((c) => ({ id: c.id, post_id: c.post_id })),
     bugs: bugs.map((b) => ({ id: b.id, title: b.title, board: b.board, author: b.author, at: ms(b.created_at) })),
     edits: edits.map((e) => ({ post_id: e.post_id, editor: e.editor, changes: e.changes, at: ms(e.created_at) })),
+    names,
+    tags: [...tposts.map((p) => ({ post_id: p.id, author: p.author, body: p.body, at: ms(p.created_at) })),
+      ...tcomments.map((c) => ({ post_id: c.post_id, author: c.author, body: c.body, at: ms(c.created_at) }))],
   }, st, now);
 }
 
