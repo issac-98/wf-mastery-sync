@@ -22,7 +22,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from . import __version__, catalog_update, chores, eelog, library, login, paths, profile as prof, store, winutil, world
-from . import alerts, cloudsync, diag, hotkey, market, modscan, net, notify, ocr, riven_session, settings, share, update
+from . import alerts, cloudsync, diag, favs, hotkey, market, modscan, net, notify, ocr, riven_session, settings, share, update
 from .catalog import Catalog
 
 WEB_DIR = paths.DATA_DIR / "web"
@@ -400,6 +400,8 @@ def make_handler(app: AppState, token: str):
                                        "url": f"{base}#a={acc}" if base and acc else base})
                 if url.path == "/api/sync/status":
                     return self._json(app.cloud.status())
+                if url.path == "/api/favs":  # 즐겨찾기한 글 id
+                    return self._json({"ok": True, "ids": favs.ids()})
                 if url.path == "/api/alerts":  # 월드·숙제 알림 설정
                     return self._json({"ok": True, "prefs": alerts.prefs()})
                 if url.path == "/api/notify":  # 커뮤니티 알림 (fresh=1 이면 서버에 다시 물음, 15초에 한 번까지)
@@ -455,6 +457,11 @@ def make_handler(app: AppState, token: str):
                                        "focusSeq": app.focus_seq})
                 if p == "/api/notify/read-all":
                     return self._json(app.notifier.read_all())
+                if p == "/api/favs":  # 즐겨찾기 켜기·끄기 {id, on}
+                    try:
+                        return self._json({"ok": True, "ids": favs.set_fav(str(body.get("id", "")), bool(body.get("on")))})
+                    except ValueError as e:
+                        return self._json({"ok": False, "message": str(e)})
                 if p == "/api/alerts":  # 월드·숙제 알림 설정 바꾸기 (여러 기기에서 맞춤)
                     return self._json({"ok": True, "prefs": alerts.set_prefs(body)})
                 if p == "/api/notify/popup":  # 윈도우 알림 켜기·끄기
@@ -500,6 +507,12 @@ def make_handler(app: AppState, token: str):
                     if not os.environ.get("WFMS_NO_WINDOW"):
                         webbrowser.open(url)
                     return self._json({"ok": True, "url": url, "found": found})
+                if p == "/api/market/riven":  # 리벤 경매 시세 ([리벤 시세]를 누를 때만)
+                    try:
+                        return self._json(market.riven_prices(str(body.get("name", ""))[:80]))
+                    except Exception as e:  # noqa: BLE001 - 마켓이 안 될 때
+                        _log_error(e)
+                        return self._json({"ok": False, "message": "리벤 시세를 불러오지 못했습니다. 잠시 뒤 다시 해 주세요."})
                 if p == "/api/market/prices":  # 세트·부품 시세 ([시세 보기]를 누를 때만)
                     names = [str(n) for n in (body.get("names") or []) if isinstance(n, str)][:12]
                     rows = market.prices(names)
@@ -578,7 +591,9 @@ def make_handler(app: AppState, token: str):
                 if action == "posts":
                     res = share.list_posts(board=one("board") or None, item=one("item") or None, slot=one("slot") or None,
                                            q=one("q") or None, sort=one("sort", "new"), mine=one("mine") == "1",
-                                           limit=int(one("limit", "30")), offset=int(one("offset", "0")))
+                                           limit=int(one("limit", "30")), offset=int(one("offset", "0")),
+                                           ids=favs.ids() if one("fav") == "1" else None,
+                                           items=one("items").split(",") if one("items") else None)
                     return {"ok": True, **res}
                 if action == "post":
                     res = share.get_post(one("id"))

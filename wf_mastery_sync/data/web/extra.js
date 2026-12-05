@@ -281,6 +281,43 @@
     renderLast();
   }
 
+  // ------------------------------------------------------------------ 리벤 시세 (워프레임 마켓 리벤 경매, 누를 때만, 10분 기억)
+  const POL_KO = { madurai: "마두라이", vazarin: "바자린", naramon: "나라몬", zenurik: "제누릭", unairu: "우나이루", penjaga: "펜자가", umbra: "움브라" };
+  function rivenAttr(a) {
+    const v = Math.abs(Number(a.v) || 0), sign = a.pos ? "+" : "-";
+    const val = a.u === "percent" ? `${sign}${v}%` : a.u === "multiply" ? `×${v}` : a.u === "seconds" ? `${sign}${v}초` : `${sign}${v}`;
+    return `<span class="ra ${a.pos ? "" : "neg"}">${esc(val)} ${esc(a.n || a.s)}</span>`;
+  }
+  function rivenPricesHtml(r) {
+    const p = (v) => (v == null ? `<span class="fine">없음</span>` : `<b>${Number(v).toLocaleString("ko-KR")}</b>p`);
+    const st = { ingame: "게임 중", online: "접속 중" };
+    return `<h3>리벤 시세 <span class="h-note">워프레임 마켓 리벤 경매 · 싼 것 ${r.total}개 중 지금 접속 중 ${r.online}개</span></h3>
+      <div class="d-box"><div class="rp-sum"><span>접속 중 최저 ${p(r.min)}</span><span>접속 중 중간값 ${p(r.median)}</span><span>0롤 최저 ${p(r.minUnrolled)}</span></div>
+      ${r.list.length ? `<table class="rp-table"><tbody>${r.list.map((x) => `<tr>
+        <td class="rp-p">${p(x.price)}${x.bid ? `<div class="fine">경매 시작가</div>` : ""}</td>
+        <td><div class="rp-attrs">${x.attrs.map(rivenAttr).join("")}</div>
+          <div class="fine">${esc(x.name)} · MR ${esc(x.mr ?? "?")} · 롤 ${x.rerolls}${x.polarity ? ` · ${esc(POL_KO[x.polarity] || x.polarity)}` : ""} · ${esc(x.seller)} ${st[x.status] ? `<span class="tag ok">${st[x.status]}</span>` : `<span class="fine">(접속 안 함)</span>`}</div></td>
+        <td><a class="linklike" href="${esc(r.auctionUrl + x.id)}" target="_blank" rel="noopener">마켓 ↗</a></td></tr>`).join("")}</tbody></table>` : `<div class="muted-box">지금 올라온 리벤이 없습니다.</div>`}
+      <p class="fine">값은 즉시 구매가(없으면 경매 시작가)입니다. 0롤 = 한 번도 옵션을 안 바꾼 리벤. 사고팔기는 마켓에서 직접 합니다.
+        <a class="linklike" href="${esc(r.url)}" target="_blank" rel="noopener">전체 경매 보기 ↗</a></p></div>`;
+  }
+  async function showRivenPrices(btn) {
+    const box = $("#rivenPrices");
+    if (!box) return;
+    btn.disabled = true;
+    btn.textContent = "불러오는 중…";
+    const r = await api("/api/market/riven", { name: btn.dataset.rivenPrices }).catch(() => null);
+    btn.disabled = false;
+    btn.textContent = "리벤 시세 다시 보기";
+    if (!r?.ok) { toast(esc(r?.message || "리벤 시세를 불러오지 못했습니다."), "warn"); return; }
+    box.hidden = false;
+    box.innerHTML = rivenPricesHtml(r);
+  }
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-riven-prices]");
+    if (b) showRivenPrices(b);
+  });
+
   function renderRiven() {
     const wEl = $("#rivenWeapon");
     if (!INFO) {
@@ -292,13 +329,15 @@
       const rec = INFO.recommend;
       const pct = (v) => `${Math.round((v || 0) * 1000) / 10}%`;
       wEl.innerHTML = `<div class="r-name"><b>${esc(w.ko)}</b><span>${esc(w.name)}</span>
+          <button class="btn small" type="button" data-riven-prices="${esc(w.name)}">리벤 시세 보기</button>
           <button class="btn small ghost" type="button" data-market="${esc(w.name)}" data-market-kind="riven" data-market-label="${esc(w.ko)}">마켓 리벤 경매 ↗</button></div>
         <div class="r-stats">
           <span class="tag">${esc(WT[w.wtype] || w.wtype)}</span>
           ${rec.crit ? `<span class="tag hot">치명타 무기</span>` : ""}${rec.status ? `<span class="tag hot">상태이상 무기</span>` : ""}
           <span>치명타 ${pct(w.cc)} · ${w.cd ? `${Math.round(w.cd * 10) / 10}배` : "-"}</span>
           <span>상태이상 ${pct(w.sc)}</span>
-        </div>`;
+        </div>
+        <div class="r-prices" id="rivenPrices" hidden></div>`;
       $("#rivenRec").hidden = false;
       $("#rivenManual").hidden = false;
       renderRec();

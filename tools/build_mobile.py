@@ -139,7 +139,8 @@ def main() -> None:
     world["arbyTiers"] = json.loads((paths.DATA_DIR / "arby_tiers.json").read_text(encoding="utf-8"))["tiers"]
     (ROOT / "supabase" / "functions" / "world" / "names.json").write_text(json.dumps(world, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     files = (("items.json", {"items": items}), ("market.json", market), ("mastery.json", mastery_index(cat, rows)), ("changelog.json", {"items": changelog["items"]}), ("detail.json", detail), ("meta.json", meta), ("mods.json", mods),
-             ("modset.json", modset))
+             ("modset.json", modset),
+             ("riven_attrs.json", json.loads((paths.DATA_DIR / "riven_attrs.json").read_text(encoding="utf-8"))["attrs"]))
     for name, obj in files:
         (OUT / name).write_text(json.dumps(obj, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print({n: (OUT / n).stat().st_size // 1024 for n, _ in files}, "KB,", len(items), "items")

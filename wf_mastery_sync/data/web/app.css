@@ -732,7 +732,7 @@ details.grad-sec[open] > summary { margin-bottom: 6px; }
 .bd-files .btn { margin-left: auto; }
 .tag.solved { background: var(--ok); color: #fff; font-weight: 600; }
 .tag.open { background: var(--surface-2); color: var(--faint); }
-table.mk { width: 100%; border-collapse: collapse; font-size: 13px; }
+table.mk { display: table; width: 100%; height: auto; border-radius: 0; margin: 0; font-weight: normal; border-collapse: collapse; font-size: 13px; }  /* .mk(동그라미 표시)와 이름이 같아서 되돌림 */
 table.mk th { text-align: left; font-weight: 500; color: var(--faint); padding: 2px 6px; }
 table.mk td { padding: 5px 6px; border-top: 1px solid var(--border); }
 .tag.done { background: var(--surface-2); color: var(--faint); text-decoration: line-through; }
@@ -960,3 +960,19 @@ button.s-pol:hover { border-color: var(--accent); }
 .news-item h3 span:not(.tag) { color: var(--faint); font-size: 12.5px; font-weight: 400; }
 .news-item ul { margin: 0; padding-left: 18px; display: grid; gap: 3px; font-size: 13.5px; }
 .news-item:not(.now) { opacity: .8; }
+
+/* 즐겨찾기 (2.20.0) */
+.tag.fav { background: transparent; color: var(--accent); padding-left: 0; padding-right: 0; font-size: 14px; }
+.btn.faved { color: var(--accent); border-color: currentColor; }
+
+/* 리벤 시세 (2.20.0) */
+.r-prices { margin-top: 12px; }
+.r-prices h3 { font-size: 14px; margin: 0 0 6px; }
+.rp-sum { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-bottom: 8px; font-size: 13px; }
+.rp-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.rp-table td { vertical-align: top; padding: 6px 6px; border-top: 1px solid var(--border); }
+.rp-table td:last-child { text-align: right; white-space: nowrap; }
+.rp-p { white-space: nowrap; }
+.rp-attrs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 2px; }
+.ra { font-size: 12.5px; padding: 1px 6px; border-radius: 6px; background: var(--ok-soft); color: var(--ok); }
+.ra.neg { background: rgba(220, 80, 70, .14); color: var(--bad); }

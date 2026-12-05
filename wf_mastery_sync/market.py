@@ -154,3 +154,88 @@ def riven_url(weapon_en: str, index: dict[str, str] | None = None) -> tuple[str,
         q = urllib.parse.urlencode({"type": "riven", "weapon_url_name": slug, "sort_by": "price_asc"})
         return f"{SITE}/auctions/search?{q}", True
     return f"{SITE}/auctions", False
+
+
+# ---------------------------------------------------------------- 리벤 시세 (2.20.0)
+# [리벤 시세]를 누를 때만 /v1/auctions/search (그 무기 리벤 경매, 싼 순) 한 번. 10분 기억.
+# 휴대폰은 Edge Function market-price 의 ?riven= 이 같은 일을 한다 (정리 규칙 parse_auctions 와 같게 — 한쪽을 바꾸면 다른 쪽도).
+API_AUCTIONS = "https://api.warframe.market/v1/auctions/search?type=riven&sort_by=price_asc&weapon_url_name={}"
+RIVEN_PREFIX = ("kuva ", "tenet ", "coda ", "dual coda ", "prisma ", "dex ", "mk1-", "rakta ", "sancti ", "secura ", "synoid ",
+                "telos ", "vaykor ", "carmine ", "ceti ", "mara ")
+RIVEN_SUFFIX = (" prime", " vandal", " wraith")
+ONLINE = ("ingame", "online")
+_rivens: dict[str, tuple[float, dict]] = {}
+
+
+def riven_slug(name: str, index: dict[str, str]) -> str | None:
+    """무기 영문 이름 → 리벤 경매 slug. 변형(프라임·쿠바·테넷·반달 등)은 리벤을 같이 쓰는 기본 무기로"""
+    n = (name or "").strip().lower()
+    if not n:
+        return None
+    cands = [n]
+    base = n
+    for s in RIVEN_SUFFIX:
+        if base.endswith(s):
+            base = base[: -len(s)]
+    cands.append(base)
+    for p in RIVEN_PREFIX:
+        if base.startswith(p):
+            cands.append(base[len(p):])
+    for c in cands:
+        if c in index:
+            return index[c]
+    return None
+
+
+def parse_auctions(data: dict, n: int = 5) -> dict:
+    """경매 목록 → {total, online, min, median, minAll, minUnrolled, list:[가장 싼 n개 (접속 중 먼저)]}. 가격 = 즉시 구매가 (없으면 시작가)"""
+    rows = []
+    for a in ((data.get("payload") or {}).get("auctions") or []):
+        if not isinstance(a, dict) or a.get("closed") or a.get("private") or a.get("visible") is False:
+            continue
+        price = a.get("buyout_price") if isinstance(a.get("buyout_price"), (int, float)) else a.get("starting_price")
+        if not isinstance(price, (int, float)):
+            continue
+        it, ow = a.get("item") or {}, a.get("owner") or {}
+        rows.append({
+            "price": int(price), "bid": a.get("buyout_price") is None, "rerolls": int(it.get("re_rolls") or 0),
+            "mr": it.get("mastery_level"), "rank": it.get("mod_rank"), "polarity": it.get("polarity") or "", "name": it.get("name") or "",
+            "attrs": [{"s": x.get("url_name", ""), "v": x.get("value"), "pos": bool(x.get("positive"))}
+                      for x in it.get("attributes") or [] if isinstance(x, dict)],
+            "seller": ow.get("ingame_name") or "", "status": ow.get("status") or "offline", "id": a.get("id") or "",
+        })
+    rows.sort(key=lambda r: (r["price"], r["id"]))
+    on = [r for r in rows if r["status"] in ONLINE]
+    ps = [r["price"] for r in on]
+    unrolled = [r["price"] for r in rows if r["rerolls"] == 0]
+    return {"total": len(rows), "online": len(on), "min": ps[0] if ps else None,
+            "median": ps[(len(ps) - 1) // 2] if ps else None, "minAll": rows[0]["price"] if rows else None,
+            "minUnrolled": unrolled[0] if unrolled else None, "list": (on + [r for r in rows if r["status"] not in ONLINE])[:n]}
+
+
+def _riven_attr_names() -> dict:
+    try:
+        return json.loads((paths.DATA_DIR / "riven_attrs.json").read_text(encoding="utf-8"))["attrs"]
+    except (OSError, ValueError, KeyError):
+        return {}
+
+
+def riven_prices(name: str, index: dict[str, str] | None = None, fetch=None) -> dict:
+    """무기 영문 이름 → {ok, slug, url, ...parse_auctions}"""
+    idx = _index("rivens") if index is None else index
+    slug = riven_slug(name, idx)
+    if not slug:
+        return {"ok": False, "message": "이 무기는 마켓에 리벤 경매가 없습니다."}
+    fetch = fetch or (lambda s: _get(API_AUCTIONS.format(urllib.parse.quote(s))))
+    with _price_lock:
+        hit = _rivens.get(slug)
+        if hit and time.time() - hit[0] < PRICE_TTL:
+            res = hit[1]
+        else:
+            res = parse_auctions(fetch(slug))
+            _rivens[slug] = (time.time(), res)
+    names = _riven_attr_names()
+    res = {**res, "list": [{**r, "attrs": [{**a, "n": names.get(a["s"], [a["s"], ""])[0], "u": names.get(a["s"], ["", ""])[1]}
+                                           for a in r["attrs"]]} for r in res["list"]]}
+    q = urllib.parse.urlencode({"type": "riven", "weapon_url_name": slug, "sort_by": "price_asc"})
+    return {"ok": True, "slug": slug, "url": f"{SITE}/auctions/search?{q}", "auctionUrl": f"{SITE}/auction/", **res}

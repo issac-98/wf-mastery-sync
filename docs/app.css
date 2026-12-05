@@ -419,3 +419,22 @@ textarea { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px sol
 .news-item h3 { display: flex; gap: 8px; align-items: baseline; margin: 0 0 4px; color: var(--text); font-size: 15px; }
 .news-item ul { margin: 0; padding-left: 18px; display: grid; gap: 3px; font-size: 14px; }
 .news-item:not(.now) { opacity: .8; }
+
+/* 즐겨찾기 (2.20.0) */
+.tag.fav { background: transparent; color: var(--accent); padding-left: 0; padding-right: 0; }
+.btn.faved { color: var(--accent); border-color: currentColor; }
+
+/* 리벤 시세 (2.20.0) */
+.rp-sum { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-bottom: 6px; font-size: 13px; }
+.rp-row { padding: 8px 0; border-top: 1px solid var(--border); }
+.rp-top { display: flex; justify-content: space-between; align-items: center; }
+.rp-attrs { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 2px; }
+.ra { font-size: 12.5px; padding: 1px 6px; border-radius: 6px; background: var(--ok-soft); color: var(--ok); }
+.ra.neg { background: rgba(220, 80, 70, .14); color: var(--bad); }
+.rp-row b.ok { color: var(--ok); }
+
+/* 워프레임 ↔ 익절 무기 빌드 (2.20.0) */
+.rel-posts { display: grid; gap: 6px; }
+.rel-post { display: grid; gap: 2px; text-align: left; width: 100%; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--border);
+  background: var(--surface-2); color: var(--text); font: inherit; cursor: pointer; }
+.rel-post .rp-t { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

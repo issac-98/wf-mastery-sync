@@ -8,10 +8,10 @@
 "frameFull": "Ash",
 "frameKo": "애쉬",
 "variant": "기본",
-"group": "",
+"group": "melee",
 "stance": false,
-"wtype": "익절 무기",
-"note": "장착한 근접 무기의 모드를 따라갑니다",
+"wtype": "근접",
+"note": "",
 "image": "NinjaStorm.png"
 },
 {
@@ -21,10 +21,10 @@
 "frameFull": "Ash Prime",
 "frameKo": "애쉬 프라임",
 "variant": "프라임",
-"group": "",
+"group": "melee",
 "stance": false,
-"wtype": "익절 무기",
-"note": "장착한 근접 무기의 모드를 따라갑니다",
+"wtype": "근접",
+"note": "",
 "image": "NinjaStorm.png"
 },
 {
@@ -34,10 +34,10 @@
 "frameFull": "Atlas",
 "frameKo": "아틀라스",
 "variant": "기본",
-"group": "",
+"group": "melee",
 "stance": false,
-"wtype": "익절 무기",
-"note": "장착한 근접 무기의 모드를 따라갑니다",
+"wtype": "너클·클로",
+"note": "",
 "image": "AtlasRockPunch.png"
 },
 {
@@ -47,10 +47,10 @@
 "frameFull": "Atlas Prime",
 "frameKo": "아틀라스 프라임",
 "variant": "프라임",
-"group": "",
+"group": "melee",
 "stance": false,
-"wtype": "익절 무기",
-"note": "장착한 근접 무기의 모드를 따라갑니다",
+"wtype": "너클·클로",
+"note": "",
 "image": "AtlasRockPunch.png"
 },
 {
@@ -89,7 +89,7 @@
 "group": "",
 "stance": false,
 "wtype": "익절 무기",
-"note": "네크라메크 모드",
+"note": "본위도우에 낀 네크라메크 모드를 따라갑니다",
 "image": "ThanoTechAbilitySword.png"
 },
 {
@@ -281,10 +281,10 @@
 "frameFull": "Khora",
 "frameKo": "코라",
 "variant": "기본",
-"group": "",
+"group": "melee",
 "stance": false,
-"wtype": "익절 무기",
-"note": "장착한 근접 무기의 모드를 따라갑니다",
+"wtype": "채찍",
+"note": "",
 "image": "KhoraCrack.png"
 },
 {
@@ -294,10 +294,10 @@
 "frameFull": "Khora Prime",
 "frameKo": "코라 프라임",
 "variant": "프라임",
-"group": "",
+"group": "melee",
 "stance": false,
-"wtype": "익절 무기",
-"note": "장착한 근접 무기의 모드를 따라갑니다",
+"wtype": "채찍",
+"note": "",
 "image": "KhoraCrack.png"
 },
 {
@@ -450,10 +450,10 @@
 "frameFull": "Voidrig",
 "frameKo": "보이드리그",
 "variant": "기본",
-"group": "",
+"group": "archgun",
 "stance": false,
-"wtype": "익절 무기",
-"note": "네크라메크 모드",
+"wtype": "아크건",
+"note": "",
 "image": "ExaltedArtilleryWeapon.png"
 },
 {

@@ -18,14 +18,20 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "wf_mastery_sync" / "data" / "exalted.json"
 
 # 모드 종류 (위키 확인: Glory·Noctua·Balefire Charger·Dex Pixia = 권총 모드, Neutralizer = 소총·저격 모드, Garuda Talons = 클로 스탠스 가능)
-#  - POWER_WEAPON_LITE: 따로 모드를 못 끼고 장착한 근접 무기 모드를 따라감 (섀도우 클론·윕클로·섀터드 래쉬·랜드슬라이드 피스트)
-#  - 네크라메크 무기(아이언브라이드·알퀘벡스): 네크라메크 모드라 빌드 글 대상에서 뺌
+#  - POWER_WEAPON_LITE 표시는 믿지 않음: 섀도우 클론·윕클로·섀터드 래쉬·랜드슬라이드 피스트 모두 자기 근접 모드 칸이 있음
+#    (위키 'moddable Pseudo-Exalted', 2026-12-05 확인 — FORCE_GROUP). 모르는 새 LITE 무기만 '장착한 근접 무기 모드'로 둠.
+#  - 네크라메크: 알퀘벡스 = 아크건 모드(자기 칸), 아이언브라이드 = 자기 칸 없이 본위도우에 낀 네크라메크 모드 → 빌드 글 대상에서 뺌
 MELEE_HOLSTER = {"MELEE", "FIST", "STAFF"}
 PRIMARY_HOLSTER = {"BOW", "SNIPER", "RIFLE"}
 NECRAMECHS = {"Bonewidow", "Voidrig"}
 WTYPE = {"melee": "근접", "primary": "주무기", "secondary": "권총"}
 # 사용자 확인 (2026-12-03): 섀터드 래쉬는 모드를 낌 (근접), 템플의 리지는 WFCD 익절 목록에 없어서 직접 넣음 (주무기 소총 모드)
-FORCE_GROUP = {"Shattered Lash": "melee", "Shattered Lash Prime": "melee"}
+# 2026-12-05: 같은 종류(윕클로·랜드슬라이드·섀도우 클론)도 근접 모드, 알퀘벡스는 아크건 모드 (위키)
+FORCE_GROUP = {n: "melee" for n in ("Shattered Lash", "Shattered Lash Prime", "Whipclaw", "Whipclaw Prime",
+                                    "Landslide Fists", "Landslide Fists Prime", "Shadow Clones", "Shadow Clones Prime")}
+FORCE_GROUP["Arquebex"] = "archgun"
+FORCE_WTYPE = {"Whipclaw": "채찍", "Whipclaw Prime": "채찍", "Landslide Fists": "너클·클로", "Landslide Fists Prime": "너클·클로",
+               "Shadow Clones": "근접", "Shadow Clones Prime": "근접", "Arquebex": "아크건"}
 EXTRA = [{"en": "Lizzie", "ko": "리지", "frame": "Temple", "frameFull": "Temple", "frameKo": "템플", "variant": "기본",
           "group": "primary", "stance": False, "wtype": "소총", "note": "", "image": ""}]
 HOLSTER_KO = {"BOW": "활", "SNIPER": "저격총", "FIST": "너클·클로", "STAFF": "스태프", "ARM_MOUNTED": "권총", "SMG": "기관단총"}
@@ -64,7 +70,7 @@ def main() -> None:
             holster = p.get("holsterCategory") or ""
             base, variant = base_frame(f["name"])
             if base in NECRAMECHS:
-                group, note = "", "네크라메크 모드"
+                group, note = "", f"{frame_ko.get(f['uniqueName'], base)}에 낀 네크라메크 모드를 따라갑니다"
             elif "POWER_WEAPON_LITE" in tags:
                 group, note = "", "장착한 근접 무기의 모드를 따라갑니다"
             elif holster in MELEE_HOLSTER:
@@ -78,6 +84,7 @@ def main() -> None:
             wtype = HOLSTER_KO.get(holster) or WTYPE.get(group) or "익절 무기"
             if group == "melee" and holster == "MELEE":
                 wtype = "근접"
+            wtype = FORCE_WTYPE.get(m["name"], wtype)
             out.append({
                 "en": m["name"], "ko": ko.get(p.get("name", ""), m["name"]),
                 "frame": base, "frameFull": f["name"], "frameKo": frame_ko.get(f["uniqueName"], f["name"]), "variant": variant,

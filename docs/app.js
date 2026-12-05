@@ -25,7 +25,7 @@
   const FIELDS = ["owned", "primeOwned", "helminth", "rank40"];
   const SLOT_KO = { warframe: "워프레임", primary: "주무기", secondary: "보조무기", melee: "근접무기", companion: "동반자",
     companion_weapon: "동반자 무기", archwing: "아크윙", archweapon: "아크윙 무기", exalted: "익절 무기" };
-  const GROUP_KO = { melee: "근접 모드", primary: "주무기 모드", secondary: "보조무기(권총) 모드" };
+  const GROUP_KO = { melee: "근접 모드", primary: "주무기 모드", secondary: "보조무기(권총) 모드", archgun: "아크건 모드" };
   const MAIN = new Set(["warframe", "primary", "secondary", "melee"]);
 
   let META = null, ITEMS = [], BYKEY = {}, DETAIL = null;
@@ -115,6 +115,7 @@
       snapshot: rs >= ls ? remote.snapshot : local.snapshot,
       notify: nMerge(local.notify, remote.notify),
       alerts: alMerge(local.alerts, remote.alerts),
+      favs: favMerge(local.favs, remote.favs),
     };
   }
   function normalize(d) {
@@ -502,8 +503,42 @@
         ${info.wiki ? `<a class="btn small" href="${esc(info.wiki)}" target="_blank" rel="noopener">위키 ↗</a>` : ""}
         ${marketUrl(it, which) ? `<a class="btn small" href="${esc(marketUrl(it, which))}" target="_blank" rel="noopener">워프레임 마켓 ↗</a>
           <button type="button" class="btn small" data-prices="${esc(JSON.stringify([which === "prime" ? `${it.en} Prime` : it.en, ...(info.parts || []).map((p) => p.en).filter(Boolean)]))}">시세 보기</button>` : ""}
+        ${RIVEN_SLOTS.has(it.s) && it.en ? `<button type="button" class="btn small" data-riven="${esc(it.en)}">리벤 시세</button>` : ""}
       </div>
-      <div id="mkPrices" hidden></div>`;
+      <div id="mkPrices" hidden></div>
+      <div id="rvPrices" hidden></div>
+      <div id="itBuilds"></div>`;
+    loadItemBuilds(it);
+  }
+  // 상세 화면 '커뮤니티 빌드': 워프레임이면 그 익절 무기 빌드도 같이 (PC builds.js 'wf:detail' 과 같게)
+  async function loadItemBuilds(it) {
+    if (!META?.supabase?.url || !(it.s === "warframe" || buildable(it))) return;
+    const keys = [it.k, ...(it.s === "warframe" ? (it.ex || []).map(([k]) => k).filter(Boolean) : [])];
+    let rows;
+    try { rows = await relPosts(keys, 6); } catch { return; }
+    const box = $("#itBuilds");
+    if (!box || $("#sheet").dataset.key !== it.k || $("#sheet").dataset.post) return;
+    box.innerHTML = `<h3>커뮤니티 빌드${keys.length > 1 ? ` <span class="fine">익절 무기 포함</span>` : ""}</h3>
+      ${relListHtml(rows, 6, it.k)}`;
+  }
+  // 워프레임 ↔ 익절 무기 빌드 (PC builds.js relatedOf 와 같게): 워프레임 글이면 그 익절 무기들, 익절 무기 글이면 그 워프레임
+  function relatedOf(key) {
+    const it = BYKEY[key];
+    if (!it) return null;
+    const ex = (it.ex || []).filter(([k]) => k);
+    if (it.s === "warframe" && ex.length) return { title: "익절 무기 빌드", keys: ex.map(([k]) => k) };
+    if (it.fr?.[0]) return { title: `워프레임 빌드 · ${it.fr[1]}`, keys: [it.fr[0]] };
+    return null;
+  }
+  const relPosts = (keys, n) => rest("posts", { select: POST_COLS, board: "eq.build", item_key: `in.(${keys.map((k) => `"${String(k).replace(/["\\]/g, "")}"`).join(",")})`,
+    order: "likes.desc,created_at.desc", limit: String(n + 1) });
+  function relListHtml(rows, n, selfKey, selfId) {
+    rows = (rows || []).filter((p) => p.id !== selfId);
+    if (!rows.length) return `<div class="dbox fine">아직 올라온 빌드가 없습니다.</div>`;
+    return `<div class="rel-posts">${rows.slice(0, n).map((p) => `<button type="button" class="rel-post" data-open-post="${esc(p.id)}">
+        <span class="rp-t">${p.item_key !== selfKey && p.item_name ? `<span class="tag">${esc(p.item_name)}</span> ` : ""}${esc(p.title)}</span>
+        <span class="fine">${esc(p.author)} · ${isoAgo(p.created_at)} · ♥ ${p.likes}</span></button>`).join("")}</div>
+      ${rows.length > n ? `<div class="fine" style="padding-top:4px">더 있습니다 — 커뮤니티 탭에서 찾아보세요.</div>` : ""}`;
   }
   function relHtml(it) {
     const pending = (it.nf || []).filter(([k]) => BYKEY[k] && !isDone(BYKEY[k]));
@@ -598,6 +633,47 @@
         return `<tr><td><a href="${MK_SITE + slug}" target="_blank" rel="noopener">${esc(cap(en))}</a></td>
           <td class="p">${x ? `${p(x.sell)} / ${p(x.buy)}` : `<span class="fine">못 불러옴</span>`}</td></tr>`;
       }).join("")}</tbody></table><div class="fine" style="padding:6px 2px 0">팜 = 가장 싸게 파는 값, 삼 = 가장 비싸게 사는 값. 사고팔기는 마켓에서 직접 합니다.</div></div>`;
+  }
+  // 리벤 시세: Edge Function market-price?riven= (PC market.riven_prices 와 같은 결과, 옵션 한국어 이름은 data/riven_attrs.json)
+  const RIVEN_SLOTS = new Set(["primary", "secondary", "melee", "companion_weapon", "archweapon"]);
+  const RV_POL = { madurai: "마두라이", vazarin: "바자린", naramon: "나라몬", zenurik: "제누릭", unairu: "우나이루", penjaga: "펜자가", umbra: "움브라" };
+  let RV_ATTRS = null;
+  function rvAttr(a) {
+    const [n, u] = RV_ATTRS?.[a.s] || [a.s, ""];
+    const v = Math.abs(Number(a.v) || 0), sg = a.pos ? "+" : "-";
+    const val = u === "percent" ? `${sg}${v}%` : u === "multiply" ? `×${v}` : u === "seconds" ? `${sg}${v}초` : `${sg}${v}`;
+    return `<span class="ra${a.pos ? "" : " neg"}">${esc(val)} ${esc(n)}</span>`;
+  }
+  async function showRiven(btn) {
+    const box = $("#rvPrices");
+    if (!box) return;
+    btn.disabled = true;
+    btn.textContent = "불러오는 중…";
+    let r = null;
+    try {
+      const base = String(META.supabase.url || "").replace(/\/$/, "");
+      const [res] = await Promise.all([
+        fetch(`${base}/functions/v1/market-price?riven=${encodeURIComponent(btn.dataset.riven)}`).then((x) => x.json()),
+        RV_ATTRS ? null : fetch("data/riven_attrs.json").then((x) => x.json()).then((d) => { RV_ATTRS = d || {}; }).catch(() => { RV_ATTRS = {}; }),
+      ]);
+      r = res;
+    } catch { r = null; }
+    btn.disabled = false;
+    btn.textContent = "리벤 시세 다시 보기";
+    if (!r?.ok) return toast(r?.message || "리벤 시세를 불러오지 못했습니다. 잠시 뒤 다시 해 주세요.");
+    const p = (v) => (v == null ? `<span class="fine">없음</span>` : `<b>${num(v)}</b>p`);
+    const st = { ingame: "게임 중", online: "접속 중" };
+    box.hidden = false;
+    box.innerHTML = `<h3>리벤 시세 <span class="fine">싼 것 ${r.total}개 중 접속 중 ${r.online}개</span></h3>
+      <div class="dbox"><div class="rp-sum"><span>접속 중 최저 ${p(r.min)}</span><span>중간값 ${p(r.median)}</span><span>0롤 최저 ${p(r.minUnrolled)}</span></div>
+      ${(r.list || []).length ? r.list.map((x) => `<div class="rp-row">
+        <div class="rp-top"><span>${p(x.price)}${x.bid ? ` <span class="fine">경매 시작가</span>` : ""}</span>
+          <a href="${esc(r.auctionUrl + x.id)}" target="_blank" rel="noopener">마켓 ↗</a></div>
+        <div class="rp-attrs">${(x.attrs || []).map(rvAttr).join("")}</div>
+        <div class="fine">${esc(x.name)} · MR ${esc(x.mr ?? "?")} · 롤 ${num(x.rerolls)}${x.polarity ? ` · ${esc(RV_POL[x.polarity] || x.polarity)}` : ""} · ${esc(x.seller)} ${st[x.status] ? `<b class="ok">${st[x.status]}</b>` : "(접속 안 함)"}</div>
+      </div>`).join("") : `<div class="fine">지금 올라온 리벤이 없습니다.</div>`}
+      <div class="fine" style="padding:6px 2px 0">값은 즉시 구매가(없으면 경매 시작가)입니다. 0롤 = 한 번도 옵션을 안 바꾼 리벤. 사고팔기는 마켓에서 직접 합니다.
+        <a href="${esc(r.url)}" target="_blank" rel="noopener">전체 경매 ↗</a></div></div>`;
   }
   function showSheet(on) {
     $("#sheet").hidden = !on;
@@ -1105,7 +1181,12 @@
     if (reset) { C.posts = []; C.more = false; }
     const order = C.sort === "likes" ? "likes.desc,created_at.desc" : "created_at.desc";
     const params = { select: POST_COLS, limit: "31", offset: String(C.posts.length), order: "pinned.desc," + order };
-    if (C.board) params.board = "eq." + C.board;
+    if (C.board === "fav") {  // 즐겨찾기한 글만 (최대 150개)
+      const ids = favIds().slice(0, 150);
+      if (!ids.length) { C.loading = false; C.posts = []; C.error = ""; if (ui.view === "community") renderPosts(); return; }
+      params.id = `in.(${ids.join(",")})`;
+      params.order = order;
+    } else if (C.board) params.board = "eq." + C.board;
     const w = String(C.q || "").replace(/[,()*:."'\\%]/g, " ").trim().split(/\s+/)[0];
     if (w) params.or = `(title.ilike.*${w.slice(0, 30)}*,item_name.ilike.*${w.slice(0, 30)}*,author.ilike.*${w.slice(0, 30)}*,body.ilike.*${w.slice(0, 30)}*)`;
     try {
@@ -1160,14 +1241,17 @@
     const el = $("#posts");
     const guide = BOARD_GUIDE[C.board] ? `<div class="card board-guide">${BOARD_GUIDE[C.board]}</div>` : "";
     if (C.error && !C.posts.length) { el.innerHTML = guide + `<div class="empty">${esc(C.error)}</div>`; return; }
-    if (!C.posts.length) { el.innerHTML = guide + `<div class="empty">${C.loading ? "불러오는 중…" : "글이 없습니다."}</div>`; return; }
+    if (!C.posts.length) {
+      el.innerHTML = guide + `<div class="empty">${C.loading ? "불러오는 중…" : C.board === "fav" ? "즐겨찾기한 글이 없습니다. 글을 열고 [☆ 즐겨찾기]를 누르면 여기 모입니다." : "글이 없습니다."}</div>`;
+      return;
+    }
     const nread = nState().nread;
     el.innerHTML = guide + C.posts.map((p) => {
       const nNew = N.byPost[p.id] || 0, newBug = N.bugs.has(p.id), newNotice = p.pinned && !nread[p.id];
       const unread = (newNotice ? `<span class="tag unread notice">새 공지</span>` : "")
         + (nNew ? `<span class="tag unread">새 ${p.board === "qna" ? "답변" : "댓글"} ${nNew}</span>` : "") + (newBug ? `<span class="tag unread">${p.board === "idea" ? "새 건의" : "새 신고"}</span>` : "");
       return `<article class="post ${newNotice ? "unread-notice" : nNew || newBug ? "unread" : ""}" data-post="${esc(p.id)}">
-        <div class="p-top">${unread}${tagsOf(p, newNotice)}${p.item_name ? `<b class="p-item">${esc(p.item_name)}</b>` : ""}${p.image_count ? `<span class="tag">사진 ${p.image_count}</span>` : ""}</div>
+        <div class="p-top">${favOn(p.id) ? `<span class="tag fav">★</span>` : ""}${unread}${tagsOf(p, newNotice)}${p.item_name ? `<b class="p-item">${esc(p.item_name)}</b>` : ""}${p.image_count ? `<span class="tag">사진 ${p.image_count}</span>` : ""}</div>
         <div class="p-title">${esc(p.title)}</div>
         ${p.board !== "build" && p.body ? `<div class="p-ex">${esc(p.body.slice(0, 120))}</div>` : ""}
         <div class="p-foot">${authorLine(p)}${p.mine ? ` <span class="tag">나</span>` : ""} · ${isoAgo(p.created_at)}
@@ -1231,6 +1315,14 @@
       nSaw(p, comments, edits);
       const md = p.board === "build" ? await modsData().catch(() => null) : null;
       renderPost(md);
+      const rel = p.board === "build" ? relatedOf(p.item_key) : null;  // 워프레임 ↔ 익절 무기 빌드
+      if (rel) {
+        const rows = await relPosts(rel.keys, 5).catch(() => null);
+        if (C.cur?.post?.id !== id) return;
+        C.cur.related = { ...rel, rows };
+        const el = $("#pRelated");
+        if (el) el.outerHTML = relatedPostHtml();
+      }
     } catch (e) {
       $("#sheetBody").innerHTML = `<div class="empty">${esc(e.message)}</div>`;
     }
@@ -1250,6 +1342,7 @@
       <h2 class="p-h">${esc(p.title)}</h2>
       <div class="p-foot">${authorLine(p)} · ${isoAgo(p.created_at)}</div>
       <div class="p-acts"><button type="button" class="btn small ${p.liked ? "liked" : ""}" data-act="like">♥ 추천 ${p.likes}</button>
+        <button type="button" class="btn small ${favOn(p.id) ? "faved" : ""}" data-act="fav">${favOn(p.id) ? "★ 즐겨찾기 해제" : "☆ 즐겨찾기"}</button>
         ${owner ? `<button type="button" class="btn small" data-act="solve">${solveText}</button>` : ""}
         <span class="sp"></span>${p.mine || C.admin ? `<button type="button" class="btn small" data-act="edit-post">수정</button>` : ""}
         ${canDel ? `<button type="button" class="btn small danger" data-act="del-post">지우기</button>` : ""}</div>
@@ -1258,6 +1351,7 @@
       ${p.body ? `<div class="p-body">${esc(p.body)}</div>` : ""}
       ${files.length ? `<h3>첨부 기록 ${files.length}개</h3><div class="dbox fine">${files.map((f) => esc(f.name)).join(" · ")}<br>기록 파일은 PC 프로그램에서 받을 수 있습니다.</div>` : ""}
       ${p.link ? `<div class="links"><a class="btn small" href="${esc(p.link)}" target="_blank" rel="noopener">참고 링크 ↗</a></div>` : ""}
+      ${p.board === "build" ? relatedPostHtml() : ""}
       ${history}
       <h3>${p.board === "qna" ? "답변" : "댓글"} ${comments.length}</h3>
       <div class="cmts">${comments.map((c) => `<div class="cmt ${c.accepted ? "accepted" : ""}" data-cmt="${esc(c.id)}">
@@ -1267,6 +1361,11 @@
           <div class="c-body">${esc(c.body)}</div></div>`).join("") || `<div class="fine">아직 ${p.board === "qna" ? "답변" : "댓글"}이 없습니다.</div>`}</div>
       <form class="cmt-form" id="cmtForm"><textarea name="body" rows="2" maxlength="2000" placeholder="${p.board === "qna" ? "답변 남기기" : "댓글 남기기"}"></textarea>
         <button class="btn primary" type="submit">달기</button></form>`;
+  }
+  function relatedPostHtml() {
+    const r = C.cur?.related;
+    if (!r) return `<div id="pRelated"></div>`;
+    return `<div id="pRelated"><h3>${esc(r.title)}</h3>${r.rows ? relListHtml(r.rows, 5, r.keys.length > 1 || r.title === "익절 무기 빌드" ? null : r.keys[0], C.cur.post.id) : `<div class="dbox fine">불러오지 못했습니다.</div>`}</div>`;
   }
   function author() {
     const s = S.data?.snapshot;
@@ -1529,13 +1628,14 @@
     }
     return { total, used, left: total - used, known };
   }
+  const exSlot = (g) => (g === "archgun" ? "archweapon" : g);  // 익절 무기 모드 종류 → 글 slot (알퀘벡스 = 아크건 모드)
   const itemInfo = (it) => (it.s === "exalted"  // 익절 무기: 글의 slot 은 모드 종류, 수용량은 워프레임 랭크(30)
-    ? { key: it.k, name: it.ko || it.en, slot: it.g, kind: kindOf(it.g, it.k), en: it.en, wtype: it.w || "", maxRank: 30,
+    ? { key: it.k, name: it.ko || it.en, slot: exSlot(it.g), kind: kindOf(exSlot(it.g), it.k), en: it.en, wtype: it.w || "", maxRank: 30,
       exalted: true, stance: !!it.st, frame: it.fr?.[1] || "" }
     : ((sl) => ({ key: it.k, name: it.ko || it.en, slot: sl, kind: sl, en: it.en, wtype: it.w || "",
       maxRank: (it.s === "warframe" ? it.b?.mx : it.mx) || 30 }))(it.s === "archweapon" && it.w === "아크 근접" ? "archmelee" : it.s));  // 아크 근접은 모드가 달라서 따로
   function modGroups(it) {
-    if (it.exalted) return it.slot === "melee" ? (it.stance ? ["melee", "stance"] : ["melee"]) : [it.slot];  // 리벤 없음
+    if (it.exalted) return it.slot === "melee" ? (it.stance ? ["melee", "stance"] : ["melee"]) : it.slot === "archweapon" ? ["archgun"] : [it.slot];  // 리벤 없음
     if (it.slot === "warframe") return ["warframe"];
     if (it.slot === "companion") return ["companion"];
     if (it.slot === "companion_weapon") return /산탄/.test(it.wtype) ? ["shotgun", "riven"] : ["primary", "shotgun", "riven"];
@@ -1979,6 +2079,51 @@
     S.data.alerts = { ...alClean(S.data.alerts), [k]: v, at: Date.now() };
     changed();
   }
+  // ------------------------------------------------------------------ 즐겨찾기 (2.20.0, PC favs.py 와 같은 규칙)
+  // {글 id: {on, t}} — 끈 것도 t 와 남겨서 다른 기기에 알림, 글마다 t 가 더 나중 것. 끈 기록은 90일, 모두 500개까지
+  const FAV_MAX = 500, FAV_OFF_KEEP = 90 * 86400000;
+  function favClean(d, now = Date.now()) {
+    let out = {};
+    if (d && typeof d === "object" && !Array.isArray(d)) {
+      for (const [k, v] of Object.entries(d)) {
+        if (!/^[0-9a-f-]{36}$/i.test(k) || !v || typeof v !== "object") continue;
+        const t = nInt(v.t), on = v.on === true;
+        if (!on && now - t > FAV_OFF_KEEP) continue;
+        out[k.toLowerCase()] = { on, t };
+      }
+    }
+    const e = Object.entries(out);
+    if (e.length > FAV_MAX) {
+      out = Object.fromEntries(e.sort((a, b) => (a[1].on === b[1].on ? 0 : a[1].on ? -1 : 1) || b[1].t - a[1].t || (a[0] < b[0] ? -1 : 1)).slice(0, FAV_MAX));
+    }
+    return out;
+  }
+  function favMerge(a, b) {
+    const ok = (x) => x && typeof x === "object";
+    if (!ok(a) && !ok(b)) return a ?? b;
+    const out = favClean(a);
+    for (const [k, y] of Object.entries(favClean(b))) {
+      const x = out[k];
+      if (!x || y.t > x.t || (y.t === x.t && y.on && !x.on)) out[k] = y;
+    }
+    return favClean(out);
+  }
+  const favOn = (id) => !!S.data?.favs?.[String(id).toLowerCase()]?.on;
+  const favIds = () => Object.entries(favClean(S.data?.favs)).filter(([, v]) => v.on).sort((a, b) => b[1].t - a[1].t).map(([k]) => k);
+  function favToggle(id) {
+    if (!S.data) return;
+    id = String(id).toLowerCase();
+    const d = favClean(S.data.favs), on = !d[id]?.on;
+    d[id] = { on, t: Math.max(Date.now(), (d[id]?.t || 0) + 1) };
+    S.data.favs = favClean(d);
+    changed();
+    toast(on ? "즐겨찾기에 넣었습니다. 커뮤니티의 '★ 즐겨찾기'에서 모아 볼 수 있습니다." : "즐겨찾기에서 뺐습니다.", "ok", 2500);
+    const b = $('#sheetBody [data-act="fav"]');
+    if (b) { b.classList.toggle("faved", on); b.textContent = on ? "★ 즐겨찾기 해제" : "☆ 즐겨찾기"; }
+    if (C.board === "fav") loadPosts(true);
+    else if (ui.view === "community") renderPosts();
+  }
+
   const APPUP = { msg: "" };  // 안드로이드 앱 [앱 업데이트 확인]
   const VAPID_PUBLIC = "BA72Xlo3HmQtQ0dF7LN3WuM18prSBqp8UF5InNGgQveqp3x6xtJNCgK6DGnKPjB2FAOq4VcvXUlclOAWEKSMdTc";
   const PUSH = { on: null, busy: false, msg: "" };
@@ -2285,6 +2430,7 @@
       if (a) {
         const act = a.dataset.act;
         if (act === "edit-post") { if (C.cur?.post) openWriter(C.cur.post); return; }
+        if (act === "fav") { if (C.cur?.post) favToggle(C.cur.post.id); return; }
         if (["like", "del-post", "solve", "accept", "del-cmt"].includes(act)) { postAct(act, a); return; }
         if (act === "nt-all") { nReadAll(); return; }
         if (act === "game-sync") { gameSync(true); return; }
@@ -2307,6 +2453,10 @@
       if (tab) { $("#sheet").dataset.tab = tab.dataset.tab; openDetail($("#sheet").dataset.key); return; }
       const pr = e.target.closest("[data-prices]");
       if (pr) { showPrices(pr); return; }
+      const rv = e.target.closest("[data-riven]");
+      if (rv) { showRiven(rv); return; }
+      const op = e.target.closest("[data-open-post]");
+      if (op) { openPost(op.dataset.openPost); return; }
       const go = e.target.closest("[data-goto]");
       if (go) { $("#sheet").dataset.key = go.dataset.goto; delete $("#sheet").dataset.tab; openDetail(go.dataset.goto); return; }
       const ch = e.target.closest("[data-chore]");

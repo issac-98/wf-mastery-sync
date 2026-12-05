@@ -1156,7 +1156,7 @@ class FakeRest:
                     elif v.startswith("is."):
                         ok &= str(r.get(k)).lower() == v[3:]
                     elif v.startswith("in."):
-                        ok &= str(r.get(k)) in v[4:-1].split(",")
+                        ok &= str(r.get(k)) in [x.strip('"') for x in v[4:-1].split(",")]
                     elif v.startswith("gt."):  # 시각 비교
                         from datetime import datetime
                         ok &= datetime.fromisoformat(str(r.get(k)).replace("Z", "+00:00")) > datetime.fromisoformat(v[3:].replace("Z", "+00:00"))
@@ -2032,7 +2032,12 @@ def test_exalted_weapons():
     assert blade["frame"]["key"] == "excalibur" and blade["frame"]["ko"] == by["excalibur"]["ko"]
     assert {x["key"] for x in by["excalibur"]["exalted"]} == {"exalted blade", "exalted prime blade", "exalted umbra blade"}
     assert by["artemis bow"]["group"] == "primary" and by["regulators"]["group"] == "secondary" and by["glory"]["group"] == "secondary"
-    assert by["whipclaw"]["group"] == "" and "근접" in by["whipclaw"]["note"]  # 따로 모드를 못 끼움
+    # 위키 확인 (2026-12-05): 윕클로·랜드슬라이드·섀도우 클론·섀터드 래쉬도 자기 근접 모드 칸, 알퀘벡스는 아크건 모드, 아이언브라이드만 칸 없음
+    for k in ("whipclaw", "whipclaw prime", "landslide fists", "shadow clones", "shattered lash", "shattered lash prime"):
+        assert by[k]["group"] == "melee" and not by[k]["note"] and not by[k]["stance"], k
+    assert by["arquebex"]["group"] == "archgun" and by["ironbride"]["group"] == "" and "본위도우" in by["ironbride"]["note"]
+    assert [r["key"] for r in rows if r["slot"] == "exalted" and not r["group"]] == ["ironbride"]
+    assert {x["key"] for x in by["gara"]["exalted"]} == {"shattered lash", "shattered lash prime"}  # 워프레임 ↔ 익절 무기 빌드 연결에 씀
     # 가루다 탈론즈는 숙련도가 있는 보통 근접 무기 그대로, 바로 가기만
     assert by["garuda talons"]["slot"] == "melee" and by["garuda talons"]["frame"]["key"] == "garuda"
     assert any(x["key"] == "garuda talons" for x in by["garuda"]["exalted"])
@@ -2269,6 +2274,144 @@ def test_market_links():
                 httpd.shutdown()
     finally:
         market._index = old
+        os.environ.pop("WFMS_NO_WINDOW", None)
+
+
+def test_favs():
+    """빌드·글 즐겨찾기 (2.20.0): 합치기 규칙, 즐겨찾기만 보기, 여러 PC·휴대폰 맞추기 (docs/app.js favMerge 와 같은 규칙)"""
+    import time as _t
+    from wf_mastery_sync import favs, server, share
+    A, B, C = ("a" * 8 + "-1111-1111-1111-" + "1" * 12, "b" * 8 + "-2222-2222-2222-" + "2" * 12, "c" * 8 + "-3333-3333-3333-" + "3" * 12)
+    now = 10 ** 13
+    # 글마다 t 가 더 나중 것, 같으면 켠 것. 끈 것은 90일 지나면 지움. 이상한 id·값은 버림
+    t0 = now - 1000
+    m = favs.merge({A: {"on": True, "t": t0 + 5}, B: {"on": True, "t": t0 + 9}, "bad": {"on": True, "t": t0}},
+                   {A: {"on": False, "t": t0 + 7}, B: {"on": False, "t": t0 + 9}, C: {"on": False, "t": now - favs.OFF_KEEP - 1}}, now)
+    assert m == {A: {"on": False, "t": t0 + 7}, B: {"on": True, "t": t0 + 9}}
+    assert favs.merge(None, {A.upper(): {"on": True, "t": "3"}}, now) == {A: {"on": True, "t": 3}}  # 켠 것은 오래돼도 남음
+    many = {f"{i:08x}-0000-0000-0000-000000000000": {"on": i % 2 == 0, "t": i} for i in range(favs.MAX + 50)}
+    kept = favs.clean(many, favs.MAX + 100)
+    assert len(kept) == favs.MAX and all(v["on"] for k, v in many.items() if v["on"] and k in kept)
+    assert sum(v["on"] for v in kept.values()) == (favs.MAX + 50 + 1) // 2  # 켠 것은 모두 남음
+    fake = FakeRest()
+    old = share._req
+    share._req = fake
+    os.environ["WFMS_SHARE_REST"] = "http://fake"
+    os.environ["WFMS_NO_WINDOW"] = "1"
+    try:
+        with TempAppData() as d1:
+            _synced(d1, "Yundol", 25)
+            ids = [share.create("build", {"title": f"빌드 {i}"}, "Soma", "소마", "primary") for i in range(3)]
+            try:
+                favs.set_fav("없는 글", True)
+                raise AssertionError("이상한 id 는 거절")
+            except ValueError:
+                pass
+            app = server.AppState()
+            httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.make_handler(app, "tok"))
+            threading.Thread(target=httpd.serve_forever, daemon=True).start()
+            base = f"http://127.0.0.1:{httpd.server_address[1]}"
+            try:
+                assert _call(base, "tok", "/api/share/posts?fav=1")["posts"] == []  # 아직 없음
+                assert _call(base, "tok", "/api/favs", {"id": ids[0], "on": True})["ids"] == [ids[0]]
+                _t.sleep(0.002)
+                assert _call(base, "tok", "/api/favs", {"id": ids[2], "on": True})["ids"] == [ids[2], ids[0]]  # 최근 것부터
+                assert _call(base, "tok", "/api/favs", {"id": "x", "on": True})["ok"] is False
+                got = _call(base, "tok", "/api/share/posts?fav=1")["posts"]
+                assert sorted(p["id"] for p in got) == sorted([ids[0], ids[2]])
+                assert len(_call(base, "tok", "/api/share/posts")["posts"]) == 3  # 보통 목록은 그대로
+                # 워프레임 + 익절 무기 빌드 같이 (items=, 2.20.0)
+                gid = share.create("build", {"title": "가라 빌드"}, "Gara", "가라", "warframe")
+                lid = share.create("build", {"title": "래쉬 빌드"}, "Shattered Lash", "섀터드 래쉬", "melee")
+                both = _call(base, "tok", "/api/share/posts?board=build&items=gara,shattered%20lash,shattered%20lash%20prime&sort=likes")["posts"]
+                assert sorted(p["id"] for p in both) == sorted([gid, lid])
+                assert share.list_posts(items=['x"y']) == {"posts": [], "more": False}  # 이상한 이름은 안 보냄
+                _call(base, "tok", "/api/favs", {"id": ids[0], "on": False})
+                assert _call(base, "tok", "/api/favs")["ids"] == [ids[2]]
+            finally:
+                httpd.shutdown()
+            share.link_account("즐겨찾기비번1")
+            app.cloud.sync_once()
+            data = next(iter(fake.userdata.values()))["data"]
+            assert data["favs"][ids[2]]["on"] and data["favs"][ids[0]]["on"] is False  # 끈 것도 올라감 (다른 기기에 알리려고)
+            pc1 = json.loads((d1 / "wf-mastery-sync" / "share.json").read_text(encoding="utf-8"))
+        with TempAppData() as d2:  # PC 2 (또는 휴대폰이 고친 것)
+            _synced(d2, "Yundol", 25)
+            favs.set_fav(ids[0], True)  # 여기서 다시 켬 (더 나중)
+            share.link_account("즐겨찾기비번1")
+            server.AppState().cloud.sync_once()
+            assert favs.ids() == [ids[0], ids[2]]
+        with TempAppData() as d3:  # 다시 PC 1: PC 2 에서 켠 것이 옴, 예전 키는 안 지움
+            _synced(d3, "Yundol", 25)
+            (d3 / "wf-mastery-sync" / "share.json").write_text(json.dumps(pc1), encoding="utf-8")
+            key = next(iter(fake.userdata))
+            fake.userdata[key]["data"]["future_key"] = 1
+            server.AppState().cloud.sync_once()
+            assert set(favs.ids()) == {ids[0], ids[2]} and fake.userdata[key]["data"]["future_key"] == 1
+    finally:
+        share._req = old
+        os.environ.pop("WFMS_SHARE_REST", None)
+        os.environ.pop("WFMS_NO_WINDOW", None)
+
+
+def test_riven_prices():
+    """리벤 시세 (2.20.0): 무기 이름 → 마켓 리벤 slug, 경매 목록 정리 (supabase/functions/market-price 와 같은 규칙)"""
+    from wf_mastery_sync import market, server
+    idx = {"soma": "soma", "kuva bramma": "kuva_bramma", "braton": "braton", "tenet envoy": "tenet_envoy",
+           "gorgon": "gorgon", "dual toxocyst": "dual_toxocyst"}
+    for name, want in [("Soma Prime", "soma"), ("Kuva Bramma", "kuva_bramma"), ("Mk1-Braton", "braton"), ("Braton Vandal", "braton"),
+                       ("Tenet Envoy", "tenet_envoy"), ("Prisma Gorgon", "gorgon"), ("Garuda Talons", None), ("", None)]:
+        assert market.riven_slug(name, idx) == want, name
+
+    def auc(i, price, start=None, status="ingame", rolls=0, **kw):
+        return {"id": f"a{i}", "buyout_price": price, "starting_price": start or price, "closed": kw.get("closed", False),
+                "private": False, "visible": kw.get("visible", True),
+                "item": {"re_rolls": rolls, "mastery_level": 12, "mod_rank": 0, "polarity": "naramon", "name": f"riv{i}",
+                         "attributes": [{"url_name": "critical_chance", "value": 120.5, "positive": True},
+                                        {"url_name": "zoom", "value": -30, "positive": False}]},
+                "owner": {"ingame_name": f"p{i}", "status": status}}
+    data = {"payload": {"auctions": [auc(1, 50), auc(2, 20, status="offline"), auc(3, 30, rolls=4), auc(4, None, start=15),
+                                     auc(5, 5, closed=True), auc(6, 1, visible=False), auc(7, 80, status="online"), auc(8, 100)]}}
+    r = market.parse_auctions(data, n=4)
+    assert (r["total"], r["online"], r["min"], r["median"], r["minAll"], r["minUnrolled"]) == (6, 5, 15, 50, 15, 15)
+    assert [x["id"] for x in r["list"]] == ["a4", "a3", "a1", "a7"]  # 접속 중인 것 먼저, 싼 순
+    assert r["list"][0]["bid"] and r["list"][0]["price"] == 15 and not r["list"][1]["bid"]
+    assert r["list"][1]["attrs"][1] == {"s": "zoom", "v": -30, "pos": False} and r["list"][1]["rerolls"] == 4
+    assert market.parse_auctions({}) ["total"] == 0 and market.parse_auctions({})["min"] is None
+    calls = []
+    market._rivens.clear()
+    def fetch(slug):
+        calls.append(slug)
+        return data
+    res = market.riven_prices("Soma Prime", idx, fetch)
+    assert res["ok"] and res["slug"] == "soma" and "weapon_url_name=soma" in res["url"]
+    assert res["list"][1]["attrs"][0]["n"] == "치명타 확률" and res["list"][1]["attrs"][0]["u"] == "percent"
+    market.riven_prices("Soma", idx, fetch)
+    assert calls == ["soma"]  # 10분 기억
+    assert market.riven_prices("Garuda Talons", idx, fetch)["ok"] is False
+    old = market._index
+    market._index = lambda kind: idx
+    market._rivens.clear()
+    old_fetch = market._get
+    market._get = lambda url: data
+    os.environ["WFMS_NO_WINDOW"] = "1"
+    try:
+        with TempAppData():
+            app = server.AppState()
+            httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.make_handler(app, "tok"))
+            threading.Thread(target=httpd.serve_forever, daemon=True).start()
+            base = f"http://127.0.0.1:{httpd.server_address[1]}"
+            try:
+                g = _call(base, "tok", "/api/market/riven", {"name": "Kuva Bramma"})
+                assert g["ok"] and g["slug"] == "kuva_bramma" and g["online"] == 5
+                market._get = lambda url: (_ for _ in ()).throw(OSError("x"))
+                bad = _call(base, "tok", "/api/market/riven", {"name": "Braton"})
+                assert bad["ok"] is False and "리벤 시세" in bad["message"]
+            finally:
+                httpd.shutdown()
+    finally:
+        market._index = old
+        market._get = old_fetch
         os.environ.pop("WFMS_NO_WINDOW", None)
 
 

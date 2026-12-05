@@ -19,7 +19,12 @@
   const SLOT_NAME = { aura: "오라", stance: "스탠스", exilus: "엑실러스", arc0: "아케인", arc1: "아케인" };
   let ST = null;          // {enabled, me:{id, author:{name,mr}|null, mode:"pc"|"account"}, admin}
   let MODS = null;        // {mods, arcanes, shards}
-  const feed = { board: "", slot: "", q: "", sort: "new", mine: false, offset: 0, rows: [], seq: 0 };
+  const feed = { board: "", slot: "", q: "", sort: "new", mine: false, fav: false, offset: 0, rows: [], seq: 0 };
+  const FAV = new Set();  // 즐겨찾기한 글 (favs.py, 여러 PC에서 쓰기를 켜면 휴대폰과 맞춤)
+  async function loadFavs() {
+    const r = await api("/api/favs");
+    if (r?.ok) { FAV.clear(); r.ids.forEach((i) => FAV.add(i)); }
+  }
   let current = null;     // 열린 글 {post, comments}
   let edit = null;        // 편집 중 {id?, board, item, mods, arcanes, shards}
 
@@ -57,6 +62,33 @@
   const topKind = (itemSlot) => (itemSlot === "warframe" ? "aura" : itemSlot === "melee" ? "stance" : null);
   const exaltedRow = (key) => (window.WF.items() || []).find((r) => r.key === key && r.slot === "exalted");
   const kindOf = (slot, key) => (slot === "melee" && exaltedRow(key) && !exaltedRow(key).stance ? "melee-x" : slot);
+  // 워프레임 ↔ 익절 무기 빌드 (컬렉션 행의 exalted·frame 바로 가기): 워프레임 글이면 그 익절 무기들, 익절 무기 글이면 그 워프레임
+  function relatedOf(key) {
+    const row = (window.WF.items() || []).find((r) => r.key === key);
+    if (!row) return null;
+    if ((row.exalted || []).length) return { title: "익절 무기 빌드", tag: true, keys: row.exalted.map((x) => x.key), name: row.exalted.map((x) => x.ko).filter((v, i, a) => a.indexOf(v) === i).slice(0, 3).join(" · ") };
+    if (row.frame?.key) return { title: `워프레임 빌드 · ${row.frame.ko}`, keys: [row.frame.key], name: row.frame.ko };
+    return null;
+  }
+  const relCardHtml = (p, tag) => `<button type="button" class="d-build" data-id="${esc(p.id)}"><b>${tag && p.item_name ? `<span class="tag">${esc(p.item_name)}</span> ` : ""}${esc(p.title)}</b>
+      <span>${esc(p.author)} · ${ago(p.created_at)}</span><span class="b-stat ${p.liked ? "liked" : ""}">${heart}${p.likes}</span><span class="b-stat">${bubble}${p.comment_count}</span></button>`;
+  async function loadRelated(p) {
+    const rel = p.board === "build" ? relatedOf(p.item_key) : null;
+    if (!rel) return;
+    const r = await api(`/api/share/posts?board=build&items=${encodeURIComponent(rel.keys.join(","))}&sort=likes&limit=6`).catch(() => null);
+    if (current?.post?.id !== p.id) return;
+    current.related = { ...rel, posts: r?.ok ? r.posts.filter((x) => x.id !== p.id) : null, more: !!r?.more };
+    const el = $("#bdRelated");
+    if (el) el.outerHTML = relatedHtml();
+  }
+  function relatedHtml() {
+    const rel = current?.related;
+    if (!rel) return `<div id="bdRelated"></div>`;
+    const list = rel.posts == null ? `<div class="fine">불러오지 못했습니다.</div>`
+      : rel.posts.length ? rel.posts.map((x) => relCardHtml(x, rel.tag)).join("") + (rel.more ? `<div class="fine">더 있습니다 — 목록에서 '${esc(rel.name)}'(으)로 찾아보세요.</div>` : "")
+      : `<div class="fine">아직 올라온 빌드가 없습니다.</div>`;
+    return `<div class="d-sec" id="bdRelated"><h3>${esc(rel.title)}</h3><div class="d-builds">${list}</div></div>`;
+  }
   const arcCount = (itemSlot) => (PLAIN.has(itemSlot) ? 0 : itemSlot === "warframe" ? 2 : 1);
   const slotKeys = (itemSlot) => (PLAIN.has(itemSlot) ? normalKeys(itemSlot)
     : [...(topKind(itemSlot) ? [topKind(itemSlot)] : []), "exilus", ...NORMAL]);
@@ -230,9 +262,10 @@
       return;
     }
     if (reset) { feed.offset = 0; feed.rows = []; }
-    const seq = ++feed.seq;  // 게시판을 바꾸면 늦게 온 예전 목록은 버림
+    const seq = ++feed.seq;
+    if (reset) await loadFavs();  // 게시판을 바꾸면 늦게 온 예전 목록은 버림
     const qs = new URLSearchParams({ board: feed.board, slot: feed.board === "build" ? feed.slot : "", q: feed.q, sort: feed.sort,
-      mine: feed.mine ? "1" : "0", offset: feed.offset, limit: 30 });
+      mine: feed.mine ? "1" : "0", fav: feed.fav ? "1" : "0", offset: feed.offset, limit: 30 });
     const r = await api(`/api/share/posts?${qs}`);
     if (seq !== feed.seq) return;
     if (!r.ok) {
@@ -249,7 +282,7 @@
     $("#bMore").hidden = !r.more;
     $("#bList").innerHTML = (BOARD_GUIDE[feed.board] ? `<div class="d-box board-guide">${BOARD_GUIDE[feed.board]}</div>` : "") + (feed.rows.length
       ? feed.rows.map(cardHtml).join("")
-      : `<div class="muted-box">${feed.mine ? "아직 쓴 글이 없습니다." : feed.q || feed.slot ? "조건에 맞는 글이 없습니다." : "아직 글이 없습니다. 첫 글을 써 보세요!"}</div>`);
+      : `<div class="muted-box">${feed.fav ? "즐겨찾기한 글이 없습니다. 글을 열고 [☆ 즐겨찾기]를 누르면 여기 모입니다." : feed.mine ? "아직 쓴 글이 없습니다." : feed.q || feed.slot ? "조건에 맞는 글이 없습니다." : "아직 글이 없습니다. 첫 글을 써 보세요!"}</div>`);
   }
 
   const modLabel = (m) => modByName(m.n)?.k || m.n;
@@ -278,7 +311,7 @@
     const unread = (newNotice ? `<span class="tag unread notice">새 공지</span>` : "")
       + (nNew ? `<span class="tag unread">새 ${p.board === "qna" ? "답변" : "댓글"} ${nNew}</span>` : "") + (newBug ? `<span class="tag unread">새 신고</span>` : "");
     return `<article class="bcard ${p.pinned ? "pinned" : ""} ${newNotice ? "unread-notice" : nNew || newBug ? "unread" : ""}" tabindex="0" data-id="${esc(p.id)}">
-      <div class="b-top">${unread}${tags(p, newNotice)}${p.item_name ? `<b class="b-item">${esc(p.item_name)}</b>` : ""}${p.board === "build" ? shardDots(p.shards) : ""}${p.image_count ? `<span class="tag img">이미지 ${p.image_count}</span>` : ""}${p.file_count ? `<span class="tag img">기록 ${p.file_count}</span>` : ""}</div>
+      <div class="b-top">${FAV.has(p.id) ? `<span class="tag fav" title="즐겨찾기">★</span>` : ""}${unread}${tags(p, newNotice)}${p.item_name ? `<b class="b-item">${esc(p.item_name)}</b>` : ""}${p.board === "build" ? shardDots(p.shards) : ""}${p.image_count ? `<span class="tag img">이미지 ${p.image_count}</span>` : ""}${p.file_count ? `<span class="tag img">기록 ${p.file_count}</span>` : ""}</div>
       <div class="b-title">${esc(p.title)}</div>
       ${mid}
       <div class="b-foot"><span class="b-by">${who(p)}${p.mine ? ` <span class="tag hot">나</span>` : ""} · ${ago(p.created_at)}</span>
@@ -295,6 +328,7 @@
     current = r;
     renderPost();
     showModal("#buildModal");
+    loadRelated(r.post);
     loadNotify();  // 열어 본 글은 읽음 (서버가 기록) → 숫자·강조 새로
   }
 
@@ -420,6 +454,7 @@
       <div class="bd-meta">${who(p)} · ${ago(p.created_at)}${edited ? " · 고침" : ""}${p.forma ? ` · 포르마 ${p.forma}개` : ""}</div>
       <div class="bd-actions">
         <button type="button" class="btn small ${p.liked ? "liked" : ""}" data-act="like" aria-pressed="${p.liked}">${heart}<span>추천 ${p.likes}</span></button>
+        <button type="button" class="btn small ${FAV.has(p.id) ? "faved" : ""}" data-act="fav" aria-pressed="${FAV.has(p.id)}">${FAV.has(p.id) ? "★ 즐겨찾기 해제" : "☆ 즐겨찾기"}</button>
         ${p.link ? `<button type="button" class="btn small ghost" data-act="link">참고 링크 열기</button>` : ""}
         ${qnaOwner ? `<button type="button" class="btn small" data-act="solve">${p.solved ? "해결 안 됨으로" : "해결됨으로 표시"}</button>` : ""}
         ${p.board === "give" && (p.mine || admin) ? `<button type="button" class="btn small" data-act="solve">${p.solved ? "다시 나눔 중으로" : "나눔 완료로 표시"}</button>` : ""}
@@ -436,6 +471,7 @@
       ${board}
       ${shards ? `<div class="d-sec"><h3>집정관 샤드</h3><div class="shard-list">${shards}</div></div>` : ""}
       ${p.body && p.board === "build" ? `<div class="d-sec"><h3>설명</h3><div class="d-box bd-desc">${esc(p.body)}</div></div>` : ""}
+      ${p.board === "build" ? relatedHtml() : ""}
       ${(current.edits || []).length ? `<details class="d-sec bd-edits" ${current.edits.some((e) => e.by_admin) ? "open" : ""}><summary>수정 기록 ${current.edits.length}</summary>
         <ul>${current.edits.slice().reverse().map((e) => `<li><time>${esc(new Date(e.created_at).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }))}</time>
           <b>${esc(e.editor)}</b>${e.by_admin ? ` <span class="tag hot">관리자</span>` : ""} · ${esc(editText(e.changes))}</li>`).join("")}</ul></details>` : ""}
@@ -453,6 +489,8 @@
   }
 
   async function onPostClick(e) {
+    const rel = e.target.closest("#bdRelated .d-build");
+    if (rel) { openPost(rel.dataset.id); return; }  // 워프레임 ↔ 익절 무기 빌드
     const z = e.target.closest("[data-zoom]");
     if (z) {  // 이미지 크게 보기
       const lb = $("#lightbox");
@@ -471,6 +509,17 @@
         break;
       }
       case "link": window.open(current.post.link, "_blank", "noopener"); break;
+      case "fav": {  // 즐겨찾기 (이 PC + 내 저장 공간)
+        const on = !FAV.has(pid);
+        const r = await api("/api/favs", { id: pid, on });
+        if (!r?.ok) { toast(esc(r?.message || "저장하지 못했습니다."), "warn"); return; }
+        FAV.clear(); r.ids.forEach((i) => FAV.add(i));
+        toast(on ? "즐겨찾기에 넣었습니다. 목록의 '즐겨찾기만'에서 모아 볼 수 있습니다." : "즐겨찾기에서 뺐습니다.", "ok");
+        renderPost();
+        patchCard(current.post);
+        if (feed.fav && !on) loadFeed(true);
+        break;
+      }
       case "like": {
         if (!(await needAuthor())) return;
         const r = await act("/api/share/like", { post_id: pid });
@@ -528,8 +577,9 @@
 
   // ------------------------------------------------------------------ 글쓰기·고치기
   function itemInfo(row) {
-    if (row.slot === "exalted") {  // 익절 무기: 글의 slot 은 모드 종류(melee·primary·secondary), 수용량은 워프레임 랭크(30)
-      return { key: row.key, name: row.ko || row.en, slot: row.group, kind: kindOf(row.group, row.key), en: row.en, wtype: row.wtype || "",
+    if (row.slot === "exalted") {  // 익절 무기: 글의 slot 은 모드 종류(melee·primary·secondary, 아크건 → archweapon), 수용량은 워프레임 랭크(30)
+      const slot = row.group === "archgun" ? "archweapon" : row.group;
+      return { key: row.key, name: row.ko || row.en, slot, kind: kindOf(slot, row.key), en: row.en, wtype: row.wtype || "",
         maxRank: 30, exalted: true, stance: !!row.stance, frame: row.frame?.ko || "" };
     }
     const slot = row.slot === "archweapon" && row.wtype === "아크 근접" ? "archmelee" : row.slot;  // 아크 근접은 모드가 달라서 따로
@@ -629,6 +679,7 @@
     if (!it) return [];
     if (it.exalted) {  // 익절 무기: 리벤 없음, 스탠스는 가루다 탈론즈처럼 되는 것만
       if (it.slot === "melee") return it.stance ? ["melee", "stance"] : ["melee"];
+      if (it.slot === "archweapon") return ["archgun"];
       return [it.slot];
     }
     if (it.slot === "warframe") return ["warframe"];
@@ -1277,11 +1328,13 @@
       <button class="btn small ghost" type="button" data-b="qna">질문하기</button></div>`;
     $("#drawerBody").appendChild(sec);
     sec.querySelectorAll("[data-b]").forEach((b) => (b.onclick = () => openEditor(row, null, b.dataset.b)));
-    const r = await api(`/api/share/posts?item=${encodeURIComponent(row.key)}&sort=likes&limit=6`);
+    const exk = row.slot === "warframe" ? (row.exalted || []).map((x) => x.key) : [];  // 워프레임이면 익절 무기 글도 같이
+    const r = await api(exk.length ? `/api/share/posts?items=${encodeURIComponent([row.key, ...exk].join(","))}&sort=likes&limit=8`
+      : `/api/share/posts?item=${encodeURIComponent(row.key)}&sort=likes&limit=6`);
     const box = sec.querySelector(".d-builds");
     if (!r.ok) { box.innerHTML = `<div class="fine">${esc(r.message)}</div>`; return; }
     box.innerHTML = r.posts.length
-      ? r.posts.map((p) => `<button type="button" class="d-build" data-id="${esc(p.id)}"><b><span class="tag b-${p.board}">${BOARD_KO[p.board]}</span> ${esc(p.title)}</b>
+      ? r.posts.map((p) => `<button type="button" class="d-build" data-id="${esc(p.id)}"><b><span class="tag b-${p.board}">${BOARD_KO[p.board]}</span>${p.item_key !== row.key && p.item_name ? ` <span class="tag">${esc(p.item_name)}</span>` : ""} ${esc(p.title)}</b>
           <span>${esc(p.author)} · ${ago(p.created_at)}</span><span class="b-stat ${p.liked ? "liked" : ""}">${heart}${p.likes}</span><span class="b-stat">${bubble}${p.comment_count}</span></button>`).join("")
         + (r.more ? `<div class="fine">더 있습니다 — 커뮤니티 탭에서 '${esc(row.ko || row.en)}'로 찾아보세요.</div>` : "")
       : `<div class="fine">아직 글이 없습니다.</div>`;
@@ -1316,6 +1369,7 @@
     };
     $("#bSort").onchange = (e) => { feed.sort = e.target.value; loadFeed(true); };
     $("#bMine").onchange = (e) => { feed.mine = e.target.checked; loadFeed(true); };
+    $("#bFav").onchange = (e) => { feed.fav = e.target.checked; loadFeed(true); };
     $("#bMore").onclick = () => loadFeed(false);
     $("#bList").onclick = (e) => { const c = e.target.closest(".bcard"); if (c) openPost(c.dataset.id); };
     $("#bList").onkeydown = (e) => { if (e.key === "Enter") { const c = e.target.closest(".bcard"); if (c) openPost(c.dataset.id); } };

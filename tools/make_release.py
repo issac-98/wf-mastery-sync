@@ -17,6 +17,13 @@ EXE = ROOT / "dist" / "wf-mastery-sync.exe"
 README_TEMPLATE = ROOT / "packaging" / "README.txt"
 OUT_DIR = ROOT / "release"
 
+# 콘솔 글자판이 한글이 아니어도(예: cp932) 마지막 출력에서 멈추지 않게
+for _s in (sys.stdout, sys.stderr):
+    try:
+        _s.reconfigure(errors="replace")
+    except (AttributeError, ValueError):
+        pass
+
 
 def version() -> str:
     text = (ROOT / "wf_mastery_sync" / "__init__.py").read_text(encoding="utf-8")

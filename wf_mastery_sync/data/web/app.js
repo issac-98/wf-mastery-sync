@@ -12,7 +12,7 @@
     { id: "archweapon", name: "아크윙 무기" },
     { id: "exalted", name: "익절 무기" },  // 워프레임 고유 무기 (숙련도 없음)
   ];
-  const GROUP_KO = { melee: "근접 모드", primary: "주무기 모드", secondary: "보조무기(권총) 모드" };
+  const GROUP_KO = { melee: "근접 모드", primary: "주무기 모드", secondary: "보조무기(권총) 모드", archgun: "아크건 모드" };
   const MAIN_SLOTS = new Set(["warframe", "primary", "secondary", "melee"]);
   const CATS = ["프라임", "인카논", "쿠바", "코다", "일반", "신규"];
   const TIER_ORDER = { "S+": 0, S: 1, A: 2, B: 3, C: 4, D: 5 };

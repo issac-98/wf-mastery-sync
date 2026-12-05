@@ -1,7 +1,7 @@
 """여러 PC의 체크 맞추기 — '여러 PC에서 쓰기'(워프레임 계정 + 커뮤니티 비밀번호)를 켰을 때만.
 
 맞추는 것: 보유·프라임 보유·헬민스 흡수·40랭크 체크 (항목마다 더 나중에 바꾼 쪽), 숙제 (통째로 더 나중 것),
-          커뮤니티 알림 읽음 기록 (notify.py, 늘기만 하는 규칙으로 합치기), 월드·숙제 알림 설정 (alerts.py, 더 나중 것).
+          커뮤니티 알림 읽음 기록 (notify.py, 늘기만 하는 규칙으로 합치기), 월드·숙제 알림 설정 (alerts.py, 더 나중 것), 즐겨찾기 (favs.py, 글마다 더 나중 것).
 마스터리 완료는 게임 동기화로 PC마다 똑같이 받아오므로 맞추지 않는다. 화면 테마 같은 설정도 PC마다 따로.
 휴대폰용: PC가 게임 동기화로 받은 마스터리 결과(snapshot)도 같이 올린다 — 휴대폰은 그걸 보여 준다 (가장 나중에 받은 것).
 휴대폰용 월드: 켜져 있는 PC가 받은 월드 상태(균열·중재·출격…)를 모두가 보는 한 칸에 올린다 (더 새것일 때만, 10분마다).
@@ -12,7 +12,7 @@ from __future__ import annotations
 import threading
 import time
 
-from . import alerts, chores, notify, share, store
+from . import alerts, chores, favs, notify, share, store
 
 PERIOD = 300     # 초
 DEBOUNCE = 3     # 체크를 바꾸고 이만큼 뒤에 (여러 번 눌러도 한 번만)
@@ -38,6 +38,7 @@ class Syncer:
         chores.on_change.append(self.kick)
         notify.on_change.append(self.kick)
         alerts.on_change.append(self.kick)
+        favs.on_change.append(self.kick)
 
     # ------------------------------------------------------------------ 바깥에서
     def start(self) -> None:
@@ -79,17 +80,21 @@ class Syncer:
                     nt, _ = notify.merge_remote(data.get("notify"))  # 바뀌면 알림 목록만 새로 (체크 화면은 그대로)
                     al = alerts.merge_remote(data.get("alerts"))
                     al = al if al["at"] else data.get("alerts")  # 한 번도 안 정했으면 서버 것 그대로
+                    fv = favs.merge_remote(data.get("favs"))  # 즐겨찾기: 글마다 더 나중 것
+                    fv = fv if fv or data.get("favs") is not None else None
                     snap = data.get("snapshot")
                     if mine and int(mine.get("at") or 0) > int((snap or {}).get("at") or 0):
                         snap = mine  # 이 PC가 게임 동기화를 더 나중에 함
                     if data.get("collection") == coll and data.get("chores") == ch and data.get("snapshot") == snap \
-                            and data.get("notify") == nt and data.get("alerts") == al:
+                            and data.get("notify") == nt and data.get("alerts") == al and data.get("favs") == fv:
                         break  # 서버 것과 같음
                     payload = {**data, "v": 1, "collection": coll, "chores": ch, "notify": nt, "at": int(time.time() * 1000)}
                     if snap:
                         payload["snapshot"] = snap
                     if al:
                         payload["alerts"] = al
+                    if fv is not None:
+                        payload["favs"] = fv
                     res = share.save_data(int(remote.get("rev") or 0), payload)
                     if res.get("ok"):
                         break
