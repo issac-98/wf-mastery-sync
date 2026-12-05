@@ -498,12 +498,19 @@
       return `<div class="shard-row"><i class="sdot ${s.t ? "tau" : ""}" style="--c:${c?.hex || "#888"}"></i>
         <span>${esc(st ? st.name : s.s || "")}</span><b>${st ? esc(st.v[s.t ? 1 : 0]) : ""}</b>${s.t ? `<span class="tag">타우포지드</span>` : ""}</div>`;
     }).join("");
-    const comments = current.comments.map((c) => `<div class="cmt ${c.accepted ? "accepted" : ""}" data-cid="${esc(c.id)}">
-        <div class="cmt-head">${who(c)}<span>${ago(c.created_at)}</span>${c.accepted ? `<span class="tag solved">채택된 답</span>` : ""}
+    // 대댓글 (설정 v18): 맨 위 댓글 아래에 답글을 모아서. 서버가 parent_id 를 안 주면(v17 이하) 예전처럼 한 줄로
+    const canReply = current.comments.some((c) => "parent_id" in c);
+    const ids = new Set(current.comments.map((c) => c.id));
+    const isTop = (c) => !c.parent_id || !ids.has(c.parent_id);
+    const cmtHtml = (c, reply) => `<div class="cmt ${c.accepted ? "accepted" : ""} ${reply ? "reply" : ""}" data-cid="${esc(c.id)}" data-who="${esc(c.author)}">
+        <div class="cmt-head">${reply ? `<span class="re">↳</span>` : ""}${who(c)}<span>${ago(c.created_at)}</span>${c.accepted ? `<span class="tag solved">채택된 답</span>` : ""}
           <span class="spacer"></span>
-          ${qnaOwner && !c.accepted ? `<button type="button" class="linklike" data-act="accept">이 답 채택</button>` : ""}
+          ${canReply ? `<button type="button" class="linklike" data-act="reply">답글</button>` : ""}
+          ${qnaOwner && !c.accepted && !reply ? `<button type="button" class="linklike" data-act="accept">이 답 채택</button>` : ""}
           ${c.mine || admin ? `<button type="button" class="linklike" data-act="cdel">${c.mine ? "지우기" : "관리자 삭제"}</button>` : ""}</div>
-        <div class="cmt-body">${esc(c.body)}</div></div>`).join("");
+        <div class="cmt-body">${esc(c.body)}</div></div>`;
+    const comments = current.comments.filter(isTop).map((t) => `<div class="cmt-thread" data-top="${esc(t.id)}">${cmtHtml(t, false)}${
+      current.comments.filter((c) => !isTop(c) && c.parent_id === t.id).map((c) => cmtHtml(c, true)).join("")}</div>`).join("");
     const edited = p.updated_at && p.updated_at.slice(0, 16) !== p.created_at.slice(0, 16);
     $("#buildCard").innerHTML = `
       <button class="icon-btn close" type="button" data-act="close" aria-label="닫기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
@@ -614,6 +621,23 @@
       case "solve":
         if (await act("/api/share/solve", { post_id: pid, on: !current.post.solved })) { await openPost(pid); refreshAll(); }
         break;
+      case "reply": {  // 답글 칸 열기: 맨 위 댓글 묶음 끝에. 답글에 답하면 앞에 '@이름'
+        const c = b.closest(".cmt"), th = b.closest(".cmt-thread");
+        $("#replyForm")?.remove();
+        const f = document.createElement("form");
+        f.className = "cmt-form reply-form";
+        f.id = "replyForm";
+        f.dataset.parent = th.dataset.top;
+        f.innerHTML = `<textarea name="body" rows="2" maxlength="2000" placeholder="${esc(c.dataset.who)} 님에게 답글"></textarea>
+          <button class="btn primary" type="submit">답글</button><button class="btn ghost" type="button" data-act="reply-cancel">취소</button>`;
+        th.appendChild(f);
+        const ta = f.querySelector("textarea");
+        if (c.classList.contains("reply")) ta.value = `@${c.dataset.who} `;
+        ta.focus();
+        ta.setSelectionRange(ta.value.length, ta.value.length);
+        break;
+      }
+      case "reply-cancel": $("#replyForm")?.remove(); break;
       case "accept": {
         const cid = b.closest(".cmt").dataset.cid;
         if (await act("/api/share/solve", { post_id: pid, on: true, comment_id: cid }, "답을 채택했습니다.")) { await openPost(pid); refreshAll(); }
@@ -641,11 +665,12 @@
   }
 
   async function onCommentSubmit(e) {
-    if (e.target.id !== "cmtForm") return;
+    if (e.target.id !== "cmtForm" && e.target.id !== "replyForm") return;
     e.preventDefault();
     const body = e.target.body.value.trim();
     if (!body || !(await needAuthor())) return;
-    if (await act("/api/share/comment", { post_id: current.post.id, body })) {
+    const parent = e.target.dataset.parent || null;  // 답글 (설정 v18)
+    if (await act("/api/share/comment", { post_id: current.post.id, body, parent }, parent ? "답글을 달았습니다." : null)) {
       await openPost(current.post.id);
       patchCard(current.post);
     }

@@ -1,5 +1,5 @@
 -- =====================================================================
--- 워프레임 도우미: 커뮤니티 (빌드 · 질문·답변 · 공략·팁 · 버그 신고) + 댓글 + 추천 + 관리자 + 내 체크 저장 + 휴대폰(월드·커뮤니티) + 글 수정 기록 + 동반자·아크 빌드 + 닉네임 로그인 + 나눔 게시판 + 관리자 지정·이름 태그 + 건의함·자유게시판 + 휴대폰 알림(웹 푸시) + 같이 쓰는 빌드     [설정 v17]
+-- 워프레임 도우미: 커뮤니티 (빌드 · 질문·답변 · 공략·팁 · 버그 신고) + 댓글 + 추천 + 관리자 + 내 체크 저장 + 휴대폰(월드·커뮤니티) + 글 수정 기록 + 동반자·아크 빌드 + 닉네임 로그인 + 나눔 게시판 + 관리자 지정·이름 태그 + 건의함·자유게시판 + 휴대폰 알림(웹 푸시) + 같이 쓰는 빌드 + 대댓글     [설정 v18]
 -- Supabase → SQL Editor → New query → 이 파일 내용을 전부 붙여 넣기 → Run
 -- 여러 번 실행해도 괜찮습니다. 예전(v1) 빌드·댓글·추천이 있으면 새 표로 옮겨 줍니다.
 --
@@ -79,6 +79,7 @@ create table if not exists public.post_comments (
   body        text not null,
   accepted    boolean not null default false      -- 질문에서 채택된 답
 );
+alter table public.post_comments add column if not exists parent_id uuid references public.post_comments (id) on delete set null;  -- v18 답글
 create index if not exists post_comments_post_idx on public.post_comments (post_id, created_at);
 create index if not exists post_comments_author_idx on public.post_comments (author_key, created_at desc);
 
@@ -250,7 +251,7 @@ grant select (id, created_at, updated_at, board, author, author_mr, author_id, i
   on public.posts to anon, authenticated;
 grant select (id, post_id, idx, created_at, mime, data) on public.post_images to anon, authenticated;
 grant select (id, post_id, idx, created_at, name, mime, data) on public.post_files to anon, authenticated;
-grant select (id, post_id, created_at, author, author_mr, author_id, is_admin, body, accepted)
+grant select (id, post_id, created_at, author, author_mr, author_id, is_admin, body, accepted, parent_id)
   on public.post_comments to anon, authenticated;
 grant select (post_id, voter_id) on public.post_likes to anon, authenticated;
 
@@ -1218,6 +1219,33 @@ begin
 end $$;
 revoke all on function public.wf_pair_posts(text, uuid, uuid, boolean) from public;
 grant execute on function public.wf_pair_posts(text, uuid, uuid, boolean) to anon, authenticated;
+
+-- ---------------------------------------------------------------- v18: 대댓글 (답글)
+-- 댓글에 단 답글은 parent_id = 맨 위 댓글 (한 단계만 — 답글에 답글을 달면 같은 맨 위 댓글 아래로, 화면이 앞에 '@이름'을 붙임).
+-- 맨 위 댓글을 지우면 답글은 보통 댓글로 남음 (on delete set null). 예전 프로그램은 답글을 보통 댓글처럼 순서대로 보여 줌.
+-- 쓰기는 새 함수 wf_add_reply (예전 wf_add_comment 는 그대로). 알림은 예전 규칙 그대로 ('댓글 단 글의 새 댓글'에 들어감)
+create or replace function public.wf_add_reply(p_post_id uuid, p_secret text, p_author text, p_mr integer, p_body text, p_parent uuid)
+returns uuid
+language plpgsql security definer set search_path = '' as $$
+declare
+  par public.post_comments%rowtype;
+  top uuid;
+  new_id uuid;
+begin
+  if p_parent is null then
+    return public.wf_add_comment(p_post_id, p_secret, p_author, p_mr, p_body);
+  end if;
+  select * into par from public.post_comments where id = p_parent;
+  if not found or par.post_id <> p_post_id then
+    raise exception '지워진 댓글입니다' using errcode = 'P0001';
+  end if;
+  top := coalesce(par.parent_id, par.id);
+  new_id := public.wf_add_comment(p_post_id, p_secret, p_author, p_mr, p_body);  -- 같은 확인(길이·하루 200개)·댓글 수
+  update public.post_comments set parent_id = top where id = new_id;
+  return new_id;
+end $$;
+revoke all on function public.wf_add_reply(uuid, text, text, integer, text, uuid) from public;
+grant execute on function public.wf_add_reply(uuid, text, text, integer, text, uuid) to anon, authenticated;
 
 -- ---------------------------------------------------------------- 함수 권한
 revoke all on function public._wf_key(text) from public, anon, authenticated;

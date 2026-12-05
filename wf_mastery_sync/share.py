@@ -44,6 +44,7 @@ MAX_IMAGES, MAX_IMAGE_CHARS = 4, 700_000
 _DATA_URL = re.compile(r"^data:(image/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$")
 _v4 = {"ok": True, "v5": True}  # 서버가 아직 v4·v5 가 아니면 이미지·파일 없이 동작
 COMMENT_COLS = "id,post_id,created_at,author,author_mr,author_id,is_admin,body,accepted"
+COMMENT_COLS_V18 = COMMENT_COLS + ",parent_id"  # 대댓글 (설정 v18)
 EDIT_COLS = "id,post_id,created_at,editor,editor_mr,editor_id,by_admin,changes"  # 서버 설정 v10 (글 수정 기록)
 _lock = threading.Lock()
 _admin_cache: dict = {"at": 0.0, "admin": False, "secret": ""}
@@ -624,8 +625,13 @@ def get_post(post_id: str) -> dict:
         p["images"] = [f"data:{i['mime']};base64,{i['data']}" for i in imgs if i.get("mime") and i.get("data")]
     _mark([p])
     p["liked"] = post_id in liked_ids([post_id])
-    comments = _req("GET", "post_comments", {"select": COMMENT_COLS, "post_id": "eq." + post_id,
-                                              "order": "created_at.asc", "limit": "500"}) or []
+    cq = {"post_id": "eq." + post_id, "order": "created_at.asc", "limit": "500"}
+    try:
+        comments = _req("GET", "post_comments", {**cq, "select": COMMENT_COLS_V18}) or []
+    except ShareError as e:  # v18 전 서버: parent_id 열이 없음 → 답글 없이
+        if "parent_id" not in str(e) and "설정" not in str(e):
+            raise
+        comments = _req("GET", "post_comments", {**cq, "select": COMMENT_COLS}) or []
     _mark(comments)
     p["pairs"] = pairs(post_id) if p.get("board") == "build" else []
     try:  # 수정 기록 (서버 설정 v10 전이면 없음)
@@ -709,13 +715,21 @@ def delete(post_id: str) -> None:
     _rpc("wf_delete_post", {"p_id": _uuid(post_id), "p_secret": _identity()["secret"]})
 
 
-def add_comment(post_id: str, body: str) -> str:
+def add_comment(post_id: str, body: str, parent: str | None = None) -> str:
+    """댓글 쓰기. parent = 답글을 다는 댓글 (설정 v18 wf_add_reply, 답글에 달면 서버가 맨 위 댓글 아래로)"""
     body = str(body or "").strip()
     if not body:
         raise ShareError("댓글 내용을 넣어 주세요.")
     a = _author()
-    return _rpc("wf_add_comment", {"p_post_id": _uuid(post_id), "p_secret": _identity()["secret"],
-                                   "p_author": a["name"], "p_mr": a["mr"], "p_body": body[:2000]})
+    args = {"p_post_id": _uuid(post_id), "p_secret": _identity()["secret"], "p_author": a["name"], "p_mr": a["mr"], "p_body": body[:2000]}
+    if not parent:
+        return _rpc("wf_add_comment", args)
+    try:
+        return _rpc("wf_add_reply", {**args, "p_parent": _uuid(parent)})
+    except ShareError as e:
+        if "설정이 아직" in str(e) or "wf_add_reply" in str(e):
+            raise ShareError("만든 사람이 새 setup.sql(v18)을 실행해야 답글을 달 수 있습니다.") from e
+        raise
 
 
 def delete_comment(comment_id: str) -> None:

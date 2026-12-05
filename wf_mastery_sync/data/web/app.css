@@ -750,6 +750,11 @@ table.mk td { padding: 5px 6px; border-top: 1px solid var(--border); }
 .b-top { flex-wrap: wrap; }
 .b-excerpt { color: var(--muted); font-size: 13px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; white-space: pre-line; }
 .cmt.accepted { background: var(--ok-soft); box-shadow: inset 3px 0 0 var(--ok); }
+/* 대댓글 (v18) */
+.cmt-thread { display: grid; gap: 6px; }
+.cmt.reply { margin-left: 22px; background: var(--surface); border: 1px solid var(--border); }
+.cmt-head .re { color: var(--faint); font-size: 13px; }
+.reply-form { margin-left: 22px; }
 .cmt-head { flex-wrap: wrap; }
 .cmt-head .spacer { flex: 1; }
 .cmt-head .linklike { margin-left: 0; }

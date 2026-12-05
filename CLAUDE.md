@@ -13,7 +13,7 @@
   PC와 같은 비밀번호(또는 게임 닉네임)로 연결해 컬렉션·체크·숙제·월드·커뮤니티·알림을 쓴다. 빌드 도구 없음(순수 HTML/JS/CSS).
 - **안드로이드 앱**: `android/` (휴대폰 웹앱을 감싼 WebView 앱, 버전은 따로 — 아래 '안드로이드 앱').
 - **디스코드 봇 '스토커'**: Edge Function `discord-build` (`/빌드`·`/다운로드`·`/월드`) — 아래 '디스코드 봇'.
-- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.21.0), Supabase 설정 **v17** (`supabase/setup.sql` 맨 위),
+- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.22.0), Supabase 설정 **v18** (`supabase/setup.sql` 맨 위),
   안드로이드 1.3.0.
 - UI·주석·커밋 설명은 한국어. 화면 문구는 "~입니다·~됩니다"(2.18.0부터, 사용자가 "~해요"는 AI 같다고 함), 부탁은 "~해 주세요"·"~하세요" 그대로.
   디스코드 봇 `/다운로드` 맨 아래 줄 "문제나 버그가 있으면 양윤석한테 카톡하셈"은 사용자가 정한 문구라 그대로. 컴퓨터를 잘 모르는 친구도 쓰게 선택지는 적게.
@@ -27,7 +27,7 @@ build_exe.bat
 
 :: 따로 할 때
 python -m pip install -r requirements.txt pyinstaller pytest
-python -m pytest -q tests                 :: 전부 통과해야 함 (지금 50개)
+python -m pytest -q tests                 :: 전부 통과해야 함 (지금 51개)
 python -m PyInstaller --noconfirm --clean wf-mastery-sync.spec
 python tools\make_release.py              :: release\wf-mastery-sync-v<버전>-windows.zip + SHA256SUMS.txt
 python tools\build_mobile.py              :: docs\data\*.json (휴대폰용 고정 데이터) — 버전 올릴 때마다
@@ -79,6 +79,7 @@ python tools\build_riven_attrs.py         :: data\riven_attrs.json (리벤 옵�
   - 리벤 시세: PC `market.py` `riven_slug·parse_auctions` ↔ Edge Function `market-price` `rivenSlug·parseAuctions`
   - 워프레임 ↔ 익절 무기 빌드: PC `builds.js` `relatedOf`·'wf:detail' ↔ 휴대폰 `docs/app.js` `relatedOf`·`loadItemBuilds`
   - 같이 쓰는 빌드: PC `builds.js` `pairsHtml`·`pickSearch`·`setPair` (+ `share.pairs`·`set_pair`) ↔ 휴대폰 `docs/app.js` `loadPairs`·`pairsPostHtml`·`pickSearch`·`setPair`
+  - 대댓글 묶기: PC `builds.js` `renderPost`의 `cmtHtml`·'reply' ↔ 휴대폰 `docs/app.js` `cmtsHtml`·`openReply`
   - 익절 무기 모드 종류 → 글 slot: PC `builds.js` `itemInfo`·`modGroups` ↔ 휴대폰 `exSlot`·`modGroups` (아크건 → `archweapon`)
   - 확인 방법: 파이썬으로 무작위 경우 수백 개를 만들어 브라우저에서 JS 코드를 그대로 돌려 비교 (알림 600개, 즐겨찾기 593개 모두 같음).
     시각 비교는 서버 시각 ms(1ms 아래 버림)로 해서 파이썬과 JS가 같은 결과를 내게 한다.
@@ -134,6 +135,11 @@ python tools\build_riven_attrs.py         :: data\riven_attrs.json (리벤 옵�
   글 위쪽(버튼 줄 아래) '🔗 같이 쓰는 빌드' + [+ 같이 쓰는 빌드 잇기](고르기: 내 글이면 워프레임↔익절 무기 빌드 + 내 빌드, 남의 글이면 내 빌드만, 찾기).
   이어 둔 것은 아래 자동 '익절 무기 빌드' 목록에서 뺌. PC `get_post`의 `post.pairs`(v16 서버면 None → 칸 안 보임) · `/api/share/pair`.
   SQL은 pgserver(pip, 시험용 Postgres)로 확인: 두 번 실행·권한·8개·cascade. 화면 확인은 FakeRest를 HTTP로 감싼 가짜 서버에 PC·휴대폰을 같이 붙여서.
+- 2.22.0 대댓글 (v18): `post_comments.parent_id`(맨 위 댓글, on delete set null → 맨 위 댓글을 지우면 답글은 보통 댓글로) +
+  `wf_add_reply(post, secret, author, mr, body, parent)` — 안에서 `wf_add_comment`를 불러 같은 확인·댓글 수, 답글에 달면 맨 위 댓글로(한 단계).
+  답글에 답하면 화면이 본문 앞에 `@이름`을 넣어 줌(예전 버전에서도 누구에게 한 말인지 보이게). 질문 글 채택은 맨 위 댓글만.
+  읽기는 `parent_id`를 같이 고르고, v17 서버(열 없음 → 400)면 예전 열로 다시 읽음(PC `COMMENT_COLS_V18`, 휴대폰 `.catch`) → [답글] 버튼 안 보임.
+  알림 규칙은 안 바꿈 (답글도 '댓글 단 글의 새 댓글'). 예전 버전은 답글을 보통 댓글처럼 시간순으로 보여 줌.
 
 ## 디스코드 봇 (끝남, 봇 이름 '스토커')
 

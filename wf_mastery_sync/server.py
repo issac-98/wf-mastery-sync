@@ -630,7 +630,8 @@ def make_handler(app: AppState, token: str):
                     share.delete(str(body["id"]))
                     return {"ok": True}
                 if action == "comment":
-                    return {"ok": True, "id": share.add_comment(str(body["post_id"]), str(body.get("body", "")))}
+                    return {"ok": True, "id": share.add_comment(str(body["post_id"]), str(body.get("body", "")),
+                                                                str(body.get("parent") or "") or None)}
                 if action == "comment/delete":
                     share.delete_comment(str(body["id"]))
                     return {"ok": True}

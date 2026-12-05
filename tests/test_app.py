@@ -1085,6 +1085,7 @@ class FakeRest:
         self.edits, self.v10 = [], True    # v10: 글 수정 기록 (posts 트리거 _wf_log_edit) + wf_edit_post
         self.owners, self.tags, self.v14 = set(), {}, True  # v14: 최고 관리자 + 이름 태그 (열쇠 → {tag, color})
         self.pairs, self.v17 = [], True    # v17: 같이 쓰는 빌드 (a < b 한 줄)
+        self.v18 = True                    # v18: 대댓글 (post_comments.parent_id + wf_add_reply)
         self.tick = 0                      # 글·댓글 시각: 지금 + 부를 때마다 1ms (순서가 정해지게)
         self.later = 0                     # 테스트에서 시간을 앞으로 (ms)
 
@@ -1135,6 +1136,8 @@ class FakeRest:
                 raise share.ShareError("column posts.image_count does not exist")
             if not self.v5 and ("file_count" in params.get("select", "") or path == "post_files"):
                 raise share.ShareError("column posts.file_count does not exist")
+            if path == "post_comments" and not self.v18 and "parent_id" in params.get("select", ""):
+                raise share.ShareError("column post_comments.parent_id does not exist")
             if path == "post_edits" and not self.v10:
                 raise share.ShareError("커뮤니티 서버 설정이 아직 안 되었습니다 (만든 사람이 setup.sql을 실행해야 합니다).")
             if path == "wf_tags":
@@ -1170,7 +1173,8 @@ class FakeRest:
                     sel = params.get("select", "")
                     out.append({k: v for k, v in r.items() if (not k.endswith("_key") or k == "item_key")
                                 and (self.v4 or k != "image_count") and (self.v5 or k != "file_count")
-                                and (path != "post_files" or k in sel.split(","))})
+                                and (path != "post_files" or k in sel.split(","))
+                                and (k != "parent_id" or k in sel.split(","))})
             if params.get("order", "").startswith("created_at.desc"):
                 out.sort(key=lambda r: r.get("created_at", ""), reverse=True)
             if params.get("order", "").startswith("pinned.desc"):
@@ -1393,10 +1397,19 @@ class FakeRest:
                     c["accepted"] = c["id"] == a.get("p_comment_id") and a["p_on"]
             p["solved"] = a["p_on"]
             return None
-        if name == "wf_add_comment":
+        if name in ("wf_add_comment", "wf_add_reply"):
+            top = None
+            if name == "wf_add_reply":  # setup.sql v18: 답글은 맨 위 댓글 아래로 (한 단계)
+                if not self.v18:
+                    raise share.ShareError("Could not find the function public.wf_add_reply")
+                par = next((c for c in self.comments if c["id"] == a["p_parent"]), None)
+                if not par or par["post_id"] != a["p_post_id"]:
+                    raise share.ShareError("지워진 댓글입니다")
+                top = par.get("parent_id") or par["id"]
             cid = str(self.uuid.uuid4())
             self.comments.append({"id": cid, "post_id": p["id"], "created_at": now, "author": a["p_author"], "author_mr": a["p_mr"],
-                                  "author_id": k[:16], "author_key": k, "is_admin": admin, "body": a["p_body"], "accepted": False})
+                                  "author_id": k[:16], "author_key": k, "is_admin": admin, "body": a["p_body"], "accepted": False,
+                                  **({"parent_id": top} if self.v18 else {})})
             p["comment_count"] += 1
             return cid
         if name == "wf_toggle_like":
@@ -2355,6 +2368,42 @@ def test_pairs():
                 fake.v17 = False  # 예전(v16) 서버: 안 보이고, 잇기는 설정 안내
                 assert _call(base, "tok", f"/api/share/post?id={gara}")["post"]["pairs"] is None
                 assert "v17" in _call(base, "tok", "/api/share/pair", {"a": gara, "b": more[0], "on": False})["message"]
+            finally:
+                httpd.shutdown()
+    finally:
+        share._req = old
+
+
+def test_replies():
+    """대댓글 (설정 v18): 답글은 맨 위 댓글 아래로 한 단계, 다른 글 댓글엔 못 닮, v17 서버면 parent_id 없이 읽고 답글은 설정 안내"""
+    from wf_mastery_sync import server, share
+    fake = FakeRest()
+    old = share._req
+    share._req = fake
+    os.environ["WFMS_SHARE_REST"] = "http://fake"
+    os.environ["WFMS_NO_WINDOW"] = "1"
+    try:
+        with TempAppData() as d:
+            _synced(d, "Yundol", 25)
+            pid = share.create("build", {"title": "가라 빌드"}, "Gara", "가라", "warframe")
+            other = share.create("qna", {"title": "질문"})
+            app = server.AppState()
+            httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.make_handler(app, "tok"))
+            threading.Thread(target=httpd.serve_forever, daemon=True).start()
+            base = f"http://127.0.0.1:{httpd.server_address[1]}"
+            try:
+                c1 = _call(base, "tok", "/api/share/comment", {"post_id": pid, "body": "첫 댓글"})["id"]
+                r1 = _call(base, "tok", "/api/share/comment", {"post_id": pid, "body": "답글", "parent": c1})["id"]
+                r2 = _call(base, "tok", "/api/share/comment", {"post_id": pid, "body": "@Yundol 답글의 답글", "parent": r1})["id"]
+                assert _call(base, "tok", "/api/share/comment", {"post_id": other, "body": "x", "parent": c1})["ok"] is False
+                got = _call(base, "tok", f"/api/share/post?id={pid}")
+                par = {c["id"]: c["parent_id"] for c in got["comments"]}
+                assert par == {c1: None, r1: c1, r2: c1} and got["post"]["comment_count"] == 3
+                fake.v18 = False  # 예전(v17) 서버: 읽기는 parent_id 없이, 답글은 설정 안내, 보통 댓글은 그대로
+                got = _call(base, "tok", f"/api/share/post?id={pid}")
+                assert len(got["comments"]) == 3 and all("parent_id" not in c for c in got["comments"])
+                assert "v18" in _call(base, "tok", "/api/share/comment", {"post_id": pid, "body": "x", "parent": c1})["message"]
+                assert _call(base, "tok", "/api/share/comment", {"post_id": pid, "body": "보통 댓글"})["ok"]
             finally:
                 httpd.shutdown()
     finally:

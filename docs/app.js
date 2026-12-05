@@ -1301,7 +1301,8 @@
       const me = await myId();
       const [imgs, comments, liked, files, edits] = await Promise.all([
         p.image_count ? rest("post_images", { select: "idx,mime,data", post_id: "eq." + id, order: "idx.asc" }) : [],
-        rest("post_comments", { select: COMMENT_COLS, post_id: "eq." + id, order: "created_at.asc", limit: "500" }),
+        rest("post_comments", { select: COMMENT_COLS + ",parent_id", post_id: "eq." + id, order: "created_at.asc", limit: "500" })  // 대댓글 (설정 v18)
+          .catch(() => rest("post_comments", { select: COMMENT_COLS, post_id: "eq." + id, order: "created_at.asc", limit: "500" })),
         me ? rest("post_likes", { select: "post_id", voter_id: "eq." + me, post_id: "eq." + id }) : [],
         p.file_count ? rest("post_files", { select: "idx,name", post_id: "eq." + id, order: "idx.asc" }) : [],
         rest("post_edits", { select: EDIT_COLS, post_id: "eq." + id, order: "created_at.asc", limit: "50" }).catch(() => []),  // 서버 설정 v10 전이면 없음
@@ -1358,11 +1359,7 @@
       ${p.board === "build" ? relatedPostHtml() : ""}
       ${history}
       <h3>${p.board === "qna" ? "답변" : "댓글"} ${comments.length}</h3>
-      <div class="cmts">${comments.map((c) => `<div class="cmt ${c.accepted ? "accepted" : ""}" data-cmt="${esc(c.id)}">
-          <div class="p-foot">${authorLine(c)} · ${isoAgo(c.created_at)}${c.accepted ? ` <span class="tag ok">채택</span>` : ""}<span class="sp"></span>
-            ${owner && p.board === "qna" && !c.accepted ? `<button type="button" class="linkish" data-act="accept">채택</button>` : ""}
-            ${c.mine || C.admin ? `<button type="button" class="linkish" data-act="del-cmt">지우기</button>` : ""}</div>
-          <div class="c-body">${esc(c.body)}</div></div>`).join("") || `<div class="fine">아직 ${p.board === "qna" ? "답변" : "댓글"}이 없습니다.</div>`}</div>
+      <div class="cmts">${cmtsHtml(p, comments, owner) || `<div class="fine">아직 ${p.board === "qna" ? "답변" : "댓글"}이 없습니다.</div>`}</div>
       <form class="cmt-form" id="cmtForm"><textarea name="body" rows="2" maxlength="2000" placeholder="${p.board === "qna" ? "답변 남기기" : "댓글 남기기"}"></textarea>
         <button class="btn primary" type="submit">달기</button></form>`;
   }
@@ -1438,6 +1435,35 @@
     if (on) { C.pick.open = false; toast("같이 쓰는 빌드로 이었습니다. 저쪽 글에도 보입니다.", "ok"); }
     renderPost(C.mods);
   }
+  // 대댓글 (설정 v18, PC builds.js 와 같게): 맨 위 댓글 아래에 답글을 모아서. parent_id 가 없으면(v17 이하 서버) 예전처럼 한 줄로
+  function cmtsHtml(p, comments, owner) {
+    const canReply = comments.some((c) => "parent_id" in c);
+    const ids = new Set(comments.map((c) => c.id));
+    const isTop = (c) => !c.parent_id || !ids.has(c.parent_id);
+    const one = (c, reply) => `<div class="cmt ${c.accepted ? "accepted" : ""} ${reply ? "reply" : ""}" data-cmt="${esc(c.id)}" data-who="${esc(c.author)}">
+        <div class="p-foot">${reply ? `<span class="re">↳</span> ` : ""}${authorLine(c)} · ${isoAgo(c.created_at)}${c.accepted ? ` <span class="tag ok">채택</span>` : ""}<span class="sp"></span>
+          ${canReply && LOGIN ? `<button type="button" class="linkish" data-act="reply">답글</button>` : ""}
+          ${owner && p.board === "qna" && !c.accepted && !reply ? `<button type="button" class="linkish" data-act="accept">채택</button>` : ""}
+          ${c.mine || C.admin ? `<button type="button" class="linkish" data-act="del-cmt">지우기</button>` : ""}</div>
+        <div class="c-body">${esc(c.body)}</div></div>`;
+    return comments.filter(isTop).map((t) => `<div class="cmt-thread" data-top="${esc(t.id)}">${one(t, false)}${
+      comments.filter((c) => !isTop(c) && c.parent_id === t.id).map((c) => one(c, true)).join("")}</div>`).join("");
+  }
+  function openReply(btn) {  // 답글 칸: 맨 위 댓글 묶음 끝에. 답글에 답하면 앞에 '@이름'
+    const c = btn.closest(".cmt"), th = btn.closest(".cmt-thread");
+    $("#replyForm")?.remove();
+    const f = document.createElement("form");
+    f.className = "cmt-form reply-form";
+    f.id = "replyForm";
+    f.dataset.parent = th.dataset.top;
+    f.innerHTML = `<textarea name="body" rows="2" maxlength="2000" placeholder="${esc(c.dataset.who)} 님에게 답글"></textarea>
+      <button class="btn primary" type="submit">답글</button>`;
+    th.appendChild(f);
+    const ta = f.querySelector("textarea");
+    if (c.classList.contains("reply")) ta.value = `@${c.dataset.who} `;
+    ta.focus();
+    ta.setSelectionRange(ta.value.length, ta.value.length);
+  }
   function relatedPostHtml() {
     const r0 = C.cur?.related;
     if (!r0) return `<div id="pRelated"></div>`;
@@ -1502,7 +1528,12 @@
     const b = f.querySelector("button");
     b.disabled = true;
     try {
-      await rpc("wf_add_comment", { p_post_id: C.cur.post.id, p_secret: LOGIN.secret, p_author: a.name, p_mr: a.mr, p_body: body.slice(0, 2000) });
+      const args = { p_post_id: C.cur.post.id, p_secret: LOGIN.secret, p_author: a.name, p_mr: a.mr, p_body: body.slice(0, 2000) };
+      if (f.dataset.parent) {  // 답글 (설정 v18)
+        await rpc("wf_add_reply", { ...args, p_parent: f.dataset.parent }).catch((err) => {
+          throw err.missing ? new Error("서버 설정이 아직 안 되었습니다. 만든 사람이 새 setup.sql(v18)을 실행해야 답글을 달 수 있습니다.") : err;
+        });
+      } else await rpc("wf_add_comment", args);
       const lp = C.posts.find((x) => x.id === C.cur.post.id);
       if (lp) lp.comment_count++;
       await openPost(C.cur.post.id);
@@ -2134,7 +2165,7 @@
       clearTimeout(pairT);
       pairT = setTimeout(() => pickSearch(e.target.value), 300);
     });
-    $("#sheetBody").addEventListener("submit", (e) => { if (e.target.id === "cmtForm") addComment(e); });
+    $("#sheetBody").addEventListener("submit", (e) => { if (e.target.id === "cmtForm" || e.target.id === "replyForm") addComment(e); });
     $("#settingsCard").addEventListener("change", (e) => {  // 알림 설정
       const t = e.target.closest("[data-al]");
       if (t) alSet(t.dataset.al, t.type === "checkbox" ? t.checked : t.value);
@@ -2517,6 +2548,7 @@
         const act = a.dataset.act;
         if (act === "edit-post") { if (C.cur?.post) openWriter(C.cur.post); return; }
         if (act === "fav") { if (C.cur?.post) favToggle(C.cur.post.id); return; }
+        if (act === "reply") { openReply(a); return; }
         if (act === "pair-open") {  // 같이 쓰는 빌드 고르기 열고 닫기
           if (!C.cur?.post) return;
           C.pick.open = !C.pick.open;
