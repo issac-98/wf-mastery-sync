@@ -70,7 +70,7 @@
     if (row.frame?.key) return { title: `워프레임 빌드 · ${row.frame.ko}`, keys: [row.frame.key], name: row.frame.ko };
     return null;
   }
-  const relCardHtml = (p, tag) => `<button type="button" class="d-build" data-id="${esc(p.id)}"><b>${tag && p.item_name ? `<span class="tag">${esc(p.item_name)}</span> ` : ""}${esc(p.title)}</b>
+  const relCardHtml = (p, tag, attr = "data-id") => `<button type="button" class="d-build" ${attr}="${esc(p.id)}"><b>${tag && p.item_name ? `<span class="tag">${esc(p.item_name)}</span> ` : ""}${esc(p.title)}</b>
       <span>${esc(p.author)} · ${ago(p.created_at)}</span><span class="b-stat ${p.liked ? "liked" : ""}">${heart}${p.likes}</span><span class="b-stat">${bubble}${p.comment_count}</span></button>`;
   async function loadRelated(p) {
     const rel = p.board === "build" ? relatedOf(p.item_key) : null;
@@ -78,16 +78,73 @@
     const r = await api(`/api/share/posts?board=build&items=${encodeURIComponent(rel.keys.join(","))}&sort=likes&limit=6`).catch(() => null);
     if (current?.post?.id !== p.id) return;
     current.related = { ...rel, posts: r?.ok ? r.posts.filter((x) => x.id !== p.id) : null, more: !!r?.more };
+    if (pick.open && !pick.q) pickSearch("");
     const el = $("#bdRelated");
     if (el) el.outerHTML = relatedHtml();
   }
   function relatedHtml() {
-    const rel = current?.related;
-    if (!rel) return `<div id="bdRelated"></div>`;
+    const r0 = current?.related;
+    if (!r0) return `<div id="bdRelated"></div>`;
+    const paired = new Set((current.post.pairs || []).map((x) => x.id));  // 같이 쓰는 빌드로 이어 둔 것은 위에 이미 보임
+    if (r0.posts?.length && r0.posts.every((x) => paired.has(x.id))) return `<div id="bdRelated"></div>`;  // 다 위에 있음
+    const rel = { ...r0, posts: r0.posts && r0.posts.filter((x) => !paired.has(x.id)) };
     const list = rel.posts == null ? `<div class="fine">불러오지 못했습니다.</div>`
       : rel.posts.length ? rel.posts.map((x) => relCardHtml(x, rel.tag)).join("") + (rel.more ? `<div class="fine">더 있습니다 — 목록에서 '${esc(rel.name)}'(으)로 찾아보세요.</div>` : "")
       : `<div class="fine">아직 올라온 빌드가 없습니다.</div>`;
     return `<div class="d-sec" id="bdRelated"><h3>${esc(rel.title)}</h3><div class="d-builds">${list}</div></div>`;
+  }
+  // 같이 쓰는 빌드 (설정 v17 post_pairs): 글쓴이가 직접 이어 둔 빌드. 양쪽 글 위쪽에 보임.
+  //  둘 중 하나는 내 빌드여야 이을 수 있음 (관리자는 아무 글이나) → 남의 글에서는 내 빌드만 고를 수 있게
+  const pick = { open: false, q: "", rows: null, seq: 0 };
+  const ownsCur = () => !!(current?.post?.mine || ST?.admin);
+  function pairsHtml() {
+    const p = current?.post;
+    const list = p?.pairs;
+    if (p?.board !== "build" || list == null) return `<div id="bdPairs"></div>`;  // 설정 v17 전 서버
+    const can = !!ST?.me?.author;
+    if (!list.length && !can) return `<div id="bdPairs"></div>`;
+    const cards = list.map((x) => `<div class="pair-card">${relCardHtml(x, true)}${ownsCur() || x.mine
+      ? `<button type="button" class="pair-x" data-unpair="${esc(x.id)}" title="같이 쓰기에서 빼기" aria-label="같이 쓰기에서 빼기">×</button>` : ""}</div>`).join("");
+    return `<div class="d-sec pairs" id="bdPairs"><h3>🔗 같이 쓰는 빌드${list.length ? ` ${list.length}` : ""}</h3>
+      ${list.length ? `<div class="d-builds">${cards}</div>` : `<div class="fine">워프레임 빌드에 익절 무기·주무기 빌드처럼 같이 쓰는 빌드를 이어 두면 양쪽 글에 다 보입니다.</div>`}
+      ${can && list.length < 8 ? `<button type="button" class="btn small" data-act="pair-open">${pick.open ? "닫기" : "+ 같이 쓰는 빌드 잇기"}</button>` : ""}
+      ${pick.open ? `<div class="pair-pick"><input type="search" id="pairQ" value="${esc(pick.q)}" placeholder="${ownsCur() ? "빌드 이름·제목·글쓴이로 찾기" : "내 빌드 중에서 찾기"}" autocomplete="off">
+        <div class="fine">${ownsCur() ? "" : "남의 글에는 <b>내 빌드</b>만 이을 수 있습니다. "}누르면 바로 이어집니다.</div>
+        <div class="d-builds" id="pairRes">${pickResHtml()}</div></div>` : ""}</div>`;
+  }
+  function pickResHtml() {
+    if (pick.rows == null) return `<div class="fine">불러오는 중…</div>`;
+    const skip = new Set([current.post.id, ...(current.post.pairs || []).map((x) => x.id)]);
+    const rows = pick.rows.filter((x) => !skip.has(x.id));
+    return rows.length ? rows.map((x) => relCardHtml(x, true, "data-pair")).join("") : `<div class="fine">${pick.q ? "찾는 빌드가 없습니다." : "고를 빌드가 없습니다. 이름으로 찾아보세요."}</div>`;
+  }
+  async function pickSearch(q) {
+    pick.q = q;
+    const seq = ++pick.seq;
+    const mine = ownsCur() ? "" : "&mine=1";
+    let rows;
+    if (q.trim()) {
+      const r = await api(`/api/share/posts?board=build&sort=likes&limit=15&q=${encodeURIComponent(q.trim())}${mine}`).catch(() => null);
+      rows = r?.ok ? r.posts : [];
+    } else {  // 처음: (내 글이면) 워프레임 ↔ 익절 무기 빌드 + 내 빌드
+      const r = await api(`/api/share/posts?board=build&limit=20${mine || "&mine=1"}`).catch(() => null);
+      const rel = ownsCur() ? (current?.related?.posts || []) : [];
+      const seen = new Set();
+      rows = [...rel, ...(r?.ok ? r.posts : [])].filter((x) => !seen.has(x.id) && seen.add(x.id));
+    }
+    if (seq !== pick.seq) return;
+    pick.rows = rows;
+    const el = $("#pairRes");
+    if (el) el.innerHTML = pickResHtml();
+  }
+  async function setPair(other, on) {
+    const id = current.post.id;
+    const r = await api("/api/share/pair", { a: id, b: other, on });
+    if (!r?.ok) { toast(esc(r?.message || "저장하지 못했습니다."), "warn", 6000); return; }
+    if (current?.post?.id !== id) return;
+    current.post.pairs = r.pairs ?? current.post.pairs;
+    if (on) { pick.open = false; toast("같이 쓰는 빌드로 이었습니다. 저쪽 글에도 보입니다.", "ok"); }
+    renderPost();
   }
   const arcCount = (itemSlot) => (PLAIN.has(itemSlot) ? 0 : itemSlot === "warframe" ? 2 : 1);
   const slotKeys = (itemSlot) => (PLAIN.has(itemSlot) ? normalKeys(itemSlot)
@@ -326,6 +383,7 @@
     await modData();
     await status();
     current = r;
+    Object.assign(pick, { open: false, q: "", rows: null });
     renderPost();
     showModal("#buildModal");
     loadRelated(r.post);
@@ -463,6 +521,7 @@
         ${p.mine || admin ? `<button type="button" class="btn small" data-act="edit">수정</button>` : ""}
         ${p.mine || admin ? `<button type="button" class="btn small ghost danger" data-act="del">${p.mine ? "지우기" : "관리자 삭제"}</button>` : ""}
       </div>
+      ${pairsHtml()}
       ${(p.files || []).length ? `<div class="d-sec"><h3>첨부 기록 ${p.files.length}개</h3><div class="d-box bd-files">
         ${p.files.map((f) => `<span class="tag">${esc(f.name)}</span>`).join(" ")}
         <button type="button" class="btn small" data-act="files-zip">기록·사진 모두 받기 (zip)</button></div></div>` : ""}
@@ -491,6 +550,16 @@
   async function onPostClick(e) {
     const rel = e.target.closest("#bdRelated .d-build");
     if (rel) { openPost(rel.dataset.id); return; }  // 워프레임 ↔ 익절 무기 빌드
+    const pr = e.target.closest("#bdPairs .d-build[data-id]");
+    if (pr) { openPost(pr.dataset.id); return; }  // 같이 쓰는 빌드
+    const pk = e.target.closest("[data-pair]");
+    if (pk) { pk.disabled = true; await setPair(pk.dataset.pair, true); return; }
+    const up = e.target.closest("[data-unpair]");
+    if (up) {
+      if (!up.dataset.armed) { up.dataset.armed = "1"; up.textContent = "빼기"; up.classList.add("armed"); return; }
+      await setPair(up.dataset.unpair, false);
+      return;
+    }
     const z = e.target.closest("[data-zoom]");
     if (z) {  // 이미지 크게 보기
       const lb = $("#lightbox");
@@ -509,6 +578,13 @@
         break;
       }
       case "link": window.open(current.post.link, "_blank", "noopener"); break;
+      case "pair-open": {
+        if (!pick.open && !(await needAuthor())) return;
+        pick.open = !pick.open;
+        renderPost();
+        if (pick.open) { $("#pairQ")?.focus(); pickSearch(""); }
+        break;
+      }
       case "fav": {  // 즐겨찾기 (이 PC + 내 저장 공간)
         const on = !FAV.has(pid);
         const r = await api("/api/favs", { id: pid, on });
@@ -1376,6 +1452,12 @@
     $("#buildNew").onclick = () => openEditor(null);
     $("#buildCard").addEventListener("click", onPostClick);
     $("#buildCard").addEventListener("submit", onCommentSubmit);
+    let pairT = 0;
+    $("#buildCard").addEventListener("input", (e) => {  // 같이 쓰는 빌드 찾기
+      if (e.target.id !== "pairQ") return;
+      clearTimeout(pairT);
+      pairT = setTimeout(() => pickSearch(e.target.value), 250);
+    });
     $("#menuAdmin").addEventListener("click", openAdmin);
     $("#menuAcct").addEventListener("click", openAcct);
     $("#acctForm").addEventListener("submit", saveAcct);

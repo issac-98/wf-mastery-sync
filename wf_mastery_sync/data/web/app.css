@@ -678,6 +678,16 @@ details.grad-sec[open] > summary { margin-bottom: 6px; }
 .d-build > span:first-of-type { grid-column: 1; grid-row: 2; color: var(--muted); font-size: 12px; }
 .d-build .b-stat { grid-row: 1 / span 2; align-self: center; color: var(--muted); font-size: 12.5px; }
 .d-build .b-stat.liked { color: var(--bad); }
+/* 같이 쓰는 빌드 (v17) */
+.d-sec.pairs { border: 1px solid var(--accent, var(--border)); border-radius: 12px; padding: 10px 12px; background: var(--surface-2, var(--surface)); }
+.d-sec.pairs h3 { margin-top: 0; }
+.d-sec.pairs > .btn { margin-top: 2px; }
+.pair-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; align-items: stretch; }
+.pair-x { border: 1px solid var(--border); background: var(--surface); color: var(--muted); border-radius: 10px; padding: 0 10px; cursor: pointer; font-size: 16px; }
+.pair-x:hover, .pair-x.armed { color: var(--bad); border-color: var(--bad); font-size: 13px; }
+.pair-pick { margin-top: 8px; display: grid; gap: 6px; }
+.pair-pick input { padding: 7px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); }
+.pair-pick .d-builds { max-height: 320px; overflow: auto; margin-bottom: 0; }
 @media (max-width: 560px) {
   .be-shard { grid-template-columns: 14px minmax(0, 1fr); }
   .be-shard select[data-ss], .be-shard .check { grid-column: 2; }

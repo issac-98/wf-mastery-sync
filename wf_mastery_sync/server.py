@@ -645,6 +645,9 @@ def make_handler(app: AppState, token: str):
                 if action == "pin":
                     share.set_pinned(str(body["post_id"]), bool(body.get("on")))
                     return {"ok": True}
+                if action == "pair":  # 같이 쓰는 빌드 잇기·끊기 (설정 v17)
+                    share.set_pair(str(body.get("a", "")), str(body.get("b", "")), bool(body.get("on")))
+                    return {"ok": True, "pairs": share.pairs(str(body.get("a", "")))}
                 if action == "solve":
                     share.set_solved(str(body["post_id"]), bool(body.get("on")), body.get("comment_id") or None)
                     return {"ok": True}

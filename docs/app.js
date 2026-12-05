@@ -1311,7 +1311,9 @@
       p.liked = liked.length > 0;
       p.mine = p.author_id === me;
       comments.forEach((c) => { c.mine = c.author_id === me; });
+      p.pairs = p.board === "build" ? await loadPairs(id, me) : [];
       C.cur = { post: p, comments, files, edits };
+      C.pick = { open: false, q: "", rows: null, seq: 0 };
       nSaw(p, comments, edits);
       const md = p.board === "build" ? await modsData().catch(() => null) : null;
       renderPost(md);
@@ -1322,6 +1324,7 @@
         C.cur.related = { ...rel, rows };
         const el = $("#pRelated");
         if (el) el.outerHTML = relatedPostHtml();
+        if (C.pick.open && !C.pick.q) pickSearch("");
       }
     } catch (e) {
       $("#sheetBody").innerHTML = `<div class="empty">${esc(e.message)}</div>`;
@@ -1346,6 +1349,7 @@
         ${owner ? `<button type="button" class="btn small" data-act="solve">${solveText}</button>` : ""}
         <span class="sp"></span>${p.mine || C.admin ? `<button type="button" class="btn small" data-act="edit-post">수정</button>` : ""}
         ${canDel ? `<button type="button" class="btn small danger" data-act="del-post">지우기</button>` : ""}</div>
+      ${pairsPostHtml()}
       ${p.images.length ? `<div class="p-imgs">${p.images.map((src, i) => `<img src="${src}" alt="사진 ${i + 1}" data-zoom loading="lazy">`).join("")}</div>` : ""}
       ${p.board === "build" && md ? buildHtml(p, md) : ""}
       ${p.body ? `<div class="p-body">${esc(p.body)}</div>` : ""}
@@ -1362,9 +1366,85 @@
       <form class="cmt-form" id="cmtForm"><textarea name="body" rows="2" maxlength="2000" placeholder="${p.board === "qna" ? "답변 남기기" : "댓글 남기기"}"></textarea>
         <button class="btn primary" type="submit">달기</button></form>`;
   }
+  // 같이 쓰는 빌드 (설정 v17 post_pairs, PC builds.js pairsHtml 와 같게): 글쓴이가 직접 이어 둔 빌드. 양쪽 글 위쪽에 보임.
+  //  둘 중 하나는 내 빌드여야 이을 수 있음 (관리자는 아무 글이나) → 남의 글에서는 내 빌드만 고를 수 있게
+  async function loadPairs(id, me) {
+    let rows;
+    try {
+      rows = await rest("post_pairs", { select: "a,b", or: `(a.eq.${id},b.eq.${id})`, limit: "50" });
+    } catch { return null; }  // 설정 v17 전 서버
+    const ids = [...new Set(rows.map((r) => (r.a === id ? r.b : r.a)))];
+    if (!ids.length) return [];
+    const posts = await rest("posts", { select: POST_COLS, id: `in.(${ids.join(",")})`, order: "likes.desc,created_at.desc" }).catch(() => []);
+    posts.forEach((x) => { x.mine = !!me && x.author_id === me; });
+    return posts;
+  }
+  const ownsCur = () => !!(C.cur?.post?.mine || C.admin);
+  const pairCardHtml = (x, attr = "data-open-post") => `<button type="button" class="rel-post" ${attr}="${esc(x.id)}">
+      <span class="rp-t">${x.item_name ? `<span class="tag">${esc(x.item_name)}</span> ` : ""}${esc(x.title)}</span>
+      <span class="fine">${esc(x.author)} · ${isoAgo(x.created_at)} · ♥ ${x.likes}</span></button>`;
+  function pairsPostHtml() {
+    const p = C.cur?.post;
+    const list = p?.pairs;
+    if (p?.board !== "build" || list == null || (!list.length && !LOGIN)) return `<div id="pPairs"></div>`;
+    const pk = C.pick;
+    return `<div id="pPairs" class="pairs"><h3>🔗 같이 쓰는 빌드${list.length ? ` ${list.length}` : ""}</h3>
+      ${list.length ? `<div class="rel-posts">${list.map((x) => `<div class="pair-card">${pairCardHtml(x)}${ownsCur() || x.mine
+        ? `<button type="button" class="pair-x" data-unpair="${esc(x.id)}" aria-label="같이 쓰기에서 빼기">×</button>` : ""}</div>`).join("")}</div>`
+        : `<div class="fine">워프레임 빌드에 익절 무기·주무기 빌드처럼 같이 쓰는 빌드를 이어 두면 양쪽 글에 다 보입니다.</div>`}
+      ${LOGIN && list.length < 8 ? `<button type="button" class="btn small" data-act="pair-open">${pk.open ? "닫기" : "+ 같이 쓰는 빌드 잇기"}</button>` : ""}
+      ${pk.open ? `<div class="pair-pick"><input type="search" id="pairQ" value="${esc(pk.q)}" placeholder="${ownsCur() ? "빌드 이름·제목·글쓴이로 찾기" : "내 빌드 중에서 찾기"}" autocomplete="off">
+        <div class="fine">${ownsCur() ? "" : "남의 글에는 <b>내 빌드</b>만 이을 수 있습니다. "}누르면 바로 이어집니다.</div>
+        <div class="rel-posts" id="pairRes">${pickResHtml()}</div></div>` : ""}</div>`;
+  }
+  function pickResHtml() {
+    const pk = C.pick;
+    if (pk.rows == null) return `<div class="fine">불러오는 중…</div>`;
+    const skip = new Set([C.cur.post.id, ...(C.cur.post.pairs || []).map((x) => x.id)]);
+    const rows = pk.rows.filter((x) => !skip.has(x.id));
+    return rows.length ? rows.map((x) => pairCardHtml(x, "data-pair")).join("") : `<div class="fine">${pk.q ? "찾는 빌드가 없습니다." : "고를 빌드가 없습니다. 이름으로 찾아보세요."}</div>`;
+  }
+  async function pickSearch(q) {
+    const pk = C.pick;
+    pk.q = q;
+    const seq = ++pk.seq;
+    const me = await myId();
+    const w = String(q || "").replace(/[,()*:."'\\%]/g, " ").trim().split(/\s+/)[0].slice(0, 30);
+    const params = { select: POST_COLS, board: "eq.build", order: "likes.desc,created_at.desc", limit: "20" };
+    if (!ownsCur() || !w) params.author_id = "eq." + me;
+    if (w) params.or = `(title.ilike.*${w}*,item_name.ilike.*${w}*,author.ilike.*${w}*)`;
+    else params.order = "created_at.desc";
+    let rows = await rest("posts", params).catch(() => []);
+    if (!w && ownsCur()) {  // 처음: 워프레임 ↔ 익절 무기 빌드 + 내 빌드
+      const seen = new Set();
+      rows = [...(C.cur?.related?.rows || []), ...rows].filter((x) => !seen.has(x.id) && seen.add(x.id));
+    }
+    if (seq !== pk.seq) return;
+    pk.rows = rows;
+    const el = $("#pairRes");
+    if (el) el.innerHTML = pickResHtml();
+  }
+  async function setPair(other, on) {
+    const p = C.cur?.post;
+    if (!p || !LOGIN) return;
+    try {
+      await rpc("wf_pair_posts", { p_secret: LOGIN.secret, p_a: p.id, p_b: other, p_on: on });
+    } catch (e) {
+      return toast(esc(e.missing ? "서버 설정이 아직 안 되었습니다. 만든 사람이 새 setup.sql(v17)을 실행해야 합니다." : e.message), "warn", 5000);
+    }
+    const pairs = await loadPairs(p.id, await myId());
+    if (C.cur?.post?.id !== p.id) return;
+    p.pairs = pairs ?? p.pairs;
+    if (on) { C.pick.open = false; toast("같이 쓰는 빌드로 이었습니다. 저쪽 글에도 보입니다.", "ok"); }
+    renderPost(C.mods);
+  }
   function relatedPostHtml() {
-    const r = C.cur?.related;
-    if (!r) return `<div id="pRelated"></div>`;
+    const r0 = C.cur?.related;
+    if (!r0) return `<div id="pRelated"></div>`;
+    const paired = new Set((C.cur.post.pairs || []).map((x) => x.id));  // 같이 쓰는 빌드로 이어 둔 것은 위에 이미 보임
+    const others = (r0.rows || []).filter((x) => x.id !== C.cur.post.id);
+    if (others.length && others.every((x) => paired.has(x.id))) return `<div id="pRelated"></div>`;  // 다 위에 있음
+    const r = { ...r0, rows: r0.rows && r0.rows.filter((x) => !paired.has(x.id)) };
     return `<div id="pRelated"><h3>${esc(r.title)}</h3>${r.rows ? relListHtml(r.rows, 5, r.keys.length > 1 || r.title === "익절 무기 빌드" ? null : r.keys[0], C.cur.post.id) : `<div class="dbox fine">불러오지 못했습니다.</div>`}</div>`;
   }
   function author() {
@@ -2048,6 +2128,12 @@
       renderBuild();
     });
     $("#wPickQ").addEventListener("input", searchPick);
+    let pairT = 0;
+    $("#sheetBody").addEventListener("input", (e) => {  // 같이 쓰는 빌드 찾기
+      if (e.target.id !== "pairQ") return;
+      clearTimeout(pairT);
+      pairT = setTimeout(() => pickSearch(e.target.value), 300);
+    });
     $("#sheetBody").addEventListener("submit", (e) => { if (e.target.id === "cmtForm") addComment(e); });
     $("#settingsCard").addEventListener("change", (e) => {  // 알림 설정
       const t = e.target.closest("[data-al]");
@@ -2431,6 +2517,13 @@
         const act = a.dataset.act;
         if (act === "edit-post") { if (C.cur?.post) openWriter(C.cur.post); return; }
         if (act === "fav") { if (C.cur?.post) favToggle(C.cur.post.id); return; }
+        if (act === "pair-open") {  // 같이 쓰는 빌드 고르기 열고 닫기
+          if (!C.cur?.post) return;
+          C.pick.open = !C.pick.open;
+          renderPost(C.mods);
+          if (C.pick.open) pickSearch("");
+          return;
+        }
         if (["like", "del-post", "solve", "accept", "del-cmt"].includes(act)) { postAct(act, a); return; }
         if (act === "nt-all") { nReadAll(); return; }
         if (act === "game-sync") { gameSync(true); return; }
@@ -2455,6 +2548,14 @@
       if (pr) { showPrices(pr); return; }
       const rv = e.target.closest("[data-riven]");
       if (rv) { showRiven(rv); return; }
+      const pk = e.target.closest("[data-pair]");
+      if (pk) { pk.disabled = true; setPair(pk.dataset.pair, true); return; }
+      const up = e.target.closest("[data-unpair]");
+      if (up) {
+        if (!up.dataset.armed) { up.dataset.armed = "1"; up.textContent = "빼기"; up.classList.add("armed"); return; }
+        setPair(up.dataset.unpair, false);
+        return;
+      }
       const op = e.target.closest("[data-open-post]");
       if (op) { openPost(op.dataset.openPost); return; }
       const go = e.target.closest("[data-goto]");

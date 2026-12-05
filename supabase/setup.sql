@@ -1,5 +1,5 @@
 -- =====================================================================
--- 워프레임 도우미: 커뮤니티 (빌드 · 질문·답변 · 공략·팁 · 버그 신고) + 댓글 + 추천 + 관리자 + 내 체크 저장 + 휴대폰(월드·커뮤니티) + 글 수정 기록 + 동반자·아크 빌드 + 닉네임 로그인 + 나눔 게시판 + 관리자 지정·이름 태그 + 건의함·자유게시판 + 휴대폰 알림(웹 푸시)     [설정 v16]
+-- 워프레임 도우미: 커뮤니티 (빌드 · 질문·답변 · 공략·팁 · 버그 신고) + 댓글 + 추천 + 관리자 + 내 체크 저장 + 휴대폰(월드·커뮤니티) + 글 수정 기록 + 동반자·아크 빌드 + 닉네임 로그인 + 나눔 게시판 + 관리자 지정·이름 태그 + 건의함·자유게시판 + 휴대폰 알림(웹 푸시) + 같이 쓰는 빌드     [설정 v17]
 -- Supabase → SQL Editor → New query → 이 파일 내용을 전부 붙여 넣기 → Run
 -- 여러 번 실행해도 괜찮습니다. 예전(v1) 빌드·댓글·추천이 있으면 새 표로 옮겨 줍니다.
 --
@@ -1155,6 +1155,69 @@ begin
   delete from public.wf_push where endpoint = p_endpoint and owner_key = public._wf_key(p_secret);
   return found;
 end $$;
+
+-- ---------------------------------------------------------------- v17: 같이 쓰는 빌드
+-- 빌드 글 두 개를 '같이 쓰기'로 잇는다 (워프레임 빌드 + 그 익절 무기 빌드, 워프레임 + 주무기 등). 양쪽 글에 다 보임.
+-- 한 쌍에 한 줄 (a < b). 두 글 중 하나라도 내 글이면 잇고 끊을 수 있음 (관리자는 아무 글이나). 글마다 8개까지.
+-- 예전 프로그램은 이 표를 모름 (그냥 안 보임)
+create table if not exists public.post_pairs (
+  a           uuid not null references public.posts (id) on delete cascade,
+  b           uuid not null references public.posts (id) on delete cascade,
+  created_at  timestamptz not null default now(),
+  by_id       text not null default '',     -- 이은 사람 (공개용 짧은 ID)
+  primary key (a, b),
+  check (a < b)
+);
+create index if not exists post_pairs_b_idx on public.post_pairs (b);
+alter table public.post_pairs enable row level security;
+drop policy if exists wf_read on public.post_pairs;
+create policy wf_read on public.post_pairs for select to anon, authenticated using (true);
+revoke all on public.post_pairs from anon, authenticated;
+grant select (a, b, created_at, by_id) on public.post_pairs to anon, authenticated;
+
+create or replace function public.wf_pair_posts(p_secret text, p_a uuid, p_b uuid, p_on boolean) returns boolean
+language plpgsql security definer set search_path = '' as $$
+declare
+  k text := public._wf_key(p_secret);
+  x public.posts%rowtype;
+  y public.posts%rowtype;
+  lo uuid := least(p_a, p_b);
+  hi uuid := greatest(p_a, p_b);
+begin
+  perform public._wf_check_user(p_secret, null);
+  if p_a is null or p_b is null or p_a = p_b then
+    raise exception '같은 글끼리는 이을 수 없습니다' using errcode = 'P0001';
+  end if;
+  select * into x from public.posts where id = p_a;
+  if not found then
+    raise exception '지워진 글입니다' using errcode = 'P0001';
+  end if;
+  select * into y from public.posts where id = p_b;
+  if not found then
+    raise exception '지워진 글입니다' using errcode = 'P0001';
+  end if;
+  if x.board <> 'build' or y.board <> 'build' then
+    raise exception '빌드 글끼리만 이을 수 있습니다' using errcode = 'P0001';
+  end if;
+  if x.author_key <> k and y.author_key <> k and not public._wf_is_admin(k) then
+    raise exception '둘 중 하나는 내가 쓴 빌드여야 합니다' using errcode = 'P0001';
+  end if;
+  if not coalesce(p_on, false) then
+    delete from public.post_pairs where a = lo and b = hi;
+    return false;
+  end if;
+  if exists (select 1 from public.post_pairs where a = lo and b = hi) then
+    return true;
+  end if;
+  if (select count(*) from public.post_pairs where a = p_a or b = p_a) >= 8
+     or (select count(*) from public.post_pairs where a = p_b or b = p_b) >= 8 then
+    raise exception '같이 쓰는 빌드는 글마다 8개까지입니다' using errcode = 'P0001';
+  end if;
+  insert into public.post_pairs (a, b, by_id) values (lo, hi, left(k, 16)) on conflict do nothing;
+  return true;
+end $$;
+revoke all on function public.wf_pair_posts(text, uuid, uuid, boolean) from public;
+grant execute on function public.wf_pair_posts(text, uuid, uuid, boolean) to anon, authenticated;
 
 -- ---------------------------------------------------------------- 함수 권한
 revoke all on function public._wf_key(text) from public, anon, authenticated;

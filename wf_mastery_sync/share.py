@@ -627,12 +627,44 @@ def get_post(post_id: str) -> dict:
     comments = _req("GET", "post_comments", {"select": COMMENT_COLS, "post_id": "eq." + post_id,
                                               "order": "created_at.asc", "limit": "500"}) or []
     _mark(comments)
+    p["pairs"] = pairs(post_id) if p.get("board") == "build" else []
     try:  # 수정 기록 (서버 설정 v10 전이면 없음)
         edits = _req("GET", "post_edits", {"select": EDIT_COLS, "post_id": "eq." + post_id,
                                            "order": "created_at.asc", "limit": "50"}) or []
     except ShareError:
         edits = []
     return {"post": p, "comments": comments, "edits": edits}
+
+
+PAIR_MAX = 8
+
+
+def pairs(post_id: str) -> list[dict] | None:
+    """같이 쓰는 빌드 (설정 v17 post_pairs: 한 쌍에 한 줄, 양쪽 글에 다 보임). 추천순. v17 전 서버면 None"""
+    post_id = _uuid(post_id)
+    try:
+        rows = _req("GET", "post_pairs", {"select": "a,b", "or": f"(a.eq.{post_id},b.eq.{post_id})", "limit": "50"}) or []
+    except ShareError:
+        return None
+    ids = list(dict.fromkeys(r["b"] if r["a"] == post_id else r["a"] for r in rows))
+    if not ids:
+        return []
+    posts = _posts_get({"id": f"in.({','.join(ids)})", "order": "likes.desc,created_at.desc"})
+    _mark(posts)
+    liked = liked_ids([x["id"] for x in posts])
+    for x in posts:
+        x["liked"] = x["id"] in liked
+    return posts
+
+
+def set_pair(a: str, b: str, on: bool) -> bool:
+    """빌드 글 두 개를 같이 쓰기로 잇기·끊기 (둘 중 하나는 내 글, 관리자는 아무 글이나)"""
+    try:
+        return bool(_rpc("wf_pair_posts", {"p_secret": _identity()["secret"], "p_a": _uuid(a), "p_b": _uuid(b), "p_on": bool(on)}))
+    except ShareError as e:
+        if "설정이 아직" in str(e) or "wf_pair_posts" in str(e):
+            raise ShareError("만든 사람이 새 setup.sql(v17)을 실행해야 합니다.") from e
+        raise
 
 
 # ---------------------------------------------------------------- 쓰기

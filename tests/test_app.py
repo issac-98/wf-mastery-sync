@@ -1084,6 +1084,7 @@ class FakeRest:
         self.world = None                  # v9: (받은 시각, 월드) 휴대폰용 공용 칸
         self.edits, self.v10 = [], True    # v10: 글 수정 기록 (posts 트리거 _wf_log_edit) + wf_edit_post
         self.owners, self.tags, self.v14 = set(), {}, True  # v14: 최고 관리자 + 이름 태그 (열쇠 → {tag, color})
+        self.pairs, self.v17 = [], True    # v17: 같이 쓰는 빌드 (a < b 한 줄)
         self.tick = 0                      # 글·댓글 시각: 지금 + 부를 때마다 1ms (순서가 정해지게)
         self.later = 0                     # 테스트에서 시간을 앞으로 (ms)
 
@@ -1140,6 +1141,11 @@ class FakeRest:
                 if not self.v14:
                     raise share.ShareError("relation public.wf_tags does not exist")
                 return [{"author_id": k[:16], **v} for k, v in self.tags.items()]
+            if path == "post_pairs":  # or=(a.eq.X,b.eq.X) 만
+                if not self.v17:
+                    raise share.ShareError("커뮤니티 서버 설정이 아직 안 되었습니다 (만든 사람이 setup.sql을 실행해야 합니다).")
+                want = {c.split(".eq.")[1] for c in params["or"].strip("()").split(",")}
+                return [dict(r) for r in self.pairs if r["a"] in want or r["b"] in want]
             rows = {"posts": self.posts, "post_comments": self.comments, "post_likes": self.likes, "post_edits": self.edits,
                     "post_images": sorted(self.images, key=lambda x: x["idx"]),
                     "post_files": sorted(self.files, key=lambda x: x["idx"])}[path]
@@ -1304,7 +1310,33 @@ class FakeRest:
                 raise share.ShareError("내가 쓴 글만 지울 수 있습니다")
             self.posts.remove(p)
             self.images = [x for x in self.images if x["post_id"] != p["id"]]
+            self.pairs = [x for x in self.pairs if p["id"] not in (x["a"], x["b"])]  # on delete cascade
             return None
+        if name == "wf_pair_posts":  # setup.sql v17 과 같은 규칙
+            if not self.v17:
+                raise share.ShareError("Could not find the function public.wf_pair_posts")
+            x = next((q for q in self.posts if q["id"] == a["p_a"]), None)
+            y = next((q for q in self.posts if q["id"] == a["p_b"]), None)
+            if a["p_a"] == a["p_b"]:
+                raise share.ShareError("같은 글끼리는 이을 수 없습니다")
+            if not x or not y:
+                raise share.ShareError("지워진 글입니다")
+            if x["board"] != "build" or y["board"] != "build":
+                raise share.ShareError("빌드 글끼리만 이을 수 있습니다")
+            if k not in (x["author_key"], y["author_key"]) and not admin:
+                raise share.ShareError("둘 중 하나는 내가 쓴 빌드여야 합니다")
+            lo, hi = sorted([a["p_a"], a["p_b"]])
+            have = next((r for r in self.pairs if (r["a"], r["b"]) == (lo, hi)), None)
+            if not a["p_on"]:
+                if have:
+                    self.pairs.remove(have)
+                return False
+            if have:
+                return True
+            if any(sum(1 for r in self.pairs if i in (r["a"], r["b"])) >= 8 for i in (lo, hi)):
+                raise share.ShareError("같이 쓰는 빌드는 글마다 8개까지입니다")
+            self.pairs.append({"a": lo, "b": hi, "by_id": k[:16]})
+            return True
         if name in ("wf_update_post", "wf_edit_post"):
             if name == "wf_edit_post" and not self.v10:
                 raise share.ShareError("커뮤니티 서버 설정이 아직 안 되었습니다 (만든 사람이 setup.sql을 실행해야 합니다).")
@@ -2275,6 +2307,58 @@ def test_market_links():
     finally:
         market._index = old
         os.environ.pop("WFMS_NO_WINDOW", None)
+
+
+def test_pairs():
+    """같이 쓰는 빌드 (설정 v17): 양쪽 글에 보임, 둘 중 하나는 내 글, 빌드만, 8개까지, 글 지우면 같이 사라짐, v16 서버면 안 보임"""
+    from wf_mastery_sync import server, share
+    fake = FakeRest()
+    old = share._req
+    share._req = fake
+    os.environ["WFMS_SHARE_REST"] = "http://fake"
+    os.environ["WFMS_NO_WINDOW"] = "1"
+    other = "b" * 64
+
+    def friend_build(title, key="Soma"):
+        return fake("POST", "rpc/wf_create_post", body={
+            "p_secret": other, "p_author": "친구", "p_mr": 10, "p_board": "build", "p_title": title, "p_body": "",
+            "p_item_key": key.lower(), "p_item_name": key, "p_slot": "primary", "p_mods": [], "p_arcanes": [],
+            "p_shards": [], "p_forma": 0, "p_link": ""})
+    try:
+        with TempAppData() as d:
+            _synced(d, "Yundol", 25)
+            gara = share.create("build", {"title": "가라 빌드"}, "Gara", "가라", "warframe")
+            lash = share.create("build", {"title": "래쉬 빌드"}, "Shattered Lash", "섀터드 래쉬", "melee")
+            qna = share.create("qna", {"title": "질문"})
+            f1, f2 = friend_build("친구 소마"), friend_build("친구 소마 2")
+            app = server.AppState()
+            httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.make_handler(app, "tok"))
+            threading.Thread(target=httpd.serve_forever, daemon=True).start()
+            base = f"http://127.0.0.1:{httpd.server_address[1]}"
+            try:
+                r = _call(base, "tok", "/api/share/pair", {"a": gara, "b": lash, "on": True})
+                assert r["ok"] and [x["id"] for x in r["pairs"]] == [lash]
+                assert [x["id"] for x in _call(base, "tok", f"/api/share/post?id={lash}")["post"]["pairs"]] == [gara]  # 반대쪽에도
+                assert _call(base, "tok", "/api/share/pair", {"a": lash, "b": gara, "on": True})["ok"] and len(fake.pairs) == 1
+                assert _call(base, "tok", "/api/share/pair", {"a": gara, "b": f1, "on": True})["ok"]  # 남의 글에 내 글 잇기는 됨
+                assert _call(base, "tok", "/api/share/pair", {"a": f1, "b": f2, "on": True})["ok"] is False  # 남의 글끼리는 안 됨
+                assert _call(base, "tok", "/api/share/pair", {"a": gara, "b": qna, "on": True})["ok"] is False  # 빌드만
+                assert _call(base, "tok", "/api/share/pair", {"a": gara, "b": "x", "on": True})["ok"] is False
+                assert _call(base, "tok", f"/api/share/post?id={qna}")["post"]["pairs"] == []
+                fake("POST", "rpc/wf_pair_posts", body={"p_secret": other, "p_a": f1, "p_b": gara, "p_on": False})  # 친구가 끊음
+                assert [x["id"] for x in share.pairs(gara)] == [lash]
+                more = [share.create("build", {"title": f"빌드 {i}"}, "Soma", "소마", "primary") for i in range(8)]
+                res = [_call(base, "tok", "/api/share/pair", {"a": gara, "b": m, "on": True})["ok"] for m in more]
+                assert res == [True] * 7 + [False]  # 글마다 8개까지
+                share.delete(lash)
+                assert len(share.pairs(gara)) == 7 and all(lash not in (x["a"], x["b"]) for x in fake.pairs)
+                fake.v17 = False  # 예전(v16) 서버: 안 보이고, 잇기는 설정 안내
+                assert _call(base, "tok", f"/api/share/post?id={gara}")["post"]["pairs"] is None
+                assert "v17" in _call(base, "tok", "/api/share/pair", {"a": gara, "b": more[0], "on": False})["message"]
+            finally:
+                httpd.shutdown()
+    finally:
+        share._req = old
 
 
 def test_favs():

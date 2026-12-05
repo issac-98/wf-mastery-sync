@@ -13,7 +13,7 @@
   PC와 같은 비밀번호(또는 게임 닉네임)로 연결해 컬렉션·체크·숙제·월드·커뮤니티·알림을 쓴다. 빌드 도구 없음(순수 HTML/JS/CSS).
 - **안드로이드 앱**: `android/` (휴대폰 웹앱을 감싼 WebView 앱, 버전은 따로 — 아래 '안드로이드 앱').
 - **디스코드 봇 '스토커'**: Edge Function `discord-build` (`/빌드`·`/다운로드`·`/월드`) — 아래 '디스코드 봇'.
-- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.20.0), Supabase 설정 **v16** (`supabase/setup.sql` 맨 위),
+- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.21.0), Supabase 설정 **v17** (`supabase/setup.sql` 맨 위),
   안드로이드 1.3.0.
 - UI·주석·커밋 설명은 한국어. 화면 문구는 "~입니다·~됩니다"(2.18.0부터, 사용자가 "~해요"는 AI 같다고 함), 부탁은 "~해 주세요"·"~하세요" 그대로.
   디스코드 봇 `/다운로드` 맨 아래 줄 "문제나 버그가 있으면 양윤석한테 카톡하셈"은 사용자가 정한 문구라 그대로. 컴퓨터를 잘 모르는 친구도 쓰게 선택지는 적게.
@@ -27,7 +27,7 @@ build_exe.bat
 
 :: 따로 할 때
 python -m pip install -r requirements.txt pyinstaller pytest
-python -m pytest -q tests                 :: 전부 통과해야 함 (지금 49개)
+python -m pytest -q tests                 :: 전부 통과해야 함 (지금 50개)
 python -m PyInstaller --noconfirm --clean wf-mastery-sync.spec
 python tools\make_release.py              :: release\wf-mastery-sync-v<버전>-windows.zip + SHA256SUMS.txt
 python tools\build_mobile.py              :: docs\data\*.json (휴대폰용 고정 데이터) — 버전 올릴 때마다
@@ -78,6 +78,7 @@ python tools\build_riven_attrs.py         :: data\riven_attrs.json (리벤 옵�
   - 즐겨찾기 합치기: PC `favs.py` `merge·clean` ↔ 휴대폰 `docs/app.js` `favMerge·favClean`
   - 리벤 시세: PC `market.py` `riven_slug·parse_auctions` ↔ Edge Function `market-price` `rivenSlug·parseAuctions`
   - 워프레임 ↔ 익절 무기 빌드: PC `builds.js` `relatedOf`·'wf:detail' ↔ 휴대폰 `docs/app.js` `relatedOf`·`loadItemBuilds`
+  - 같이 쓰는 빌드: PC `builds.js` `pairsHtml`·`pickSearch`·`setPair` (+ `share.pairs`·`set_pair`) ↔ 휴대폰 `docs/app.js` `loadPairs`·`pairsPostHtml`·`pickSearch`·`setPair`
   - 익절 무기 모드 종류 → 글 slot: PC `builds.js` `itemInfo`·`modGroups` ↔ 휴대폰 `exSlot`·`modGroups` (아크건 → `archweapon`)
   - 확인 방법: 파이썬으로 무작위 경우 수백 개를 만들어 브라우저에서 JS 코드를 그대로 돌려 비교 (알림 600개, 즐겨찾기 593개 모두 같음).
     시각 비교는 서버 시각 ms(1ms 아래 버림)로 해서 파이썬과 JS가 같은 결과를 내게 한다.
@@ -128,6 +129,11 @@ python tools\build_riven_attrs.py         :: data\riven_attrs.json (리벤 옵�
     `build_exalted.py`의 `FORCE_GROUP`·`FORCE_WTYPE`에 넣어 둠 (다시 만들어도 같게). 예전 버전은 이 무기들을 '모드 없음'으로 보여 주지만 글은 그대로 보임.
   - PC `table.mk`(시세 표)가 `.mk`(판정 동그라미 16px)와 이름이 겹쳐 찌그러지던 것 고침 (2.16.0부터).
   - `make_release.py`가 cp932 콘솔에서 한국어 출력으로 죽던 것 고침.
+- 2.21.0 같이 쓰는 빌드 (v17): 표 `post_pairs`(a < b 한 줄, 글 지우면 같이 사라짐) + `wf_pair_posts(secret, a, b, on)` — 빌드 글끼리만,
+  둘 중 하나는 내 글(관리자는 아무 글이나, 끊기도 같음), 글마다 8개까지. 읽기는 `post_pairs?or=(a.eq.X,b.eq.X)` → `posts?id=in.(…)` 추천순.
+  글 위쪽(버튼 줄 아래) '🔗 같이 쓰는 빌드' + [+ 같이 쓰는 빌드 잇기](고르기: 내 글이면 워프레임↔익절 무기 빌드 + 내 빌드, 남의 글이면 내 빌드만, 찾기).
+  이어 둔 것은 아래 자동 '익절 무기 빌드' 목록에서 뺌. PC `get_post`의 `post.pairs`(v16 서버면 None → 칸 안 보임) · `/api/share/pair`.
+  SQL은 pgserver(pip, 시험용 Postgres)로 확인: 두 번 실행·권한·8개·cascade. 화면 확인은 FakeRest를 HTTP로 감싼 가짜 서버에 PC·휴대폰을 같이 붙여서.
 
 ## 디스코드 봇 (끝남, 봇 이름 '스토커')
 
