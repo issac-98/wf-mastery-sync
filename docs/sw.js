@@ -1,5 +1,5 @@
 // 홈 화면 앱용: 인터넷이 잠깐 끊겨도 화면과 목록은 열리게 (서버 데이터는 늘 새로 받는다)
-const CACHE = "wfm-v22";
+const CACHE = "wfm-v23";
 const SHELL = ["./", "index.html", "app.css", "app.js", "manifest.webmanifest", "icon-192.png", "data/meta.json", "data/items.json"];
 
 self.addEventListener("install", (e) => {

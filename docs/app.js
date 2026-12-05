@@ -519,15 +519,20 @@
     const box = $("#itBuilds");
     if (!box || $("#sheet").dataset.key !== it.k || $("#sheet").dataset.post) return;
     box.innerHTML = `<h3>커뮤니티 빌드${keys.length > 1 ? ` <span class="fine">익절 무기 포함</span>` : ""}</h3>
-      ${relListHtml(rows, 6, it.k)}`;
+      ${relListHtml(rows, 6, it.k)}
+      <div class="toggles" style="padding-top:6px"><button type="button" class="btn small" data-act="rel-write" data-key="${esc(it.k)}">+ ${esc(it.ko || it.en)} 빌드 쓰기</button></div>`;
   }
   // 워프레임 ↔ 익절 무기 빌드 (PC builds.js relatedOf 와 같게): 워프레임 글이면 그 익절 무기들, 익절 무기 글이면 그 워프레임
   function relatedOf(key) {
     const it = BYKEY[key];
     if (!it) return null;
     const ex = (it.ex || []).filter(([k]) => k);
-    if (it.s === "warframe" && ex.length) return { title: "익절 무기 빌드", keys: ex.map(([k]) => k) };
-    if (it.fr?.[0]) return { title: `워프레임 빌드 · ${it.fr[1]}`, keys: [it.fr[0]] };
+    if (it.s === "warframe" && ex.length) {  // write = 아직 빌드가 없을 때 [+ ○○ 빌드 쓰기] (기본형만 — 프라임도 모드는 같음)
+      const base = ex.filter(([k]) => BYKEY[k]?.fr?.[2] === "기본");
+      const write = (base.length ? base : ex).slice(0, 3).map(([k, ko]) => ({ key: k, ko }));
+      return { title: `익절 무기 빌드 · ${write.map((x) => x.ko).join(" · ")}`, keys: ex.map(([k]) => k), write, many: true };
+    }
+    if (it.fr?.[0]) return { title: `워프레임 빌드 · ${it.fr[1]}`, keys: [it.fr[0]], write: [{ key: it.fr[0], ko: it.fr[1] }] };
     return null;
   }
   const relPosts = (keys, n) => rest("posts", { select: POST_COLS, board: "eq.build", item_key: `in.(${keys.map((k) => `"${String(k).replace(/["\\]/g, "")}"`).join(",")})`,
@@ -1145,7 +1150,8 @@
   const BOARD_KO = { build: "빌드", qna: "질문·답변", tips: "공략·팁", bug: "버그 신고", give: "나눔", idea: "건의", free: "자유" };
   // 게시판 맨 위 안내 (설정 v15: idea = 건의함, free = 자유게시판)
   const BOARD_GUIDE = { idea: "필요한 기능이나 추가했으면 하는 것이 있다면 여기 적어 주세요. 버그는 '버그 신고'에 올려 주세요.",
-    free: "워프레임 이야기든 잡담이든 자유롭게 적는 곳입니다." };
+    free: "워프레임 이야기든 잡담이든 자유롭게 적는 곳입니다.",
+    exalted: "워프레임 고유 무기(섀도우 클론·익절티드 블레이드 같은 것) 빌드만 모아 봅니다. 워프레임 빌드 글 아래에도 그 익절 무기 빌드가 보입니다." };
   const POST_COLS = "id,created_at,updated_at,board,author,author_mr,author_id,is_admin,title,body,item_key,item_name,slot,"
     + "mods,arcanes,shards,forma,link,likes,comment_count,pinned,solved,image_count,file_count";
   const COMMENT_COLS = "id,post_id,created_at,author,author_mr,author_id,is_admin,body,accepted";
@@ -1185,6 +1191,10 @@
       const ids = favIds().slice(0, 150);
       if (!ids.length) { C.loading = false; C.posts = []; C.error = ""; if (ui.view === "community") renderPosts(); return; }
       params.id = `in.(${ids.join(",")})`;
+      params.order = order;
+    } else if (C.board === "exalted") {  // 익절 무기 빌드 (글 slot 은 모드 종류라서 이름으로, PC builds.js '익절 무기' 칸과 같게)
+      params.board = "eq.build";
+      params.item_key = `in.(${ITEMS.filter((it) => it.s === "exalted" || it.fr?.[0]).map((it) => `"${String(it.k).replace(/["\\]/g, "")}"`).join(",")})`;
       params.order = order;
     } else if (C.board) params.board = "eq." + C.board;
     const w = String(C.q || "").replace(/[,()*:."'\\%]/g, " ").trim().split(/\s+/)[0];
@@ -1471,7 +1481,9 @@
     const others = (r0.rows || []).filter((x) => x.id !== C.cur.post.id);
     if (others.length && others.every((x) => paired.has(x.id))) return `<div id="pRelated"></div>`;  // 다 위에 있음
     const r = { ...r0, rows: r0.rows && r0.rows.filter((x) => !paired.has(x.id)) };
-    return `<div id="pRelated"><h3>${esc(r.title)}</h3>${r.rows ? relListHtml(r.rows, 5, r.keys.length > 1 || r.title === "익절 무기 빌드" ? null : r.keys[0], C.cur.post.id) : `<div class="dbox fine">불러오지 못했습니다.</div>`}</div>`;
+    const none = r.rows && !others.length && (r.write || []).length
+      ? `<div class="toggles">${r.write.map((x) => `<button type="button" class="btn small" data-act="rel-write" data-key="${esc(x.key)}">+ ${esc(x.ko)} 빌드 쓰기</button>`).join("")}</div>` : "";
+    return `<div id="pRelated"><h3>${esc(r.title)}</h3>${r.rows ? relListHtml(r.rows, 5, r.keys.length > 1 || r.many ? null : r.keys[0], C.cur.post.id) : `<div class="dbox fine">불러오지 못했습니다.</div>`}${none}</div>`;
   }
   function author() {
     const s = S.data?.snapshot;
@@ -1953,13 +1965,13 @@
     return undefined;
   }
 
-  async function openWriter(post) {
+  async function openWriter(post, itemKey) {  // itemKey: 그 워프레임·무기 빌드 쓰기 (빌드 글 아래 [+ ○○ 빌드 쓰기])
     if (!author()) return;
     const edit = !!post?.id;
     const f = $("#writeForm");
     f.reset();
     Object.assign(WR, { id: edit ? post.id : null, item: null, reactor: true, imgsChanged: false, link: edit ? post.link || "" : "",
-      board: edit ? post.board : ["build", "tips", "bug", "give", "idea", "free"].includes(C.board) ? C.board : "qna",
+      board: edit ? post.board : itemKey || C.board === "exalted" ? "build" : ["build", "tips", "bug", "give", "idea", "free"].includes(C.board) ? C.board : "qna",
       others: edit && !post.mine });  // 관리자가 남의 글을 고침
     const note = $("#wAdminNote");
     note.hidden = !WR.others;
@@ -1987,6 +1999,7 @@
     $("#sheetBack").hidden = false;
     document.body.style.overflow = "hidden";
     if (WR.board === "build") await loadModSet();
+    if (!edit && itemKey && BYKEY[itemKey]) { WR.item = itemInfo(BYKEY[itemKey]); clearBuild(); renderWriter(); }
     if (edit && post.board === "build" && post.item_key) {
       const it = BYKEY[post.item_key];
       WR.item = it ? itemInfo(it) : { key: post.item_key, name: post.item_name || post.item_key, slot: post.slot, kind: post.slot, en: post.item_key, wtype: "", maxRank: 30 };
@@ -2547,6 +2560,7 @@
       if (a) {
         const act = a.dataset.act;
         if (act === "edit-post") { if (C.cur?.post) openWriter(C.cur.post); return; }
+        if (act === "rel-write") { openWriter(null, a.dataset.key); return; }
         if (act === "fav") { if (C.cur?.post) favToggle(C.cur.post.id); return; }
         if (act === "reply") { openReply(a); return; }
         if (act === "pair-open") {  // 같이 쓰는 빌드 고르기 열고 닫기

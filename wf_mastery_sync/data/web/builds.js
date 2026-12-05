@@ -62,12 +62,19 @@
   const topKind = (itemSlot) => (itemSlot === "warframe" ? "aura" : itemSlot === "melee" ? "stance" : null);
   const exaltedRow = (key) => (window.WF.items() || []).find((r) => r.key === key && r.slot === "exalted");
   const kindOf = (slot, key) => (slot === "melee" && exaltedRow(key) && !exaltedRow(key).stance ? "melee-x" : slot);
+  const exaltedKeys = () => (window.WF.items() || []).filter((r) => r.slot === "exalted" || r.frame?.key).map((r) => r.key);
   // 워프레임 ↔ 익절 무기 빌드 (컬렉션 행의 exalted·frame 바로 가기): 워프레임 글이면 그 익절 무기들, 익절 무기 글이면 그 워프레임
+  //  write = 아직 빌드가 없을 때 [+ ○○ 빌드 쓰기] (익절 무기는 기본형만 — 프라임도 모드는 같음)
   function relatedOf(key) {
     const row = (window.WF.items() || []).find((r) => r.key === key);
     if (!row) return null;
-    if ((row.exalted || []).length) return { title: "익절 무기 빌드", tag: true, keys: row.exalted.map((x) => x.key), name: row.exalted.map((x) => x.ko).filter((v, i, a) => a.indexOf(v) === i).slice(0, 3).join(" · ") };
-    if (row.frame?.key) return { title: `워프레임 빌드 · ${row.frame.ko}`, keys: [row.frame.key], name: row.frame.ko };
+    if ((row.exalted || []).length) {
+      const base = row.exalted.filter((x) => x.variant === "기본");
+      const write = (base.length ? base : row.exalted).slice(0, 3).map((x) => ({ key: x.key, ko: x.ko }));
+      return { title: `익절 무기 빌드 · ${write.map((x) => x.ko).join(" · ")}`, tag: true, keys: row.exalted.map((x) => x.key),
+        name: write.map((x) => x.ko).join(" · "), write };
+    }
+    if (row.frame?.key) return { title: `워프레임 빌드 · ${row.frame.ko}`, keys: [row.frame.key], name: row.frame.ko, write: [{ key: row.frame.key, ko: row.frame.ko }] };
     return null;
   }
   const relCardHtml = (p, tag, attr = "data-id") => `<button type="button" class="d-build" ${attr}="${esc(p.id)}"><b>${tag && p.item_name ? `<span class="tag">${esc(p.item_name)}</span> ` : ""}${esc(p.title)}</b>
@@ -91,7 +98,9 @@
     const list = rel.posts == null ? `<div class="fine">불러오지 못했습니다.</div>`
       : rel.posts.length ? rel.posts.map((x) => relCardHtml(x, rel.tag)).join("") + (rel.more ? `<div class="fine">더 있습니다 — 목록에서 '${esc(rel.name)}'(으)로 찾아보세요.</div>` : "")
       : `<div class="fine">아직 올라온 빌드가 없습니다.</div>`;
-    return `<div class="d-sec" id="bdRelated"><h3>${esc(rel.title)}</h3><div class="d-builds">${list}</div></div>`;
+    const write = rel.posts && !rel.posts.length && (rel.write || []).length
+      ? `<div class="btn-row">${rel.write.map((x) => `<button type="button" class="btn small" data-rel-write="${esc(x.key)}">+ ${esc(x.ko)} 빌드 쓰기</button>`).join("")}</div>` : "";
+    return `<div class="d-sec" id="bdRelated"><h3>${esc(rel.title)}</h3><div class="d-builds">${list}</div>${write}</div>`;
   }
   // 같이 쓰는 빌드 (설정 v17 post_pairs): 글쓴이가 직접 이어 둔 빌드. 양쪽 글 위쪽에 보임.
   //  둘 중 하나는 내 빌드여야 이을 수 있음 (관리자는 아무 글이나) → 남의 글에서는 내 빌드만 고를 수 있게
@@ -321,8 +330,11 @@
     if (reset) { feed.offset = 0; feed.rows = []; }
     const seq = ++feed.seq;
     if (reset) await loadFavs();  // 게시판을 바꾸면 늦게 온 예전 목록은 버림
-    const qs = new URLSearchParams({ board: feed.board, slot: feed.board === "build" ? feed.slot : "", q: feed.q, sort: feed.sort,
+    // '익절 무기' 칸: 글의 slot 은 모드 종류(근접·주무기…)라서 익절 무기 이름들로 거름 (가루다 탈론즈처럼 워프레임이 정해진 보통 무기도)
+    const exk = feed.board === "build" && feed.slot === "exalted" ? exaltedKeys() : null;
+    const qs = new URLSearchParams({ board: feed.board, slot: feed.board === "build" && !exk ? feed.slot : "", q: feed.q, sort: feed.sort,
       mine: feed.mine ? "1" : "0", fav: feed.fav ? "1" : "0", offset: feed.offset, limit: 30 });
+    if (exk) qs.set("items", exk.join(","));
     const r = await api(`/api/share/posts?${qs}`);
     if (seq !== feed.seq) return;
     if (!r.ok) {
@@ -557,6 +569,12 @@
   async function onPostClick(e) {
     const rel = e.target.closest("#bdRelated .d-build");
     if (rel) { openPost(rel.dataset.id); return; }  // 워프레임 ↔ 익절 무기 빌드
+    const rw = e.target.closest("[data-rel-write]");  // 아직 없을 때: 그 익절 무기(또는 워프레임) 빌드 쓰기
+    if (rw) {
+      const row = (window.WF.items() || []).find((r) => r.key === rw.dataset.relWrite);
+      if (row) { hideModals(); openEditor(row, null, "build"); }
+      return;
+    }
     const pr = e.target.closest("#bdPairs .d-build[data-id]");
     if (pr) { openPost(pr.dataset.id); return; }  // 같이 쓰는 빌드
     const pk = e.target.closest("[data-pair]");

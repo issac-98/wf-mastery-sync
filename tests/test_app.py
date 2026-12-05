@@ -2459,6 +2459,9 @@ def test_favs():
                 both = _call(base, "tok", "/api/share/posts?board=build&items=gara,shattered%20lash,shattered%20lash%20prime&sort=likes")["posts"]
                 assert sorted(p["id"] for p in both) == sorted([gid, lid])
                 assert share.list_posts(items=['x"y']) == {"posts": [], "more": False}  # 이상한 이름은 안 보냄
+                # 목록 '익절 무기' 칸 (2.22.1): 익절 무기 이름 35개쯤을 한 번에 — 20개 넘어도 뒤쪽 이름까지 들어가야 함
+                many = [f"filler {i}" for i in range(40)] + ["shattered lash"]
+                assert [p["id"] for p in share.list_posts(board="build", items=many)["posts"]] == [lid]
                 _call(base, "tok", "/api/favs", {"id": ids[0], "on": False})
                 assert _call(base, "tok", "/api/favs")["ids"] == [ids[2]]
             finally:

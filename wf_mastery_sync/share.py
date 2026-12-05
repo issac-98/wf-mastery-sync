@@ -556,7 +556,7 @@ def _mark(rows: list[dict]) -> None:
 def list_posts(board: str | None = None, item: str | None = None, slot: str | None = None, q: str | None = None,
                sort: str = "new", mine: bool = False, limit: int = 30, offset: int = 0,
                ids: list[str] | None = None, items: list[str] | None = None) -> dict:
-    """ids = 이 글들만 (즐겨찾기, 최대 150개), items = 이 워프레임·무기들 글 (워프레임 + 익절 무기 빌드 같이 보기, 20개까지)"""
+    """ids = 이 글들만 (즐겨찾기, 최대 150개), items = 이 워프레임·무기들 글 (워프레임 + 익절 무기 빌드 같이 보기, 목록의 '익절 무기' 칸, 60개까지)"""
     order = "likes.desc,created_at.desc" if sort == "likes" else "created_at.desc"
     params = {"select": POST_COLS, "limit": str(max(1, min(60, limit)) + 1), "offset": str(max(0, offset)),
               "order": order if item or items or mine or ids is not None else "pinned.desc," + order}
@@ -568,7 +568,7 @@ def list_posts(board: str | None = None, item: str | None = None, slot: str | No
     if board in BOARDS:
         params["board"] = "eq." + board
     if items:
-        keys = [k.strip().lower() for k in items if k and k.strip() and '"' not in k and "\\" not in k][:20]
+        keys = [k.strip().lower() for k in items if k and k.strip() and '"' not in k and "\\" not in k][:60]
         if not keys:
             return {"posts": [], "more": False}
         params["item_key"] = "in.(" + ",".join(f'"{k}"' for k in keys) + ")"
