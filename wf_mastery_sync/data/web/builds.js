@@ -19,7 +19,16 @@
   const SLOT_NAME = { aura: "오라", stance: "스탠스", exilus: "엑실러스", arc0: "아케인", arc1: "아케인" };
   let ST = null;          // {enabled, me:{id, author:{name,mr}|null, mode:"pc"|"account"}, admin}
   let MODS = null;        // {mods, arcanes, shards}
-  const feed = { board: "", slot: "", q: "", sort: "new", mine: false, fav: false, offset: 0, rows: [], seq: 0 };
+  const feed = { mode: "community", cboard: "", board: "", slot: "", q: "", sort: "new", mine: false, fav: false, offset: 0, rows: [], seq: 0 };
+  // 맨 위 탭 '빌드' = 빌드 게시판만 (종류 칸), '커뮤니티' = 빌드를 뺀 나머지 게시판 (전체 = 빌드 빼고 모두, 서버에는 board=-build)
+  function setMode(m) {
+    feed.mode = m === "build" ? "build" : "community";
+    feed.board = feed.mode === "build" ? "build" : feed.cboard;
+    $("#bBoard").hidden = feed.mode === "build";
+    $("#bSlot").hidden = feed.mode !== "build";
+    $("#bHead").innerHTML = feed.mode === "build" ? "빌드 <small>워프레임 · 무기 · 익절 무기 · 동반자 · 아크</small>"
+      : "커뮤니티 <small>질문·답변 · 공략·팁 · 나눔 · 자유 · 건의함 · 버그 신고</small>";
+  }
   const FAV = new Set();  // 즐겨찾기한 글 (favs.py, 여러 PC에서 쓰기를 켜면 휴대폰과 맞춤)
   async function loadFavs() {
     const r = await api("/api/favs");
@@ -170,6 +179,62 @@
     return !isTop;
   }
 
+  // ------------------------------------------------------------------ 리벤 추천 옵션 (2.24.0)
+  //  리벤 모드 칸의 rv = {p: [좋은 옵션], n: [괜찮은 마이너스]} (마켓 리벤 옵션 slug, data/riven_attrs.json).
+  //  글쓰기에서 옵션을 누를 때마다 + → − → 빼기. PC builds.js ↔ 휴대폰 docs/app.js 같은 규칙 (저장 정리는 share.py clean_payload)
+  const RV_MAX = { p: 4, n: 2 };
+  const RV_SLUG = /^[a-z_/]{1,60}$/;
+  const RV_FIRST = ["critical_chance", "critical_damage", "multishot", "base_damage_/_melee_damage", "status_chance", "fire_rate_/_attack_speed",
+    "range", "toxin_damage", "heat_damage", "cold_damage", "electric_damage", "slash_damage", "impact_damage", "puncture_damage"];
+  const isRiven = (e) => e?.n === "Riven Mod";
+  function rivenType(slot, wtype) {  // 마켓 리벤 옵션의 무기 종류
+    if (slot === "melee" || slot === "melee-x") return "melee";
+    if (slot === "archweapon") return "archgun";
+    if (slot === "secondary") return "pistol";
+    if (slot === "primary" || slot === "companion_weapon") return /산탄/.test(wtype || "") ? "shotgun" : "rifle";
+    return "";
+  }
+  function rvTidy(rv) {  // 모양만 정리 (모르는 옵션도 그대로: 새 옵션이 생겨도 지우지 않게)
+    if (!rv || typeof rv !== "object") return null;
+    const seen = new Set(), out = { p: [], n: [] };
+    for (const side of ["p", "n"]) {
+      for (const s of Array.isArray(rv[side]) ? rv[side] : []) {
+        if (typeof s === "string" && RV_SLUG.test(s) && !seen.has(s) && out[side].length < RV_MAX[side]) { seen.add(s); out[side].push(s); }
+      }
+    }
+    return out.p.length || out.n.length ? out : null;
+  }
+  function rvChoices(attrs, type) {
+    const all = Object.keys(attrs || {}).filter((s) => { const ex = attrs[s][2] || ""; return !ex || ex.split(",").includes(type); });
+    const rank = (s) => { const i = RV_FIRST.indexOf(s); return i < 0 ? 99 : i; };
+    return all.sort((a, b) => rank(a) - rank(b) || (attrs[a][0] < attrs[b][0] ? -1 : attrs[a][0] > attrs[b][0] ? 1 : 0));
+  }
+  function rvNext(rv, slug, attrs) {  // 누를 때마다: 없음 → + → − → 없음 (+만·−만 되는 옵션, 꽉 찬 쪽은 건너뜀)
+    const cur = rvTidy(rv) || { p: [], n: [] };
+    const st = cur.p.includes(slug) ? "p" : cur.n.includes(slug) ? "n" : "";
+    const flag = attrs?.[slug]?.[3] || "";
+    const okP = flag !== "-" && cur.p.length < RV_MAX.p, okN = flag !== "+" && cur.n.length < RV_MAX.n;
+    const next = st === "" ? (okP ? "p" : okN ? "n" : "") : st === "p" ? (okN ? "n" : "") : "";
+    const out = { p: cur.p.filter((s) => s !== slug), n: cur.n.filter((s) => s !== slug) };
+    if (next) out[next].push(slug);
+    return rvTidy(out);
+  }
+  const rvName = (attrs, s) => attrs?.[s]?.[0] || s.replace(/_/g, " ");
+  function rvEditHtml(rv, attrs, type) {
+    const cur = rvTidy(rv) || { p: [], n: [] };
+    const chips = rvChoices(attrs, type).map((s) => {
+      const st = cur.p.includes(s) ? "p" : cur.n.includes(s) ? "n" : "";
+      return `<button type="button" class="rv-chip ${st}" data-rv="${esc(s)}" aria-pressed="${!!st}">${st === "p" ? "+ " : st === "n" ? "− " : ""}${esc(rvName(attrs, s))}</button>`;
+    }).join("");
+    return `<div class="rv-head"><b>리벤 추천 옵션</b> <span class="fine">누를 때마다 <b class="rv-p">+ 좋은 옵션</b> → <b class="rv-n">− 괜찮은 마이너스</b> → 빼기 (+ ${RV_MAX.p}개, − ${RV_MAX.n}개까지)</span></div>
+      <div class="rv-chips">${chips || `<span class="fine">옵션 목록을 불러오지 못했습니다.</span>`}</div>`;
+  }
+  function rvViewHtml(rv, attrs) {
+    const cur = rvTidy(rv);
+    if (!cur) return "";
+    return `<div class="rv-rec"><span class="rv-t">리벤 추천</span>${cur.p.map((s) => `<span class="rv-chip p">+ ${esc(rvName(attrs, s))}</span>`).join("")}${cur.n.map((s) => `<span class="rv-chip n">− ${esc(rvName(attrs, s))}</span>`).join("")}</div>`;
+  }
+
   // 글의 mods 목록 → 칸. 예전 글(칸 정보 없음)은 오라·스탠스는 맨 위, 나머지는 차례대로.
   function toSlots(mods, itemSlot) {
     const keys = slotKeys(itemSlot);
@@ -178,7 +243,7 @@
     for (const m of mods || []) {
       const k = m.s === undefined || m.s === null ? null : String(m.s);
       if (k !== null && keys.includes(k) && !slots[k]) {
-        slots[k] = { n: m.n, r: m.r };
+        slots[k] = { n: m.n, r: m.r, ...(m.rv ? { rv: m.rv } : {}) };
         if (m.sp) pol[k] = m.sp;
       } else rest.push(m);
     }
@@ -187,7 +252,7 @@
       let k = null;
       if (top && d && fits(top, d) && !slots[top]) k = top;
       else if (!(d?.a || d?.g === "stance")) k = normalKeys(itemSlot).find((x) => !slots[x]) || (!PLAIN.has(itemSlot) && !slots.exilus && d?.x ? "exilus" : null);
-      if (k) { slots[k] = { n: m.n, r: m.r }; if (m.sp) pol[k] = m.sp; } else extra.push(m);
+      if (k) { slots[k] = { n: m.n, r: m.r, ...(m.rv ? { rv: m.rv } : {}) }; if (m.sp) pol[k] = m.sp; } else extra.push(m);
     }
     return { slots, pol, extra };
   }
@@ -197,6 +262,8 @@
       const e = { n: slots[k].n, s: /^\d$/.test(k) ? Number(k) : k };
       if (slots[k].r !== undefined && slots[k].r !== null) e.r = slots[k].r;
       if (pol[k]) e.sp = pol[k];
+      const rv = isRiven(slots[k]) ? rvTidy(slots[k].rv) : null;
+      if (rv) e.rv = rv;  // 리벤 추천 옵션
       return e;
     });
   }
@@ -332,7 +399,7 @@
     if (reset) await loadFavs();  // 게시판을 바꾸면 늦게 온 예전 목록은 버림
     // '익절 무기' 칸: 글의 slot 은 모드 종류(근접·주무기…)라서 익절 무기 이름들로 거름 (가루다 탈론즈처럼 워프레임이 정해진 보통 무기도)
     const exk = feed.board === "build" && feed.slot === "exalted" ? exaltedKeys() : null;
-    const qs = new URLSearchParams({ board: feed.board, slot: feed.board === "build" && !exk ? feed.slot : "", q: feed.q, sort: feed.sort,
+    const qs = new URLSearchParams({ board: feed.mode === "community" && !feed.board ? "-build" : feed.board, slot: feed.board === "build" && !exk ? feed.slot : "", q: feed.q, sort: feed.sort,
       mine: feed.mine ? "1" : "0", fav: feed.fav ? "1" : "0", offset: feed.offset, limit: 30 });
     if (exk) qs.set("items", exk.join(","));
     const r = await api(`/api/share/posts?${qs}`);
@@ -505,6 +572,7 @@
       board = `<div class="d-sec"><h3>모드 ${keys.length + b.extra.length}개${arcs.length ? ` · 아케인 ${arcs.length}개` : ""}</h3>
         ${keys.length ? `<div class="capbar">${capHtml(cap, false)}</div>` : ""}
         <div class="slotboard view">${boardHtml(b.slots, b.pol, arcs, kind, false, null)}</div>
+        ${rvViewHtml(Object.values(b.slots).find((x) => isRiven(x) && x.rv)?.rv, MODS?.rivenAttrs)}
         ${b.extra.length ? `<div class="fine">칸에 다 못 들어간 모드: ${b.extra.map((m) => esc(modByName(m.n)?.k || m.n)).join(", ")}</div>` : ""}
         ${effects.length ? `<details class="effects"><summary>모드·아케인 효과 보기</summary><ul>${effects.map((e) => `<li><b>${esc(e.k)}</b> ${esc(e.s)}</li>`).join("")}</ul></details>` : ""}</div>`;
     }
@@ -828,7 +896,7 @@
       f.link.value = post.link || "";
       f.body.value = post.body || "";
     } else {
-      edit = { board: board || (feed.board || "build"), item: itemRow ? itemInfo(itemRow) : null, reactor: true,
+      edit = { board: board || feed.board || (feed.mode === "build" ? "build" : "qna"), item: itemRow ? itemInfo(itemRow) : null, reactor: true,
         images: [], imagesChanged: false };
       clearBuild();
     }
@@ -921,6 +989,7 @@
       $("#beModCount").textContent = "";
       $("#beSlotPick").hidden = true;
       $("#beHowto").hidden = true;
+      $("#beRiven").hidden = true;
       return;
     }
     const keys = slotKeys(it.kind);
@@ -931,6 +1000,9 @@
     $("#beHowto").innerHTML = edit.extra.length
       ? `<span class="warn-text">예전에 올린 모드 중 ${edit.extra.map((m) => esc(modByName(m.n)?.k || m.n)).join(", ")}${josa(modByName(edit.extra[edit.extra.length - 1].n)?.k || edit.extra[edit.extra.length - 1].n, "은/는")} 칸이 모자라 저장할 때 빠집니다.</span>`
       : "칸을 누르면 그 칸에 맞는 모드만 보입니다. 칸 왼쪽 위 동그라미로 극성(포르마)을 정하고, 모드를 끌어다 놓으면 칸을 바꿉니다.";
+    const rk = keys.find((k) => isRiven(edit.slots[k]));  // 리벤 모드를 넣으면 추천 옵션 고르기
+    $("#beRiven").hidden = !rk;
+    $("#beRiven").innerHTML = rk ? rvEditHtml(edit.slots[rk].rv, MODS?.rivenAttrs, rivenType(it.slot, it.wtype)) : "";
   }
 
   function pickList(listEl, rows, render) {
@@ -1164,6 +1236,16 @@
       }
       if (slotEl && !slotEl.classList.contains("spacer")) openPick(slotEl.dataset.k);
       return undefined;
+    });
+    // 리벤 추천 옵션: 누를 때마다 + → − → 빼기
+    $("#beRiven").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-rv]");
+      const rk = b && edit?.item ? slotKeys(edit.item.kind).find((k) => isRiven(edit.slots[k])) : null;
+      if (!rk) return;
+      const rv = rvNext(edit.slots[rk].rv, b.dataset.rv, MODS?.rivenAttrs);
+      if (rv) edit.slots[rk].rv = rv; else delete edit.slots[rk].rv;
+      renderSlots();
+      $(`#beRiven [data-rv="${CSS.escape(b.dataset.rv)}"]`)?.focus();
     });
     // 칸에서 Enter/Space = 고르기, Delete = 빼기
     $("#beSlots").addEventListener("keydown", (e) => {
@@ -1531,9 +1613,8 @@
     $("#bBoard").onclick = (e) => {
       const b = e.target.closest("button");
       if (!b) return;
-      feed.board = b.dataset.v;
+      feed.board = feed.cboard = b.dataset.v;
       $$("#bBoard button").forEach((x) => x.classList.toggle("on", x === b));
-      $("#bSlot").hidden = feed.board !== "build";
       loadFeed(true);
     };
     $("#bSlot").onclick = (e) => {
@@ -1613,7 +1694,7 @@
       }
       focusSeq = d.focus ?? focusSeq;
     });
-    window.WF.onReported = () => { if (!feed.board || feed.board === "bug") loadFeed(true); };  // 버그 신고를 올리면 목록 새로
+    window.WF.onReported = () => { if (feed.mode === "community" && (!feed.board || feed.board === "bug")) loadFeed(true); };  // 버그 신고를 올리면 목록 새로
     document.addEventListener("keydown", (e) => {  // Esc: 크게 본 이미지만 닫기 (글 창은 그대로)
       if (e.key === "Escape" && !$("#lightbox").hidden) { $("#lightbox").hidden = true; e.stopImmediatePropagation(); e.preventDefault(); }
       else if (e.key === "Escape" && !$("#notifyPanel").hidden) { openNotify(false); e.stopImmediatePropagation(); e.preventDefault(); }
@@ -1622,6 +1703,6 @@
 
   bind();
   loadNotify();
-  document.addEventListener("wf:view", (e) => { if (e.detail === "builds") { loadFeed(true); loadNotify(true); } });
-  if (!$("#view-builds").hidden) loadFeed(true);
+  document.addEventListener("wf:view", (e) => { if (e.detail === "builds" || e.detail === "build") { setMode(e.detail); loadFeed(true); loadNotify(true); } });
+  if (!$("#view-builds").hidden) { setMode($('#tabs button.on')?.dataset.view); loadFeed(true); }
 })();

@@ -85,16 +85,16 @@
 <!-- 커뮤니티 -->
 <main class="view" id="view-community" hidden>
   <div class="chips" id="boardChips" role="tablist" aria-label="게시판">
-    <button type="button" data-b="" class="on">전체</button>
+    <button type="button" data-b="build" data-m="build" hidden>전체 빌드</button>
+    <button type="button" data-b="exalted" data-m="build" hidden>익절 무기 빌드</button>
+    <button type="button" data-b="" data-m="community" class="on">전체</button>
     <button type="button" data-b="fav">★ 즐겨찾기</button>
-    <button type="button" data-b="build">빌드</button>
-    <button type="button" data-b="exalted">익절 무기 빌드</button>
-    <button type="button" data-b="qna">질문·답변</button>
-    <button type="button" data-b="tips">공략·팁</button>
-    <button type="button" data-b="give">나눔</button>
-    <button type="button" data-b="free">자유</button>
-    <button type="button" data-b="idea">건의함</button>
-    <button type="button" data-b="bug">버그 신고</button>
+    <button type="button" data-b="qna" data-m="community">질문·답변</button>
+    <button type="button" data-b="tips" data-m="community">공략·팁</button>
+    <button type="button" data-b="give" data-m="community">나눔</button>
+    <button type="button" data-b="free" data-m="community">자유</button>
+    <button type="button" data-b="idea" data-m="community">건의함</button>
+    <button type="button" data-b="bug" data-m="community">버그 신고</button>
   </div>
   <div class="tools row">
     <input id="postQ" type="search" placeholder="제목·내용·이름으로 찾기" autocomplete="off">
@@ -156,7 +156,8 @@
       <div class="field" id="wModsField" hidden><span>모드 <span class="fine" id="wModN"></span></span>
         <div class="ms-grid" id="wSlots"></div>
         <div id="wCap"></div>
-        <p class="fine" id="wHowto">칸을 누르면 그 칸에 맞는 모드만 보입니다. 극성(포르마)·랭크도 거기서 바꿉니다.</p></div>
+        <p class="fine" id="wHowto">칸을 누르면 그 칸에 맞는 모드만 보입니다. 극성(포르마)·랭크도 거기서 바꿉니다.</p>
+        <div class="rv-box" id="wRiven" hidden></div></div>
       <div class="field" id="wShardField" hidden><span>집정관 샤드</span><div id="wShards"></div></div>
       <div class="w-two">
         <label class="field">포르마<input name="forma" type="number" inputmode="numeric" min="0" max="99" value="0"></label>
@@ -204,6 +205,7 @@
 
 <nav class="tabbar" id="tabbar" hidden>
   <button type="button" data-view="collection" class="on"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h7v6H4zM13 5h7v6h-7zM4 13h7v6H4zM13 13h7v6h-7z"/></svg>컬렉션</button>
+  <button type="button" data-view="build"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5a4 4 0 0 0-5 5L4 16l4 4 5.5-5.5a4 4 0 0 0 5-5l-2.5 2.5-2.5-.5-.5-2.5z"/></svg>빌드</button>
   <button type="button" data-view="world"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4c2.5 2.5 2.5 13.5 0 16M12 4c-2.5 2.5-2.5 13.5 0 16"/></svg>월드</button>
   <button type="button" data-view="community"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14v9H9l-4 3z"/></svg>커뮤니티<span class="n alert" id="commN" hidden></span></button>
   <button type="button" data-view="chores"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/></svg>숙제<span class="n" id="choreN" hidden></span></button>

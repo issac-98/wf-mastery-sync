@@ -349,13 +349,27 @@
     const h = Math.round(m / 60);
     return h < 48 ? `${h}시간 전` : `${Math.round(h / 24)}일 전`;
   }
+  // 맨 아래 탭 '빌드'와 '커뮤니티'는 같은 화면 (ui.view = "community"), C.mode 로 게시판을 나눔 (PC builds.js setMode 와 같게):
+  // 빌드 = 빌드 게시판만 (전체 빌드·익절 무기 빌드·즐겨찾기), 커뮤니티 = 빌드를 뺀 나머지 (전체 = board=neq.build)
+  function setMode(m, load = true) {
+    m = m === "build" ? "build" : "community";
+    $$("#boardChips [data-m]").forEach((b) => { b.hidden = b.dataset.m !== m; });
+    if (C.mode === m) return;
+    C.boards[C.mode] = C.board;
+    C.mode = m;
+    C.board = C.boards[m];
+    if (load) loadPosts(true);
+  }
+  const curTab = () => (ui.view === "community" && C.mode === "build" ? "build" : ui.view);
   function setView(v) {
+    if (v === "build" || v === "community") setMode(v);
+    if (v === "build") v = "community";
     ui.view = v;
     if (v === "world" && (!W.loaded || Date.now() - W.at > 5 * 60000)) loadWorld();
     if (v === "community" && !C.posts.length && !C.loading) loadPosts(true);
     if (v === "community") nPoll(false);
     $$(".view").forEach((el) => (el.hidden = el.id !== `view-${v}`));
-    $$("#tabbar button").forEach((b) => b.classList.toggle("on", b.dataset.view === v));
+    $$("#tabbar button").forEach((b) => b.classList.toggle("on", b.dataset.view === curTab()));
     render();
     window.scrollTo(0, 0);
   }
@@ -1210,7 +1224,7 @@
   const editText = (changes) => (Array.isArray(changes) ? changes : [])
     .map((c) => `${EDIT_F[c.f] || esc(c.f)} ${EDIT_OP[c.op] || "변경"}`).join(", ");
   const POL = { mad: "V", vaz: "D", nar: "—", zen: "Z", una: "Ω", pen: "Y", umb: "U", any: "✱", uni: "✱", aur: "✱" };
-  const C = { board: "", q: "", sort: "new", posts: [], more: false, loading: false, myId: "", admin: null, cur: null, mods: null, imgs: [], srcs: [] };
+  const C = { mode: "community", boards: { build: "build", community: "" }, board: "", q: "", sort: "new", posts: [], more: false, loading: false, myId: "", admin: null, cur: null, mods: null, imgs: [], srcs: [] };
   async function rest(path, params) {
     const qs = new URLSearchParams(params).toString().replace(/%2C/g, ",").replace(/%28/g, "(").replace(/%29/g, ")").replace(/%2A/g, "*");
     let r;
@@ -1239,12 +1253,14 @@
       const ids = favIds().slice(0, 150);
       if (!ids.length) { C.loading = false; C.posts = []; C.error = ""; if (ui.view === "community") renderPosts(); return; }
       params.id = `in.(${ids.join(",")})`;
+      params.board = C.mode === "build" ? "eq.build" : "neq.build";
       params.order = order;
     } else if (C.board === "exalted") {  // 익절 무기 빌드 (글 slot 은 모드 종류라서 이름으로, PC builds.js '익절 무기' 칸과 같게)
       params.board = "eq.build";
       params.item_key = `in.(${ITEMS.filter((it) => it.s === "exalted" || it.fr?.[0]).map((it) => `"${String(it.k).replace(/["\\]/g, "")}"`).join(",")})`;
       params.order = order;
     } else if (C.board) params.board = "eq." + C.board;
+    else params.board = "neq.build";  // 커뮤니티 '전체' (빌드는 '빌드' 탭에)
     const w = String(C.q || "").replace(/[,()*:."'\\%]/g, " ").trim().split(/\s+/)[0];
     if (w) params.or = `(title.ilike.*${w.slice(0, 30)}*,item_name.ilike.*${w.slice(0, 30)}*,author.ilike.*${w.slice(0, 30)}*,body.ilike.*${w.slice(0, 30)}*)`;
     try {
@@ -1343,6 +1359,7 @@
       return `<span class="shard"><i style="--c:${esc(c.hex || "#888")}"></i>${esc(st?.name || c.name || "")} ${esc(st?.v?.[s.t ? 1 : 0] || "")}${s.t ? " (타우포지드)" : ""}</span>`;
     }).join("");
     return `<h3>모드 ${mods.length}개${p.forma ? ` · 포르마 ${p.forma}` : ""}</h3><div class="mgrid">${sorted.map(cell).join("")}${arcs}</div>
+      ${rvViewHtml(mods.find((m) => isRiven(m) && m.rv)?.rv, RV_ATTRS)}
       ${shards ? `<h3>집정관 샤드</h3><div class="shards">${shards}</div>` : ""}`;
   }
   async function openPost(id) {
@@ -1375,6 +1392,7 @@
       C.pick = { open: false, q: "", rows: null, seq: 0 };
       nSaw(p, comments, edits);
       const md = p.board === "build" ? await modsData().catch(() => null) : null;
+      if (p.board === "build" && (p.mods || []).some((m) => isRiven(m) && m.rv)) await rvAttrs();  // 리벤 추천 옵션 이름
       renderPost(md);
       const rel = p.board === "build" ? relatedOf(p.item_key) : null;  // 워프레임 ↔ 익절 무기 빌드
       if (rel) {
@@ -1804,13 +1822,72 @@
     if (k === "exilus") return !!d.x && !isTop;
     return !isTop;
   }
+  // ------------------------------------------------------------------ 리벤 추천 옵션 (2.24.0)
+  //  리벤 모드 칸의 rv = {p: [좋은 옵션], n: [괜찮은 마이너스]} (마켓 리벤 옵션 slug, data/riven_attrs.json).
+  //  글쓰기에서 옵션을 누를 때마다 + → − → 빼기. PC builds.js ↔ 휴대폰 docs/app.js 같은 규칙 (저장 정리는 share.py clean_payload)
+  const RV_MAX = { p: 4, n: 2 };
+  const RV_SLUG = /^[a-z_/]{1,60}$/;
+  const RV_FIRST = ["critical_chance", "critical_damage", "multishot", "base_damage_/_melee_damage", "status_chance", "fire_rate_/_attack_speed",
+    "range", "toxin_damage", "heat_damage", "cold_damage", "electric_damage", "slash_damage", "impact_damage", "puncture_damage"];
+  const isRiven = (e) => e?.n === "Riven Mod";
+  function rivenType(slot, wtype) {  // 마켓 리벤 옵션의 무기 종류
+    if (slot === "melee" || slot === "melee-x") return "melee";
+    if (slot === "archweapon") return "archgun";
+    if (slot === "secondary") return "pistol";
+    if (slot === "primary" || slot === "companion_weapon") return /산탄/.test(wtype || "") ? "shotgun" : "rifle";
+    return "";
+  }
+  function rvTidy(rv) {  // 모양만 정리 (모르는 옵션도 그대로: 새 옵션이 생겨도 지우지 않게)
+    if (!rv || typeof rv !== "object") return null;
+    const seen = new Set(), out = { p: [], n: [] };
+    for (const side of ["p", "n"]) {
+      for (const s of Array.isArray(rv[side]) ? rv[side] : []) {
+        if (typeof s === "string" && RV_SLUG.test(s) && !seen.has(s) && out[side].length < RV_MAX[side]) { seen.add(s); out[side].push(s); }
+      }
+    }
+    return out.p.length || out.n.length ? out : null;
+  }
+  function rvChoices(attrs, type) {
+    const all = Object.keys(attrs || {}).filter((s) => { const ex = attrs[s][2] || ""; return !ex || ex.split(",").includes(type); });
+    const rank = (s) => { const i = RV_FIRST.indexOf(s); return i < 0 ? 99 : i; };
+    return all.sort((a, b) => rank(a) - rank(b) || (attrs[a][0] < attrs[b][0] ? -1 : attrs[a][0] > attrs[b][0] ? 1 : 0));
+  }
+  function rvNext(rv, slug, attrs) {  // 누를 때마다: 없음 → + → − → 없음 (+만·−만 되는 옵션, 꽉 찬 쪽은 건너뜀)
+    const cur = rvTidy(rv) || { p: [], n: [] };
+    const st = cur.p.includes(slug) ? "p" : cur.n.includes(slug) ? "n" : "";
+    const flag = attrs?.[slug]?.[3] || "";
+    const okP = flag !== "-" && cur.p.length < RV_MAX.p, okN = flag !== "+" && cur.n.length < RV_MAX.n;
+    const next = st === "" ? (okP ? "p" : okN ? "n" : "") : st === "p" ? (okN ? "n" : "") : "";
+    const out = { p: cur.p.filter((s) => s !== slug), n: cur.n.filter((s) => s !== slug) };
+    if (next) out[next].push(slug);
+    return rvTidy(out);
+  }
+  const rvName = (attrs, s) => attrs?.[s]?.[0] || s.replace(/_/g, " ");
+  function rvEditHtml(rv, attrs, type) {
+    const cur = rvTidy(rv) || { p: [], n: [] };
+    const chips = rvChoices(attrs, type).map((s) => {
+      const st = cur.p.includes(s) ? "p" : cur.n.includes(s) ? "n" : "";
+      return `<button type="button" class="rv-chip ${st}" data-rv="${esc(s)}" aria-pressed="${!!st}">${st === "p" ? "+ " : st === "n" ? "− " : ""}${esc(rvName(attrs, s))}</button>`;
+    }).join("");
+    return `<div class="rv-head"><b>리벤 추천 옵션</b> <span class="fine">누를 때마다 <b class="rv-p">+ 좋은 옵션</b> → <b class="rv-n">− 괜찮은 마이너스</b> → 빼기 (+ ${RV_MAX.p}개, − ${RV_MAX.n}개까지)</span></div>
+      <div class="rv-chips">${chips || `<span class="fine">옵션 목록을 불러오지 못했습니다.</span>`}</div>`;
+  }
+  function rvViewHtml(rv, attrs) {
+    const cur = rvTidy(rv);
+    if (!cur) return "";
+    return `<div class="rv-rec"><span class="rv-t">리벤 추천</span>${cur.p.map((s) => `<span class="rv-chip p">+ ${esc(rvName(attrs, s))}</span>`).join("")}${cur.n.map((s) => `<span class="rv-chip n">− ${esc(rvName(attrs, s))}</span>`).join("")}</div>`;
+  }
+  async function rvAttrs() {  // 리벤 옵션 이름·종류 (리벤 시세와 같은 data/riven_attrs.json)
+    if (!RV_ATTRS) RV_ATTRS = await fetch("data/riven_attrs.json").then((x) => x.json()).catch(() => ({})) || {};
+    return RV_ATTRS;
+  }
   function toSlots(mods, sl) {  // 글의 mods → 칸. 예전 글(칸 정보 없음)은 오라·스탠스는 맨 위, 나머지는 차례대로
     const keys = slotKeys(sl), top = topKind(sl);
     const slots = {}, pol = {}, extra = [], rest = [];
     for (const m of mods || []) {
       const k = m.s === undefined || m.s === null ? null : String(m.s);
       if (k !== null && keys.includes(k) && !slots[k]) {
-        slots[k] = { n: m.n, r: m.r };
+        slots[k] = { n: m.n, r: m.r, ...(m.rv ? { rv: m.rv } : {}) };
         if (m.sp) pol[k] = m.sp;
       } else rest.push(m);
     }
@@ -1819,7 +1896,7 @@
       let k = null;
       if (top && d && fits(top, d) && !slots[top]) k = top;
       else if (!(d?.a || d?.g === "stance")) k = normalKeys(sl).find((x) => !slots[x]) || (!PLAIN.has(sl) && !slots.exilus && d?.x ? "exilus" : null);
-      if (k) { slots[k] = { n: m.n, r: m.r }; if (m.sp) pol[k] = m.sp; } else extra.push(m);
+      if (k) { slots[k] = { n: m.n, r: m.r, ...(m.rv ? { rv: m.rv } : {}) }; if (m.sp) pol[k] = m.sp; } else extra.push(m);
     }
     return { slots, pol, extra };
   }
@@ -1828,6 +1905,8 @@
       const e = { n: slots[k].n, s: /^\d$/.test(k) ? Number(k) : k };
       if (slots[k].r !== undefined && slots[k].r !== null) e.r = Math.max(0, Math.min(10, Math.floor(Number(slots[k].r) || 0)));
       if (pol[k]) e.sp = pol[k];
+      const rv = isRiven(slots[k]) ? rvTidy(slots[k].rv) : null;
+      if (rv) e.rv = rv;  // 리벤 추천 옵션
       return e;
     });
   }
@@ -1943,6 +2022,10 @@
     $("#wHowto").innerHTML = WR.extra.length
       ? `<span class="warn-t">예전에 올린 모드 중 ${WR.extra.map((m) => esc(modBy(m.n)?.k || m.n)).join(", ")}: 칸이 모자라 저장할 때 빠집니다.</span>`
       : "칸을 누르면 그 칸에 맞는 모드만 보입니다. 극성(포르마)·랭크도 거기서 바꿉니다.";
+    const rk = keys.find((k) => isRiven(WR.slots[k]));  // 리벤 모드를 넣으면 추천 옵션 고르기
+    $("#wRiven").hidden = !rk;
+    $("#wRiven").innerHTML = rk ? rvEditHtml(WR.slots[rk].rv, RV_ATTRS, rivenType(it.slot, it.wtype)) : "";
+    if (rk && !RV_ATTRS) rvAttrs().then(() => { if (WR.item === it) renderBuild(); });
     if (it.slot === "warframe") renderShards();
   }
   function renderShards() {
@@ -2075,7 +2158,7 @@
     const f = $("#writeForm");
     f.reset();
     Object.assign(WR, { id: edit ? post.id : null, item: null, reactor: true, imgsChanged: false, link: edit ? post.link || "" : "",
-      board: edit ? post.board : itemKey || C.board === "exalted" ? "build" : ["build", "tips", "bug", "give", "idea", "free"].includes(C.board) ? C.board : "qna",
+      board: edit ? post.board : itemKey || C.mode === "build" ? "build" : ["tips", "bug", "give", "idea", "free"].includes(C.board) ? C.board : "qna",
       others: edit && !post.mine });  // 관리자가 남의 글을 고침
     const note = $("#wAdminNote");
     note.hidden = !WR.others;
@@ -2174,7 +2257,12 @@
           await rpc("wf_set_images", { p_id: id, p_secret: LOGIN.secret, p_images: C.imgs.map(imgPart) });
         } catch (err) { toast(`글은 ${edit ? "수정했" : "올렸"}지만 사진을 못 넣었습니다: ${esc(err.message)}`, "warn", 6000); }
       }
-      if (!edit) C.board = WR.board;
+      if (!edit) {  // 올린 게시판 목록으로 (빌드면 '빌드' 탭)
+        setMode(WR.board, false);
+        if (WR.board !== "build") C.board = WR.board;
+        else if (C.board === "fav") C.board = "build";
+        $$("#tabbar button").forEach((b) => b.classList.toggle("on", b.dataset.view === curTab()));
+      }
       closeWriter();
       toast(edit ? "글을 수정했습니다." : "글을 올렸습니다!", "ok");
       await loadPosts(true);
@@ -2233,6 +2321,15 @@
     $("#wItemSlot").addEventListener("change", () => { renderItemFilters(); searchItems($("#wItemQ").value); });
     $("#wItemType").addEventListener("change", () => searchItems($("#wItemQ").value));
     $("#wBuild").addEventListener("click", (e) => {
+      const rvb = e.target.closest("#wRiven [data-rv]");  // 리벤 추천 옵션: 누를 때마다 + → − → 빼기
+      if (rvb) {
+        const rk = WR.item ? slotKeys(WR.item.kind).find((k) => isRiven(WR.slots[k])) : null;
+        if (!rk) return;
+        const rv = rvNext(WR.slots[rk].rv, rvb.dataset.rv, RV_ATTRS);
+        if (rv) WR.slots[rk].rv = rv; else delete WR.slots[rk].rv;
+        renderBuild();
+        return;
+      }
       const pick = e.target.closest("[data-witem]");
       if (pick) {
         const it = BYKEY[pick.dataset.witem];
@@ -2637,7 +2734,7 @@
     $("#bellBtn").hidden = false;
     const cache = store.get("wfm.cache");
     if (cache?.data && !S.data) { S.data = normalize(cache.data); S.rev = Number(cache.rev || 0); }
-    setView(ui.view === "login" ? "collection" : ui.view);
+    setView(ui.view === "login" ? "collection" : curTab());
     load().then(() => nPoll(true));
     pushCheck();
   }

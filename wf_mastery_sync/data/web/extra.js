@@ -36,7 +36,7 @@
   function setView(v) {
     view = v;
     $$("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.view === v));
-    $$(".view").forEach((el) => (el.hidden = el.id !== `view-${v}`));
+    $$(".view").forEach((el) => (el.hidden = el.id !== `view-${v === "build" ? "builds" : v}`));  // 빌드·커뮤니티는 같은 화면 (builds.js 가 나눔)
     $("#syncBtn").hidden = v !== "collection";
     store.set("wfms.view", v);
     if (v === "world") loadWorld(false);
@@ -852,5 +852,5 @@
   setTimeout(checkUpdate, 1500);
   setInterval(() => { if ($("#updateBar").hidden) checkUpdate(); }, 3600 * 1000);  // 켜 둔 동안에도 1시간마다
   const saved = store.get("wfms.view");
-  if (saved && saved !== "collection" && $(`#view-${saved}`)) setView(saved);
+  if (saved && saved !== "collection" && (saved === "build" || $(`#view-${saved}`))) setView(saved);
 })();

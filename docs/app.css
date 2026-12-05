@@ -461,3 +461,17 @@ textarea { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px sol
   font: inherit; font-size: 13px; cursor: pointer; }
 .at-pop button:hover { border-color: var(--accent); color: var(--accent); }
 .at-pop .fine { flex-basis: 100%; }
+
+/* 리벤 추천 옵션 (2.24.0) */
+.rv-box { margin-top: 10px; padding: 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); }
+.rv-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin-bottom: 8px; }
+.rv-chips, .rv-rec { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.rv-rec { margin-top: 10px; }
+.rv-rec .rv-t { font-weight: 600; margin-right: 2px; }
+.rv-chip { border: 1px solid var(--border); background: var(--surface); color: var(--text); border-radius: 999px; padding: 4px 10px;
+  font: inherit; font-size: 13px; line-height: 1.3; }
+button.rv-chip { cursor: pointer; }
+.rv-chip.p, .rv-p { color: var(--ok); border-color: var(--ok); }
+.rv-chip.p { background: var(--ok-soft); }
+.rv-chip.n, .rv-n { color: var(--bad); border-color: var(--bad); }
+.rv-chip.n { background: var(--warn-soft); }

@@ -1581,6 +1581,10 @@ def test_share_client():
                 bid = share.create(b, {"title": b, "body": "내용"}, "", "", "")
                 assert share.list_posts(board=b)["posts"][0]["id"] == bid
                 share.delete(bid)
+            # 커뮤니티 탭 '전체' = 빌드 빼고 (빌드는 맨 위 '빌드' 탭)
+            rest = share.list_posts(board="-build")["posts"]
+            assert rest and pid in [p["id"] for p in rest] and all(p["board"] != "build" for p in rest)
+            assert any(p["board"] == "build" for p in share.list_posts()["posts"])
         with TempAppData() as d3:
             _synced(d3, "Yundol", 25)
             (d3 / "wf-mastery-sync" / "share.json").write_text(json.dumps({"secret": mine_secret}), encoding="utf-8")
@@ -1722,6 +1726,15 @@ def test_build_slots_payload():
     assert p["mods"] == [{"n": "Sprint Boost", "r": 5, "s": "aura", "sp": "nar"}, {"n": "Ice Spring", "r": 10, "s": "exilus", "sp": "vaz"},
                          {"n": "Streamline", "s": 3}, {"n": "Constitution"}, {"n": "Vitality"}, {"n": "Flow"}, {"n": "Intensify"},
                          {"n": "Pack Leader", "s": 9}]
+    # 리벤 추천 옵션 (2.24.0): 리벤 모드에만, + 4개·− 2개까지, 겹치거나 이상한 이름은 빼고, 비면 없앰
+    p = share.clean_payload({"title": "t", "mods": [
+        {"n": "Riven Mod", "s": 0, "rv": {"p": ["critical_chance", "multishot", "critical_chance", "Bad Name", "a", "b", "c"],
+                                          "n": ["zoom", "multishot", "recoil", "x"]}},
+        {"n": "Serration", "s": 1, "rv": {"p": ["multishot"]}}, {"n": "Riven Mod", "s": 2, "rv": {"p": [], "n": "zoom"}}]})
+    assert p["mods"] == [{"n": "Riven Mod", "s": 0, "rv": {"p": ["critical_chance", "multishot", "a", "b"], "n": ["zoom", "recoil"]}},
+                         {"n": "Serration", "s": 1}, {"n": "Riven Mod", "s": 2}]
+    ra = share.mod_data()["rivenAttrs"]
+    assert ra["critical_chance"][0] == "치명타 확률" and "melee" in ra["range"][2] and ra["toxin_damage"][3] == "+"
     # 모드 자료: 소모량(d)·엑실러스(x) — 게임 화면 수치와 같은지 (로키: 9/74)
     md = {m["n"]: m for m in share.mod_data()["mods"] if m["g"] == "warframe"}
     assert md["Sprint Boost"]["d"] == -2 and md["Sprint Boost"].get("a") and md["Ice Spring"].get("x") and not md["Streamline"].get("x")

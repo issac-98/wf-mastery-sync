@@ -353,6 +353,23 @@ def _clean_name(s, n=60) -> str:
     return " ".join(str(s or "").split())[:n]
 
 
+RV_MAX = {"p": 4, "n": 2}
+_RV_SLUG = re.compile(r"[a-z_/]{1,60}")
+
+
+def _clean_riven(rv) -> dict | None:
+    """리벤 추천 옵션 {p: [좋은 옵션], n: [괜찮은 마이너스]} — 마켓 옵션 slug. builds.js rvTidy 와 같게"""
+    if not isinstance(rv, dict):
+        return None
+    seen, out = set(), {"p": [], "n": []}
+    for side in ("p", "n"):
+        for x in rv.get(side) if isinstance(rv.get(side), list) else []:
+            if isinstance(x, str) and _RV_SLUG.fullmatch(x) and x not in seen and len(out[side]) < RV_MAX[side]:
+                seen.add(x)
+                out[side].append(x)
+    return out if out["p"] or out["n"] else None
+
+
 def clean_payload(p: dict, board: str = "build") -> dict:
     mods, arcanes, shards = [], [], []
     if board == "build":
@@ -373,6 +390,9 @@ def clean_payload(p: dict, board: str = "build") -> dict:
                         used.add(slot)
                         if m.get("sp") in POLARITIES:
                             e["sp"] = m["sp"]  # 그 칸의 극성 (포르마)
+                    rv = _clean_riven(m.get("rv")) if name == "Riven Mod" else None
+                    if rv:
+                        e["rv"] = rv  # 리벤 추천 옵션 (2.24.0)
                 mods.append(e)
         for a in (p.get("arcanes") or [])[:2]:
             name = _clean_name(a.get("n") if isinstance(a, dict) else a)
@@ -567,6 +587,8 @@ def list_posts(board: str | None = None, item: str | None = None, slot: str | No
         params["id"] = f"in.({','.join(ids)})"
     if board in BOARDS:
         params["board"] = "eq." + board
+    elif board == "-build":  # 커뮤니티 탭의 '전체' (빌드는 맨 위 '빌드' 탭에 따로)
+        params["board"] = "neq.build"
     if items:
         keys = [k.strip().lower() for k in items if k and k.strip() and '"' not in k and "\\" not in k][:60]
         if not keys:
@@ -784,4 +806,8 @@ def mod_data() -> dict:
         # 리벤 모드: 무기마다 옵션·수용량이 달라서 하나로 (수용량은 대략: 기본 10 + 랭크 8)
         _mods["mods"].append({"n": "Riven Mod", "k": "리벤 모드", "g": "riven", "r": "riven", "p": "", "m": 8, "d": 10,
                               "s": "무기마다 옵션이 다른 리벤 모드 (수용량은 대략 18로 계산합니다)"})
+        try:  # 리벤 추천 옵션 고르기 (2.24.0)
+            _mods["rivenAttrs"] = json.loads((paths.DATA_DIR / "riven_attrs.json").read_text(encoding="utf-8"))["attrs"]
+        except (OSError, ValueError, KeyError):
+            _mods["rivenAttrs"] = {}
     return _mods

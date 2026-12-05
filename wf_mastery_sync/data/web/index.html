@@ -18,6 +18,7 @@
   </div>
   <nav class="navtabs" id="tabs" aria-label="화면">
     <button type="button" data-view="collection" class="on">컬렉션</button>
+    <button type="button" data-view="build">빌드</button>
     <button type="button" data-view="world">월드</button>
     <button type="button" data-view="riven">리벤</button>
     <button type="button" data-view="chores">숙제<span class="tab-n" id="choresBadge" hidden></span></button>
@@ -275,7 +276,7 @@
 <!-- 커뮤니티 -->
 <main class="view" id="view-builds" hidden>
   <div class="view-head">
-    <h1>커뮤니티 <small>빌드 · 질문·답변 · 공략·팁 · 나눔 · 자유 · 건의함 · 버그 신고</small></h1>
+    <h1 id="bHead">커뮤니티 <small>질문·답변 · 공략·팁 · 나눔 · 자유 · 건의함 · 버그 신고</small></h1>
     <div class="head-actions">
       <span class="who" id="shareWho"></span>
       <div class="notify-wrap">
@@ -308,7 +309,6 @@
   <div class="banner warn" id="shareError" hidden></div>
   <div class="seg board-seg" id="bBoard" role="group" aria-label="게시판">
     <button type="button" data-v="" class="on">전체</button>
-    <button type="button" data-v="build">빌드</button>
     <button type="button" data-v="qna">질문·답변</button>
     <button type="button" data-v="tips">공략·팁</button>
     <button type="button" data-v="give">나눔</button>
@@ -394,6 +394,7 @@
         <div class="pick-list inline" id="beModList"></div>
       </div>
       <div class="fine be-howto" id="beHowto">칸을 누르면 그 칸에 맞는 모드만 보입니다. 칸 왼쪽 위 동그라미로 극성(포르마)을 정하고, 모드를 끌어서 칸을 바꿀 수 있습니다.</div>
+      <div class="rv-box" id="beRiven" hidden></div>
       <div class="pol-pop" id="bePolPop" hidden></div>
     </div>
     <div class="field" id="beShardField"><span>집정관 샤드 <span class="cnt-note">워프레임만 · 빈 칸은 그대로 두세요</span></span>
