@@ -55,6 +55,7 @@ python tools\build_riven_attrs.py         :: data\riven_attrs.json (리벤 옵�
 3. `setup.sql`을 바꿨으면 **먼저** Supabase → SQL Editor에서 전체 실행 (여러 번 실행해도 안전하게 만들어 둠). Edge Function을 바꿨으면 다시 배포.
 4. GitHub → Releases → 새 릴리스 `v<버전>` → **Publish 누르기 전에** windows zip 첨부. (zip 없이 게시하면 잠깐 '받으러 가기'만 뜸)
    릴리스 게시(`gh release edit --draft=false`)는 사용자가 "게시해"라고 한 뒤에만 — 초안까지 만들고 물어보기.
+   게시한 뒤 안드로이드 APK를 새 릴리스로 옮기기 (아래 '안드로이드 앱').
 5. `docs/`를 바꿨으면 저장소의 `docs` 폴더도 덮어쓰기(push).
 
 ## 꼭 지킬 것
@@ -172,7 +173,8 @@ python tools\build_riven_attrs.py         :: data\riven_attrs.json (리벤 옵�
   `wf-helper-android-<버전>.apk` → [설치] → 앱 안에서 받기(우리 저장소 releases/download 주소만, 크기 확인) → 처음엔 '이 출처 허용' 설정 →
   FileProvider(`${applicationId}.files`)로 설치 화면. `versionCode`는 `versionName`에서 계산(1.3.0 → 10300) — 덮어 설치하려면 올라가야 함.
   **1.2.0 이하 앱은 `releases/latest`만 보고 거기서 처음 찾은 APK 하나만 비교함** → 한 릴리스에 APK를 두 개 붙이지 말 것
-  (새 APK를 예전 릴리스에 붙이면 예전 APK는 지움). PC 릴리스와 같은 태그에 붙인다. 지금 v2.19.0 릴리스에 1.3.0 APK.
+  (새 APK를 예전 릴리스에 붙이면 예전 APK는 지움). PC 릴리스와 같은 태그에 붙인다. 지금 v2.22.0 릴리스에 1.3.0 APK.
+  **PC 릴리스를 새로 게시하면 APK도 새 릴리스로 옮기기** (받기 → `gh release upload <새 태그>` → `gh release delete-asset <예전 태그> <apk> --yes`) — 안 그러면 1.2.0 이하 앱에 업데이트 안내가 안 뜸.
 - **빌드**: `.github/workflows/android.yml` (android/ 를 바꿔 push 하면 자동, 또는 `gh workflow run android.yml -f release_tag=<태그>`로 릴리스에 첨부).
   서명 키 Secrets: `WFH_KEYSTORE_B64`·`WFH_KEYSTORE_PASSWORD`·`WFH_KEY_ALIAS`(wfhelper)·`WFH_KEY_PASSWORD`.
   **키 원본은 이 PC `%USERPROFILE%\wf-helper-signing\` (p12 + password.txt), 사용자가 따로 백업함. 잃어버리면 친구들이 앱을 지우고 새로 깔아야 함.**
