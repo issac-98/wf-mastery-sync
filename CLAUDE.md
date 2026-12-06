@@ -6,14 +6,14 @@
 ## 한눈에
 
 - **PC 프로그램**: 윈도우 exe 한 파일(PyInstaller). 내 PC에서만 열리는 작은 웹 서버(`wf_mastery_sync/server.py`) + Edge 앱 창 UI
-  (`wf_mastery_sync/data/web/`: `index.html`, `app.js`, `extra.js`(월드·숙제·리벤·업데이트), `builds.js`(커뮤니티), `app.css`).
+  (`wf_mastery_sync/data/web/`: `index.html`, `app.js`, `extra.js`(월드·숙제·리벤·업데이트), `builds.js`(커뮤니티), `stats.js`(친구 통계), `app.css`).
 - **배포·업데이트**: GitHub Releases(`issac-98/wf-mastery-sync`)에 `…-windows.zip`을 붙이면 프로그램이 새 버전을 알아채고 [업데이트] 버튼을 띄운다.
 - **커뮤니티·동기화**: Supabase(PostgREST) — 공개(publishable) 키만 쓰고, 쓰기는 전부 `supabase/setup.sql`의 `wf_…` 함수(SECURITY DEFINER)로.
 - **휴대폰 웹앱**: `docs/` (GitHub Pages: `main` 브랜치 `/docs`, 주소 https://issac-98.github.io/wf-mastery-sync/).
   PC와 같은 비밀번호(또는 게임 닉네임)로 연결해 컬렉션·체크·숙제·월드·커뮤니티·알림을 쓴다. 빌드 도구 없음(순수 HTML/JS/CSS).
 - **안드로이드 앱**: `android/` (휴대폰 웹앱을 감싼 WebView 앱, 버전은 따로 — 아래 '안드로이드 앱').
 - **디스코드 봇 '스토커'**: Edge Function `discord-build` (`/빌드`·`/다운로드`·`/월드`) — 아래 '디스코드 봇'.
-- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.25.0), Supabase 설정 **v18** (`supabase/setup.sql` 맨 위),
+- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.26.0), Supabase 설정 **v19** (`supabase/setup.sql` 맨 위),
   안드로이드 1.4.0.
 - UI·주석·커밋 설명은 한국어. 화면 문구는 "~입니다·~됩니다"(2.18.0부터, 사용자가 "~해요"는 AI 같다고 함), 부탁은 "~해 주세요"·"~하세요" 그대로.
   디스코드 봇 `/다운로드` 맨 아래 줄 "문제나 버그가 있으면 양윤석한테 카톡하셈"은 사용자가 정한 문구라 그대로. 컴퓨터를 잘 모르는 친구도 쓰게 선택지는 적게.
@@ -27,7 +27,7 @@ build_exe.bat
 
 :: 따로 할 때
 python -m pip install -r requirements.txt pyinstaller pytest
-python -m pytest -q tests                 :: 전부 통과해야 함 (지금 54개)
+python -m pytest -q tests                 :: 전부 통과해야 함 (지금 55개)
 python -m PyInstaller --noconfirm --clean wf-mastery-sync.spec
 python tools\make_release.py              :: release\wf-mastery-sync-v<버전>-windows.zip + SHA256SUMS.txt
 python tools\build_mobile.py              :: docs\data\*.json (휴대폰용 고정 데이터) — 버전 올릴 때마다
@@ -85,6 +85,7 @@ python tools\build_riven_attrs.py         :: data\riven_attrs.json (리벤 옵�
   - 대댓글 묶기: PC `builds.js` `renderPost`의 `cmtHtml`·'reply' ↔ 휴대폰 `docs/app.js` `cmtsHtml`·`openReply`
   - 익절 무기 모드 종류 → 글 slot: PC `builds.js` `itemInfo`·`modGroups` ↔ 휴대폰 `exSlot`·`modGroups` (아크건 → `archweapon`)
   - 리벤 추천 옵션: PC `builds.js` ↔ 휴대폰 `docs/app.js` (`RV_MAX`·`RV_FIRST`·`rivenType`·`rvTidy`·`rvChoices`·`rvNext`·`rvEditHtml`·`rvViewHtml`), 저장 정리 `share._clean_riven`
+  - 친구 통계(마스터 완료 목록·칸별 수·닉네임 중복은 나중 것만): PC `stats.py` `catalog`·`counts`·`people`·`upload` ↔ 휴대폰 `docs/app.js` `stCatalog`·`stMine`·`stCount`·`stPeople`·`collUpload`
   - 빌드·커뮤니티 탭 나누기: PC `builds.js` `setMode`(`feed.mode`, 서버 `board=-build` → `neq.build`) ↔ 휴대폰 `docs/app.js` `setMode`·`curTab`(`C.mode`, 칩 `data-m`)
   - 확인 방법: 파이썬으로 무작위 경우 수백 개를 만들어 브라우저에서 JS 코드를 그대로 돌려 비교 (알림 600개, 즐겨찾기 593개 모두 같음).
     시각 비교는 서버 시각 ms(1ms 아래 버림)로 해서 파이썬과 JS가 같은 결과를 내게 한다.
@@ -169,6 +170,14 @@ python tools\build_riven_attrs.py         :: data\riven_attrs.json (리벤 옵�
     세 옵션이 다 있는 것만(`splice_recipes`: 라이플 18·근접 14). 예상 값 = 결과 옵션 범위에서 두 재료 중 높은 위치 %(마이너스 재료는 숫자 크기 기준) —
     위키 범위(약점 피해 좋은 3+마이너스 227.8~278.4%, 탄약 효율 45.6~55.7%)와 같음. 리벤 탭 '접합 목표'(`riven.json`의 `splice`, 무기 바꾸면 지움) →
     `evaluate`가 재료가 같이 나오면 `spliceGoal`·verdict 맨 앞 '접합 목표!'(판정 창도 verdict·목표 줄로 보임). 마이너스 재료의 % 해석은 확실하지 않음.
+- 2.26.0 친구 통계 (v19): 표 `wf_collections`(열쇠마다 한 줄: 닉네임·MR·게임 동기화 시각 `at`(ms)·마스터 완료 목록 `done`·`hidden`, 직접 읽기 막음) +
+  `wf_put_collection`('ok'·'old'(더 나중 것이 있음)·'hidden') · `wf_set_collection_public`(끄면 목록 지우고 hidden → 다른 기기도 못 올림) ·
+  `wf_collection_state` · `wf_list_collections`(공개한 사람 200명, id = author_id). `_wf_move_key`도 옮김. **마스터 완료만**(사용자가 정함, '40 찍음' 포함,
+  열쇠 = 컬렉션 key, 워프레임 프라임 '<key> prime'), **기본 공개**. 익절 무기는 숙련도가 없어서 뺌(8칸, 지금 783개).
+  PC: 게임 동기화·'40 찍음'·켤 때 `stats.kick` → 바뀌었을 때만 올림(`stats_upload.json`), 맨 위 탭 '통계'(`stats.js`, `/api/stats`·`/api/stats/public`),
+  `stats._running`은 `serve()`에서만 켬(테스트가 진짜 서버로 올리지 않게). 휴대폰: 받은 뒤·게임 기록 불러온 뒤·'40 찍음' → `collUpload`(`wfm.coll`),
+  컬렉션 위 [친구 통계] 시트, 내 정보 '내 컬렉션 친구에게 공개'. 같은 닉네임이 열쇠 둘(여러 PC에서 쓰기 안 한 PC + 휴대폰)로 올라오면 `at`이 나중 것만.
+  예전 버전은 이 표를 모름 (안 올라올 뿐). 가짜 서버로 PC·휴대폰 같은 숫자 확인(681·638·481/783).
 
 ## 디스코드 봇 (끝남, 봇 이름 '스토커')
 

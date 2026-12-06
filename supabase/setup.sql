@@ -1,5 +1,5 @@
 -- =====================================================================
--- 워프레임 도우미: 커뮤니티 (빌드 · 질문·답변 · 공략·팁 · 버그 신고) + 댓글 + 추천 + 관리자 + 내 체크 저장 + 휴대폰(월드·커뮤니티) + 글 수정 기록 + 동반자·아크 빌드 + 닉네임 로그인 + 나눔 게시판 + 관리자 지정·이름 태그 + 건의함·자유게시판 + 휴대폰 알림(웹 푸시) + 같이 쓰는 빌드 + 대댓글     [설정 v18]
+-- 워프레임 도우미: 커뮤니티 (빌드 · 질문·답변 · 공략·팁 · 버그 신고) + 댓글 + 추천 + 관리자 + 내 체크 저장 + 휴대폰(월드·커뮤니티) + 글 수정 기록 + 동반자·아크 빌드 + 닉네임 로그인 + 나눔 게시판 + 관리자 지정·이름 태그 + 건의함·자유게시판 + 휴대폰 알림(웹 푸시) + 같이 쓰는 빌드 + 대댓글 + 컬렉션 통계     [설정 v19]
 -- Supabase → SQL Editor → New query → 이 파일 내용을 전부 붙여 넣기 → Run
 -- 여러 번 실행해도 괜찮습니다. 예전(v1) 빌드·댓글·추천이 있으면 새 표로 옮겨 줍니다.
 --
@@ -930,6 +930,13 @@ begin
     update public.user_data set owner_key = kn where owner_key = ko;
   end if;
   update public.wf_push set owner_key = kn where owner_key = ko;  -- v16: 휴대폰 알림 구독도
+  if to_regclass('public.wf_collections') is not null then  -- v19: 공개 컬렉션 (새 쪽에 없을 때만 옮김, 있으면 예전 것은 지움)
+    if exists (select 1 from public.wf_collections where owner_key = kn) then
+      delete from public.wf_collections where owner_key = ko;
+    else
+      update public.wf_collections set owner_key = kn, author_id = left(kn, 16) where owner_key = ko;
+    end if;
+  end if;
   return jsonb_build_object('moved_posts', mp, 'moved_comments', mc, 'moved_likes', ml);
 end $$;
 
@@ -1246,6 +1253,99 @@ begin
 end $$;
 revoke all on function public.wf_add_reply(uuid, text, text, integer, text, uuid) from public;
 grant execute on function public.wf_add_reply(uuid, text, text, integer, text, uuid) to anon, authenticated;
+
+-- ---------------------------------------------------------------- v19: 컬렉션 통계 (친구 컬렉션 비교)
+-- 사람(열쇠)마다 한 줄: 게임 닉네임·MR·게임 동기화 시각 + 마스터 완료한 것 목록만 (진행 중·랭크·체크는 안 올림).
+-- 기본은 공개. 끄면(wf_set_collection_public false) 목록을 지우고 hidden 으로 남겨서 다른 기기가 다시 올리지 못함.
+-- 읽기는 wf_list_collections() 로만 (owner_key 는 안 보임). 예전 프로그램은 이 표를 모름 (아무 영향 없음)
+create table if not exists public.wf_collections (
+  owner_key  text primary key,
+  author_id  text not null,
+  name       text not null default '',
+  mr         integer,
+  at         bigint not null default 0,              -- 게임 동기화 시각 (ms) — 더 나중 것만 받음
+  done       jsonb not null default '[]'::jsonb,     -- 마스터 완료한 것 (영문 이름 소문자, 워프레임 프라임은 '<이름> prime')
+  hidden     boolean not null default false,
+  updated_at timestamptz not null default now()
+);
+alter table public.wf_collections enable row level security;  -- 정책 없음 = 직접은 아무도 못 읽음
+revoke all on public.wf_collections from anon, authenticated;
+
+-- 올리기: 'ok' 저장 · 'old' 서버에 더 나중 것이 있음 · 'hidden' 공개를 끈 사람
+create or replace function public.wf_put_collection(p_secret text, p_name text, p_mr integer, p_at bigint, p_done jsonb)
+returns text
+language plpgsql security definer set search_path = '' as $$
+declare
+  k text := public._wf_key(p_secret);
+  cur public.wf_collections%rowtype;
+begin
+  perform public._wf_check_user(p_secret, p_name, coalesce(p_mr, 0));
+  if p_done is null or jsonb_typeof(p_done) <> 'array' or jsonb_array_length(p_done) > 3000 or length(p_done::text) > 200000
+     or exists (select 1 from jsonb_array_elements(p_done) e where jsonb_typeof(e) <> 'string' or length(e #>> '{}') > 80) then
+    raise exception '컬렉션 내용이 올바르지 않습니다' using errcode = 'P0001';
+  end if;
+  if coalesce(p_at, 0) <= 0 then
+    raise exception '게임 동기화 시각이 올바르지 않습니다' using errcode = 'P0001';
+  end if;
+  select * into cur from public.wf_collections where owner_key = k for update;
+  if found and cur.hidden then
+    return 'hidden';
+  end if;
+  if found and cur.at > p_at then
+    return 'old';
+  end if;
+  insert into public.wf_collections (owner_key, author_id, name, mr, at, done, updated_at)
+    values (k, left(k, 16), btrim(p_name), p_mr, p_at, p_done, now())
+    on conflict (owner_key) do update set name = excluded.name, mr = excluded.mr, at = excluded.at, done = excluded.done,
+      updated_at = now()
+    where not public.wf_collections.hidden and public.wf_collections.at <= excluded.at;
+  return 'ok';
+end $$;
+
+-- 공개 켜기·끄기 (끄면 목록·닉네임을 지움). 돌려주는 값 = 지금 공개 여부
+create or replace function public.wf_set_collection_public(p_secret text, p_on boolean) returns boolean
+language plpgsql security definer set search_path = '' as $$
+declare
+  k text := public._wf_key(p_secret);
+begin
+  perform public._wf_check_user(p_secret, null);
+  if coalesce(p_on, true) then
+    update public.wf_collections set hidden = false, at = 0, updated_at = now() where owner_key = k;  -- 다음 동기화에서 다시 올림
+    return true;
+  end if;
+  insert into public.wf_collections (owner_key, author_id, hidden) values (k, left(k, 16), true)
+    on conflict (owner_key) do update set hidden = true, name = '', mr = null, at = 0, done = '[]'::jsonb, updated_at = now();
+  return false;
+end $$;
+
+-- 내 공개 상태: {public, at}
+create or replace function public.wf_collection_state(p_secret text) returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+declare
+  cur public.wf_collections%rowtype;
+begin
+  perform public._wf_check_user(p_secret, null);
+  select * into cur from public.wf_collections where owner_key = public._wf_key(p_secret);
+  return jsonb_build_object('public', not coalesce(cur.hidden, false), 'at', coalesce(cur.at, 0));
+end $$;
+
+-- 공개한 사람들 (최근 동기화 순, 200명까지)
+create or replace function public.wf_list_collections() returns jsonb
+language sql stable security definer set search_path = '' as $$
+  select coalesce(jsonb_agg(x order by x.at desc), '[]'::jsonb) from (
+    select c.author_id as id, c.name, c.mr, c.at, c.done
+    from public.wf_collections c
+    where not c.hidden and c.at > 0 and c.name <> ''
+    order by c.at desc limit 200) x
+$$;
+revoke all on function public.wf_put_collection(text, text, integer, bigint, jsonb) from public;
+revoke all on function public.wf_set_collection_public(text, boolean) from public;
+revoke all on function public.wf_collection_state(text) from public;
+revoke all on function public.wf_list_collections() from public;
+grant execute on function public.wf_put_collection(text, text, integer, bigint, jsonb) to anon, authenticated;
+grant execute on function public.wf_set_collection_public(text, boolean) to anon, authenticated;
+grant execute on function public.wf_collection_state(text) to anon, authenticated;
+grant execute on function public.wf_list_collections() to anon, authenticated;
 
 -- ---------------------------------------------------------------- 함수 권한
 revoke all on function public._wf_key(text) from public, anon, authenticated;

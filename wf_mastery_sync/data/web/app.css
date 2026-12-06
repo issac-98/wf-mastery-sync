@@ -1020,3 +1020,50 @@ button.rv-chip { cursor: pointer; }
 .rv-chip.p { background: var(--ok-soft); }
 .rv-chip.n, .rv-n { color: var(--bad); border-color: var(--bad); }
 .rv-chip.n { background: var(--warn-soft); }
+
+/* ------------------------------------------------------------------ 친구 통계 (stats.js) */
+.fs-acts { display: flex; align-items: center; gap: 12px; }
+.fs-pub { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; color: var(--muted); cursor: pointer; user-select: none; }
+.fs-pub input { width: 16px; height: 16px; accent-color: var(--accent); margin: 0; }
+#view-stats .banner { margin-bottom: 12px; }
+.fs-scroll { overflow-x: auto; }
+.fs-table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.fs-table th { text-align: left; font-weight: 600; color: var(--muted); font-size: 12px; padding: 6px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.fs-table td { padding: 7px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.fs-table tbody tr:last-child td { border-bottom: 0; }
+.fs-table .num { text-align: right; }
+.fs-table td.num small { color: var(--faint); font-size: 11px; }
+.fs-table td.num.full { color: var(--ok); font-weight: 600; }
+.fs-table tr.fs-row { cursor: pointer; }
+.fs-table tr.fs-row:hover td { background: var(--surface-2); }
+.fs-table tr.fs-row.on td { background: var(--accent-soft); }
+.fs-table tr.fs-me td { background: color-mix(in srgb, var(--info-soft) 60%, transparent); }
+.fs-name { font-weight: 600; }
+.fs-tag { display: inline-block; font-size: 10.5px; font-weight: 600; color: var(--info); background: var(--info-soft); border-radius: 99px; padding: 1px 7px; margin-left: 4px; vertical-align: 1px; }
+.fs-all { min-width: 150px; }
+.fs-all b { margin-left: 6px; }
+.fs-all small { color: var(--faint); font-size: 11px; }
+.fs-bar { display: inline-block; vertical-align: middle; width: 70px; height: 6px; border-radius: 99px; background: var(--bar); overflow: hidden; }
+.fs-bar > i { display: block; height: 100%; background: var(--accent); border-radius: inherit; }
+.fs-when { color: var(--muted); font-size: 12px; }
+.fs-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 14px; margin-top: 14px; align-items: start; }
+@media (max-width: 900px) { .fs-grid { grid-template-columns: 1fr; } }
+.fs-seg { flex-wrap: wrap; margin-bottom: 12px; }
+.fs-seg button { padding: 4px 10px; font-size: 12.5px; }
+.fs-two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.fs-two h3 { margin: 0 0 8px; font-size: 13.5px; }
+.fs-two h3 b { color: var(--accent); margin-left: 4px; }
+.fs-chips { display: flex; flex-wrap: wrap; gap: 5px; max-height: 420px; overflow-y: auto; align-content: flex-start; }
+.fs-chip { display: inline-block; font-size: 12px; padding: 3px 9px; border-radius: 99px; background: var(--surface-2); border: 1px solid var(--border); white-space: nowrap; }
+.fs-chip.them { background: var(--ok-soft); border-color: transparent; color: var(--ok); }
+.fs-chip.me { background: var(--info-soft); border-color: transparent; color: var(--info); }
+.fs-chip.self { font-weight: 700; }
+.fs-none { color: var(--faint); font-size: 12.5px; padding: 4px 0; }
+.fs-search { margin-bottom: 10px; }
+.fs-item { padding: 10px 0; border-top: 1px solid var(--border); }
+.fs-item:first-child { border-top: 0; }
+.fs-item-name { font-weight: 600; font-size: 14px; margin-bottom: 6px; }
+.fs-item-name small { color: var(--faint); font-weight: 500; font-size: 12px; margin-left: 4px; }
+.fs-item-row { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin-top: 4px; }
+.fs-lab { font-size: 12px; color: var(--muted); min-width: 52px; }
+.fs-lab.ok { color: var(--ok); font-weight: 600; }

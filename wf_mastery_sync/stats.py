@@ -1,0 +1,143 @@
+"""컬렉션 통계: 친구들의 마스터 완료 비교 (설정 v19 wf_collections).
+
+올리는 것: 게임 닉네임·MR·게임 동기화 시각 + 마스터 완료한 것 목록만 (library.mastered_keys — 내 '40 찍음' 체크 포함).
+기본은 공개. 끄면 서버가 목록을 지우고 다른 기기(휴대폰)도 다시 못 올린다.
+같은 사람이 열쇠 두 개로 올렸으면(여러 PC에서 쓰기를 안 한 PC + 휴대폰) 닉네임이 같은 것 중 나중 것만 보여 준다.
+마지막으로 올린 것: %APPDATA%\\wf-mastery-sync\\stats_upload.json (같으면 다시 안 올림)
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import threading
+import time
+
+from . import paths, share
+
+# 통계 칸 (컬렉션 slot 순서, 익절 무기는 숙련도가 없어서 뺌)
+SLOTS = [("warframe", "워프레임"), ("primary", "주무기"), ("secondary", "보조무기"), ("melee", "근접무기"),
+         ("companion", "동반자"), ("companion_weapon", "동반자 무기"), ("archwing", "아크윙"), ("archweapon", "아크윙 무기")]
+_lock = threading.Lock()
+_timer: threading.Timer | None = None
+_running = False  # 프로그램이 켜졌을 때만 (테스트에서 AppState 를 만들어도 뒤에서 올리지 않게)
+
+
+def start() -> None:
+    global _running
+    _running = True
+
+
+def _file():
+    return paths.user_dir() / "stats_upload.json"
+
+
+def _load() -> dict:
+    try:
+        d = json.loads(_file().read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _save(d: dict) -> None:
+    try:
+        _file().write_text(json.dumps(d), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def catalog(rows: list[dict]) -> dict[str, dict]:
+    """마스터할 수 있는 것 → {열쇠: {name, slot}} (워프레임 프라임은 '<열쇠> prime')"""
+    out = {}
+    ok = lambda m: m and m.get("status") not in ("excluded", "unknown")  # noqa: E731
+    for r in rows:
+        if r["slot"] == "warframe":
+            name = r.get("ko") or r["en"]
+            if ok(r.get("base")):
+                out[r["key"]] = {"name": name, "slot": "warframe"}
+            if ok(r.get("prime")):
+                out[r["key"] + " prime"] = {"name": f"{name} 프라임", "slot": "warframe"}
+        elif r["slot"] in dict(SLOTS) and ok(r):
+            out[r["key"]] = {"name": r.get("ko") or r["en"], "slot": r["slot"]}
+    return out
+
+
+def counts(done, cat: dict[str, dict]) -> dict:
+    """마스터 완료 목록 → {all, total, slots: {slot: [완료, 전체]}} (목록에 없는 열쇠는 안 셈)"""
+    per = {s: [0, 0] for s, _ in SLOTS}
+    for k, v in cat.items():
+        per[v["slot"]][1] += 1
+    have = set(done) & set(cat)
+    for k in have:
+        per[cat[k]["slot"]][0] += 1
+    return {"all": len(have), "total": len(cat), "slots": per}
+
+
+def people(rows: list[dict], my_name: str = "") -> list[dict] | None:
+    """공개한 사람들 + 칸별 완료 수. 닉네임이 같으면 나중 것만. None = 서버가 아직 v19 전"""
+    lst = share.list_collections()
+    if lst is None:
+        return None
+    cat = catalog(rows)
+    me_id = share.my_id()
+    best: dict[str, dict] = {}
+    for p in lst:
+        name = str(p.get("name") or "")
+        k = name.lower()
+        if not k:
+            continue
+        if k not in best or int(p.get("at") or 0) > int(best[k].get("at") or 0):
+            best[k] = p
+    out = []
+    for p in best.values():
+        done = [x for x in (p.get("done") or []) if isinstance(x, str)]
+        out.append({"id": p.get("id"), "name": p["name"], "mr": p.get("mr"), "at": p.get("at"), "done": done,
+                    "me": p.get("id") == me_id or (bool(my_name) and p["name"].lower() == my_name.lower()),
+                    **counts(done, cat)})
+    out.sort(key=lambda x: (not x["me"], -x["all"], x["name"].lower()))
+    return out
+
+
+def upload(rows: list[dict], mastered: set[str], force: bool = False) -> str:
+    """내 마스터 완료 목록 올리기 → ok / same(안 바뀜) / old / hidden / skip(계정·동기화 전) / nov19 / error"""
+    if not share.enabled():
+        return "skip"
+    from . import profile as prof
+    st = prof.load_state()
+    last = st.get("last_sync") or {}
+    me = share.author_info()
+    if not me or not last.get("time"):
+        return "skip"
+    at = int(float(last["time"]) * 1000)
+    cat = catalog(rows)
+    done = sorted(k for k in mastered if k in cat)
+    sig = hashlib.sha256(json.dumps([me["name"], me["mr"], at, done, share.my_id()]).encode()).hexdigest()[:20]
+    with _lock:
+        prev = _load()
+        if not force and prev.get("sig") == sig and prev.get("res") in ("ok", "old", "hidden"):
+            return "same"
+        try:
+            res = share.put_collection(me["name"], me["mr"], at, done)
+        except share.ShareError:
+            return "error"
+        _save({"sig": sig, "res": res, "t": time.time()})
+        return res
+
+
+def kick(fn, delay: float = 3.0) -> None:
+    """잠시 뒤 한 번만 올리기 (체크를 여러 번 바꿔도 한 번)"""
+    global _timer
+    if not _running:
+        return
+    with _lock:
+        if _timer:
+            _timer.cancel()
+        _timer = threading.Timer(delay, fn)
+        _timer.daemon = True
+        _timer.start()
+
+
+def forget() -> None:
+    """공개를 다시 켰을 때 — 다음에 꼭 올리게"""
+    with _lock:
+        _save({})

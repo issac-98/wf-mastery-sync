@@ -811,3 +811,48 @@ def mod_data() -> dict:
         except (OSError, ValueError, KeyError):
             _mods["rivenAttrs"] = {}
     return _mods
+
+
+# ---------------------------------------------------------------- 컬렉션 통계 (설정 v19 wf_collections, stats.py)
+def _v19(name: str, args: dict):
+    try:
+        return _rpc(name, args)
+    except ShareError as e:
+        if "설정이 아직" in str(e) or name in str(e):
+            raise ShareError("만든 사람이 새 setup.sql(v19)을 실행해야 합니다.") from e
+        raise
+
+
+def put_collection(name: str, mr: int, at: int, done: list[str]) -> str:
+    """마스터 완료 목록 올리기 → ok / old(서버에 더 나중 것) / hidden(공개를 끔) / nov19(v19 전 서버)"""
+    try:
+        return str(_v19("wf_put_collection", {"p_secret": _identity()["secret"], "p_name": name, "p_mr": int(mr or 0),
+                                               "p_at": int(at), "p_done": list(done)[:3000]}))
+    except ShareError as e:
+        if "v19" in str(e):
+            return "nov19"
+        raise
+
+
+def set_collection_public(on: bool) -> bool:
+    return bool(_v19("wf_set_collection_public", {"p_secret": _identity()["secret"], "p_on": bool(on)}))
+
+
+def collection_state() -> dict | None:
+    """{public, at} — v19 전 서버면 None"""
+    try:
+        return _v19("wf_collection_state", {"p_secret": _identity()["secret"]})
+    except ShareError as e:
+        if "v19" in str(e):
+            return None
+        raise
+
+
+def list_collections() -> list[dict] | None:
+    """공개한 사람들 [{id, name, mr, at, done}] — v19 전 서버면 None"""
+    try:
+        return _v19("wf_list_collections", {}) or []
+    except ShareError as e:
+        if "v19" in str(e):
+            return None
+        raise

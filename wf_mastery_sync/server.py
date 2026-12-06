@@ -22,7 +22,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from . import __version__, catalog_update, chores, eelog, library, login, paths, profile as prof, store, winutil, world
-from . import alerts, cloudsync, diag, favs, hotkey, market, modscan, net, notify, ocr, riven_session, settings, share, update
+from . import alerts, cloudsync, diag, favs, hotkey, market, modscan, net, notify, ocr, riven_session, settings, share, stats, update
 from .catalog import Catalog
 
 WEB_DIR = paths.DATA_DIR / "web"
@@ -162,8 +162,48 @@ class AppState:
                 st["last_sync"] = {"time": time.time(), "mr": p.mastery_rank, "name": p.display_name, "source": source}
             prof.save_state(st)
         self.cloud.kick(1)  # 휴대폰에서도 새 결과가 보이게
+        self.stats_kick(2)  # 친구 통계 (마스터 완료 목록)
         return {"ok": True, "first": before is None, "newly": [names.get(k, k) for k in newly],
                 "mastered": len(now_keys), "source": source}
+
+    # ------------------------------------------------------------------ 친구 컬렉션 통계 (stats.py, 설정 v19)
+    def stats_kick(self, delay: float = 3.0, force: bool = False) -> None:
+        def run() -> None:
+            try:
+                with self.lock:
+                    rows = self.rows()
+                stats.upload(rows, library.mastered_keys(rows), force=force)
+            except Exception as e:  # noqa: BLE001 - 통계 올리기는 덤
+                _log_error(e)
+        stats.kick(run, delay)
+
+    def stats_view(self) -> dict:
+        if not share.enabled():
+            return {"ok": False, "message": "커뮤니티가 설정돼 있지 않습니다."}
+        with self.lock:
+            rows = self.rows()
+        me = share.author_info() or {}
+        try:
+            st = share.collection_state()
+            ppl = stats.people(rows, me.get("name", ""))
+        except share.ShareError as e:
+            return {"ok": False, "message": str(e)}
+        if st is None or ppl is None:
+            return {"ok": False, "old": True, "message": "만든 사람이 새 setup.sql(v19)을 실행해야 친구 통계를 볼 수 있습니다."}
+        mine = sorted(library.mastered_keys(rows) & set(stats.catalog(rows)))
+        return {"ok": True, "public": bool(st.get("public", True)), "linked": bool(me), "people": ppl,
+                "slots": stats.SLOTS, "items": stats.catalog(rows), "mine": mine}
+
+    def stats_public(self, on: bool) -> dict:
+        share.set_collection_public(on)
+        if on:
+            stats.forget()
+            with self.lock:
+                rows = self.rows()
+            stats.upload(rows, library.mastered_keys(rows), force=True)
+        else:
+            stats.forget()
+        return self.stats_view()
 
     # 휴대폰에서 보기용 마스터리 결과 (게임 동기화한 그대로 — 내 체크는 따로 맞추므로 넣지 않음)
     STATUS_CODE = {"mastered": "m", "progress": "p", "none": "n", "check40": "c", "excluded": "x", "unknown": "u"}
@@ -383,6 +423,8 @@ def make_handler(app: AppState, token: str):
                     return self._json(world.get(force=q.get("force", ["0"])[0] == "1"))
                 if url.path == "/api/chores":
                     return self._json(chores.state())
+                if url.path == "/api/stats":  # 친구 컬렉션 통계 (마스터 완료만)
+                    return self._json(app.stats_view())
                 if url.path == "/api/riven/weapons":
                     return self._json({"weapons": riven_session.weapon_list()})
                 if url.path == "/api/riven/info":
@@ -471,7 +513,11 @@ def make_handler(app: AppState, token: str):
                     return self._json({"ok": True, **app.cloud.sync_once()})
                 if p == "/api/flag":
                     flags = store.set_flag(str(body["key"]), str(body["field"]), bool(body["value"]))
+                    if body.get("field") == "rank40":  # '40 찍음'은 마스터 완료라서 친구 통계도
+                        app.stats_kick()
                     return self._json({"ok": True, "flags": flags})
+                if p == "/api/stats/public":  # 내 컬렉션 공개 켜기·끄기
+                    return self._json(app.stats_public(bool(body.get("on"))))
                 if p == "/api/account":
                     found = prof.extract_account_id(str(body.get("text", "")))
                     if not found:
@@ -716,6 +762,8 @@ def serve(open_window: bool = True, port: int = 0) -> None:
     app = AppState()
     app.cloud.start()
     app.notifier.start()
+    stats.start()
+    app.stats_kick(10)  # 켤 때 한 번 (이미 올린 것과 같으면 안 올림)
     token = secrets.token_urlsafe(18)
     server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(app, token))
     server.daemon_threads = True

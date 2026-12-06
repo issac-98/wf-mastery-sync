@@ -657,6 +657,55 @@ def test_mobile_snapshot_and_link():
         os.environ.pop("WFMS_UPDATE_REPO", None)
 
 
+def test_collection_stats():
+    """친구 컬렉션 통계 (설정 v19): 마스터 완료 목록만 올림, 기본 공개, 끄면 휴대폰도 못 올림, 같은 닉네임은 나중 것만"""
+    from wf_mastery_sync import library, profile as prof, server, share, stats, store
+    fake = FakeRest()
+    old = share._req
+    share._req = fake
+    os.environ["WFMS_SHARE_REST"] = "http://fake"
+    try:
+        with TempAppData() as d:
+            _synced(d, "Yundol", 25)
+            app = server.AppState()
+            app.apply_profile(prof.parse(make_profile_json({uid("Rhino"): 1_000_000, uid("Braton"): 50_000,
+                                                            uid("Soma"): 5_000_000}, "Yundol", 25)), "server")
+            rows = app.rows()
+            assert stats.upload(rows, library.mastered_keys(rows)) == "ok"
+            mine = fake.colls[fake.key(share._identity()["secret"])]
+            assert mine["name"] == "Yundol" and mine["mr"] == 25 and "rhino" in mine["done"] and "soma" in mine["done"]
+            assert "braton" not in mine["done"]  # 진행 중은 안 올림
+            assert stats.upload(rows, library.mastered_keys(rows)) == "same"  # 안 바뀌면 다시 안 올림
+            # 친구 둘: 같은 닉네임을 두 열쇠로 올린 사람은 나중 것만
+            fake.colls["f" * 64] = {"name": "Friend", "mr": 30, "at": 100, "done": ["rhino", "braton"], "hidden": False}
+            fake.colls["e" * 64] = {"name": "friend", "mr": 31, "at": 200, "done": ["braton", "excalibur prime"], "hidden": False}
+            fake.colls["d" * 64] = {"name": "Gone", "mr": 5, "at": 0, "done": [], "hidden": True}
+            v = app.stats_view()
+            assert v["ok"] and v["public"] and v["linked"]
+            names = [x["name"] for x in v["people"]]
+            assert names == ["Yundol", "friend"] and v["people"][0]["me"]
+            fr = v["people"][1]
+            assert fr["mr"] == 31 and fr["all"] == 2 and fr["slots"]["warframe"][0] == 1 and fr["slots"]["primary"][0] == 1
+            assert fr["total"] == len(v["items"]) and v["items"]["excalibur prime"]["slot"] == "warframe"
+            assert "rhino" in v["mine"] and "exalted blade" not in v["items"]  # 익절 무기는 숙련도가 없어서 뺌
+            # 공개 끄기 → 서버 목록 지움, 다시 올려도 hidden
+            v = app.stats_public(False)
+            assert not v["public"] and [x["name"] for x in v["people"]] == ["friend"]
+            assert stats.upload(rows, library.mastered_keys(rows), force=True) == "hidden"
+            v = app.stats_public(True)
+            assert v["public"] and v["people"][0]["name"] == "Yundol"
+            # '40 찍음' 체크 = 마스터 완료 (40랭크 무기)
+            store.set_flag("paracesis", "rank40", True)
+            rows = app.rows()
+            assert "paracesis" in library.mastered_keys(rows)
+            fake.v19 = False  # v19 전 서버
+            v = app.stats_view()
+            assert not v["ok"] and v["old"] and "v19" in v["message"]
+            assert stats.upload(rows, library.mastered_keys(rows), force=True) == "nov19"
+    finally:
+        share._req = old
+        os.environ.pop("WFMS_SHARE_REST", None)
+
 def test_mobile_site_files():
     """휴대폰 웹앱(docs/)의 데이터가 프로그램 데이터와 맞는지"""
     docs = ROOT / "docs"
@@ -1148,6 +1197,7 @@ class FakeRest:
         self.owners, self.tags, self.v14 = set(), {}, True  # v14: 최고 관리자 + 이름 태그 (열쇠 → {tag, color})
         self.pairs, self.v17 = [], True    # v17: 같이 쓰는 빌드 (a < b 한 줄)
         self.v18 = True                    # v18: 대댓글 (post_comments.parent_id + wf_add_reply)
+        self.colls, self.v19 = {}, True    # v19: 공개 컬렉션 (열쇠 → {name, mr, at, done, hidden})
         self.tick = 0                      # 글·댓글 시각: 지금 + 부를 때마다 1ms (순서가 정해지게)
         self.later = 0                     # 테스트에서 시간을 앞으로 (ms)
 
@@ -1251,6 +1301,32 @@ class FakeRest:
                 out.sort(key=lambda r: not r.get("pinned"))
             return out[: int(params.get("limit", 1000))]
         name, a = path[4:], body
+        if name in ("wf_put_collection", "wf_set_collection_public", "wf_collection_state", "wf_list_collections"):
+            if not self.v19:  # setup.sql v19 전: 함수가 없음
+                raise share.ShareError(f"Could not find the function public.{name}")
+            if name == "wf_list_collections":
+                rows = [{"id": k[:16], "name": c["name"], "mr": c["mr"], "at": c["at"], "done": c["done"]}
+                        for k, c in self.colls.items() if not c["hidden"] and c["at"] > 0 and c["name"]]
+                return sorted(rows, key=lambda r: -r["at"])[:200]
+            k = self.key(a["p_secret"])
+            c = self.colls.get(k)
+            if name == "wf_collection_state":
+                return {"public": not (c or {}).get("hidden", False), "at": (c or {}).get("at", 0)}
+            if name == "wf_set_collection_public":
+                if a["p_on"]:
+                    if c:
+                        c.update(hidden=False, at=0)
+                    return True
+                self.colls[k] = {"name": "", "mr": None, "at": 0, "done": [], "hidden": True}
+                return False
+            if not a.get("p_name") or not isinstance(a.get("p_done"), list) or not all(isinstance(x, str) for x in a["p_done"]):
+                raise share.ShareError("컬렉션 내용이 올바르지 않습니다")
+            if c and c["hidden"]:
+                return "hidden"
+            if c and c["at"] > a["p_at"]:
+                return "old"
+            self.colls[k] = {"name": a["p_name"].strip(), "mr": a["p_mr"], "at": a["p_at"], "done": list(a["p_done"]), "hidden": False}
+            return "ok"
         if name == "wf_get_world":  # setup.sql 의 월드 공용 칸
             return {"fetched_at": self.world[0], "data": self.world[1]} if self.world else {"fetched_at": 0, "data": None}
         if name == "wf_put_world":

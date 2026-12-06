@@ -142,6 +142,7 @@
       S.loaded = true;
       S.error = "";
       regLogin();
+      collKick(4000);  // 친구 통계 (바뀌었을 때만 올림)
       banner("");
       store.set("wfm.cache", { rev: S.rev, data: S.data, at: Date.now() });
       if (S.dirty) scheduleSave(200);
@@ -325,6 +326,7 @@
         S.data.snapshot = snap;
         changed();
         regLogin();
+        collKick(1500);
       }
       GAME.msg = manual ? "불러왔습니다." : "";
     } catch (e) {
@@ -333,6 +335,191 @@
       GAME.busy = false;
     }
     render();
+  }
+
+  // ------------------------------------------------------------------ 친구 통계 (설정 v19 wf_collections, PC stats.py 와 같은 규칙)
+  //  올리는 것: 게임 닉네임·MR·게임 동기화 시각 + 마스터 완료한 것 목록만 ('40 찍음' 포함). 기본 공개, 끄면 서버가 지움.
+  //  같은 닉네임이 열쇠 두 개로 올라왔으면 게임 동기화가 나중인 것만 (PC 와 열쇠가 다를 수 있음)
+  const ST_SLOTS = ["warframe", "primary", "secondary", "melee", "companion", "companion_weapon", "archwing", "archweapon"];
+  const ST = { pub: undefined, list: null, err: "", pick: "", slot: "all", q: "", busy: false, timer: 0, cat: null };
+  function stCatalog() {  // 마스터할 수 있는 것 → {열쇠: [이름, slot]} (워프레임 프라임은 '<열쇠> prime')
+    if (ST.cat) return ST.cat;
+    const out = {};
+    for (const it of ITEMS) {
+      if (!ST_SLOTS.includes(it.s)) continue;
+      if (it.s === "warframe") {
+        if (it.b?.ex) out[it.k] = [it.ko, it.s];
+        if (it.p?.ex) out[`${it.k} prime`] = [`${it.ko} 프라임`, it.s];
+      } else if (!it.x) out[it.k] = [it.ko, it.s];
+    }
+    return (ST.cat = out);
+  }
+  function stMine() {  // 내 마스터 완료 목록 (PC library.mastered_keys)
+    const cat = stCatalog(), out = [];
+    for (const it of ITEMS) {
+      if (!ST_SLOTS.includes(it.s)) continue;
+      if (it.s === "warframe") {
+        if (part(it, "b")?.status === "mastered") out.push(it.k);
+        if (it.p && part(it, "p")?.status === "mastered") out.push(`${it.k} prime`);
+      } else if (part(it, null)?.status === "mastered") out.push(it.k);
+    }
+    return out.filter((k) => cat[k]).sort();
+  }
+  function stCount(done) {  // → {all, total, slots: {slot: [완료, 전체]}}
+    const cat = stCatalog(), slots = Object.fromEntries(ST_SLOTS.map((x) => [x, [0, 0]]));
+    for (const v of Object.values(cat)) slots[v[1]][1]++;
+    const have = new Set(done.filter((k) => cat[k]));
+    for (const k of have) slots[cat[k][1]][0]++;
+    return { all: have.size, total: Object.keys(cat).length, slots };
+  }
+  function collKick(ms = 3000) {
+    clearTimeout(ST.timer);
+    ST.timer = setTimeout(() => collUpload(false), ms);
+  }
+  async function collUpload(force) {  // 바뀌었을 때만 (wfm.coll 에 마지막으로 올린 것). 서버가 v19 전이면 6시간 뒤 다시
+    const snap = S.data?.snapshot;
+    if (!LOGIN || !snap?.at || !snap.name || ST.pub === false) return;
+    const done = stMine();
+    const sig = await sha256(JSON.stringify([LOGIN.id, snap.name, snap.mr ?? null, Math.floor(Number(snap.at)), done]));
+    const prev = store.get("wfm.coll") || {};
+    if (!force && prev.sig === sig && (["ok", "old", "hidden"].includes(prev.res) || Date.now() - Number(prev.t || 0) < 6 * 3600000)) return;
+    let res;
+    try {
+      res = await rpc("wf_put_collection", { p_secret: LOGIN.secret, p_name: snap.name, p_mr: snap.mr ?? null,
+        p_at: Math.floor(Number(snap.at)), p_done: done });
+    } catch (e) {
+      res = e.missing ? "nov19" : "error";
+    }
+    if (res === "hidden") ST.pub = false;
+    store.set("wfm.coll", { sig, res, t: Date.now() });
+  }
+  async function collState() {
+    if (!LOGIN) return;
+    try {
+      const r = await rpc("wf_collection_state", { p_secret: LOGIN.secret });
+      ST.pub = r?.public !== false;
+    } catch (e) {
+      ST.pub = e.missing ? "old" : "err";
+    }
+    if (ui.view === "settings") renderSettings();
+    if ($("#sheet").dataset.stats) renderStats();
+  }
+  async function collPublic(on) {
+    ST.busy = true;
+    renderSettings();
+    try {
+      ST.pub = (await rpc("wf_set_collection_public", { p_secret: LOGIN.secret, p_on: on })) !== false;
+      if (on) await collUpload(true);
+      toast(on ? "내 컬렉션을 친구들에게 공개했습니다." : "내 컬렉션을 친구 목록에서 내렸습니다.", "ok");
+    } catch (e) {
+      toast(esc(e.message), "warn");
+    }
+    ST.busy = false;
+    renderSettings();
+  }
+  function collHtml() {
+    if (ST.pub === undefined) { ST.pub = null; collState(); }  // 처음 한 번 확인
+    if (ST.pub === "old") return "";  // v19 전 서버
+    return `<h2 class="al-h">친구 통계</h2>
+      <label class="set-row al-row"><span>내 컬렉션 친구에게 공개</span><input type="checkbox" data-collpub ${ST.pub !== false ? "checked" : ""}
+        ${ST.pub === null || ST.pub === "err" || ST.busy ? "disabled" : ""}></label>
+      <p class="fine">켜 두면 친구들이 내 마스터 완료 목록을 볼 수 있습니다 (닉네임·MR·완료한 것만). 끄면 친구 목록에서 내려갑니다.</p>
+      <div class="links"><button class="btn" type="button" data-act="stats">친구 통계 보기</button></div>`;
+  }
+  function stPeople() {  // 공개한 사람들 + 칸별 완료 수. 닉네임이 같으면 나중 것만 (PC stats.people)
+    const best = {};
+    for (const p of ST.list || []) {
+      const k = String(p.name || "").toLowerCase();
+      if (!k) continue;
+      if (!best[k] || Number(p.at || 0) > Number(best[k].at || 0)) best[k] = p;
+    }
+    const my = String(S.data?.snapshot?.name || "").toLowerCase();
+    return Object.values(best).map((p) => {
+      const done = (Array.isArray(p.done) ? p.done : []).filter((x) => typeof x === "string");
+      return { ...p, done, me: (!!C.myId && p.id === C.myId) || (!!my && p.name.toLowerCase() === my), ...stCount(done) };
+    }).sort((a, b) => (b.me - a.me) || (b.all - a.all) || (a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1));
+  }
+  async function openStats() {
+    const sh = $("#sheet");
+    sh.dataset.stats = "1";
+    delete sh.dataset.post; delete sh.dataset.key; delete sh.dataset.tab; delete sh.dataset.notify;
+    ST.err = "";
+    renderStats();
+    showSheet(true);
+    if (ST.pub === undefined || ST.pub === "err") { ST.pub = null; collState(); }
+    await collUpload(false).catch(() => {});
+    try {
+      ST.list = await rpc("wf_list_collections", {});
+    } catch (e) {
+      ST.err = e.missing ? "만든 사람이 새 setup.sql(v19)을 실행해야 친구 통계를 볼 수 있습니다." : e.message;
+    }
+    renderStats();
+  }
+  const stPct = (a, b) => (b ? Math.floor((a / b) * 100) : 0);
+  const stName = (k) => (stCatalog()[k] || [k])[0];
+  function stSort(keys) {
+    const cat = stCatalog();
+    return keys.filter((k) => cat[k]).sort((a, b) => ST_SLOTS.indexOf(cat[a][1]) - ST_SLOTS.indexOf(cat[b][1]) || cat[a][0].localeCompare(cat[b][0], "ko"));
+  }
+  function renderStats() {
+    if (!$("#sheet").dataset.stats) return;
+    const head = `<div class="sh-row"><h2 id="sheetTitle">친구 통계</h2><button class="close" type="button" data-act="close" aria-label="닫기">×</button></div>
+      <p class="fine st-note">공개한 친구들의 마스터 완료만 비교합니다.${ST.pub === false ? " 내 컬렉션 공개가 꺼져 있어서 친구들은 내 진행 상황을 볼 수 없습니다 (내 정보에서 켜기)." : ""}</p>`;
+    if (ST.err || !ST.list) {
+      $("#sheetBody").innerHTML = `${head}<div class="empty">${esc(ST.err || "불러오는 중…")}</div>`;
+      return;
+    }
+    const ppl = stPeople(), fr = ppl.filter((p) => !p.me);
+    if (ST.pick && !fr.some((p) => p.name.toLowerCase() === ST.pick)) ST.pick = "";
+    if (!ST.pick && fr.length) ST.pick = fr[0].name.toLowerCase();
+    const rows = ppl.map((p) => {
+      const pc = stPct(p.all, p.total), on = !p.me && p.name.toLowerCase() === ST.pick;
+      return `<button type="button" class="st-p ${p.me ? "me" : ""} ${on ? "on" : ""}" ${p.me ? "" : `data-stpick="${esc(p.name.toLowerCase())}"`}>
+        <span class="st-n">${esc(p.name)}${p.me ? ` <i class="st-tag">나</i>` : ""}<small>MR ${esc(p.mr ?? "?")} · ${p.at ? ago(Number(p.at)) : ""}</small></span>
+        <span class="st-v"><b>${pc}%</b><small>${p.all}/${p.total}</small></span>
+        <div class="bar ${pc === 100 ? "ok" : ""}"><i style="width:${pc}%"></i></div></button>`;
+    }).join("");
+    let cmp = "";
+    const f = fr.find((p) => p.name.toLowerCase() === ST.pick);
+    if (f) {
+      const cat = stCatalog(), inSlot = (k) => cat[k] && (ST.slot === "all" || cat[k][1] === ST.slot);
+      const mine = new Set(stMine().filter(inSlot)), theirs = new Set(f.done.filter(inSlot));
+      const onlyThem = stSort([...theirs].filter((k) => !mine.has(k))), onlyMe = stSort([...mine].filter((k) => !theirs.has(k)));
+      const total = Object.keys(cat).filter(inSlot).length;
+      const chips = (keys, cls) => (keys.length ? keys.map((k) => `<span class="st-chip ${cls}">${esc(stName(k))}</span>`).join("") : `<span class="fine">없음</span>`);
+      cmp = `<h3>나 ↔ ${esc(f.name)}</h3>
+        <div class="chips st-slots">${[["all", "전체"], ...ST_SLOTS.map((x) => [x, SLOT_KO[x] || x])].map(([k, l]) =>
+          `<button type="button" class="chip ${ST.slot === k ? "on" : ""}" data-stslot="${k}">${esc(l)}</button>`).join("")}</div>
+        <p class="fine">나 ${mine.size}/${total} · ${esc(f.name)} ${theirs.size}/${total}${S.data?.snapshot ? "" : " · 내 정보에서 [게임 기록 불러오기]를 하면 나와 비교할 수 있습니다."}</p>
+        <div class="st-h">${esc(f.name)}만 완료 <b>${onlyThem.length}</b></div><div class="st-chips">${chips(onlyThem, "them")}</div>
+        <div class="st-h">나만 완료 <b>${onlyMe.length}</b></div><div class="st-chips">${chips(onlyMe, "me")}</div>`;
+    } else {
+      cmp = `<p class="fine">${fr.length ? "" : "아직 컬렉션을 공개한 친구가 없습니다. 친구들이 새 버전에서 게임 동기화를 하면 여기에 보입니다."}</p>`;
+    }
+    $("#sheetBody").innerHTML = `${head}<div class="st-list">${rows || `<div class="empty">아직 공개한 사람이 없습니다.</div>`}</div>${cmp}
+      <h3>누가 마스터했나</h3>
+      <input id="stQ" class="st-q" type="search" placeholder="이름으로 찾기 (한글·영문)" autocomplete="off" value="${esc(ST.q)}">
+      <div id="stItem"></div>`;
+    renderStatsItem();
+  }
+  function renderStatsItem() {
+    const out = $("#stItem");
+    if (!out) return;
+    const q = norm(ST.q);
+    if (!q) { out.innerHTML = `<p class="fine">이름을 넣으면 누가 마스터를 끝냈고 누가 아직인지 보여 줍니다.</p>`; return; }
+    const cat = stCatalog();
+    const hits = stSort(Object.keys(cat).filter((k) => norm(k).includes(q) || norm(cat[k][0]).includes(q))).slice(0, 8);
+    if (!hits.length) { out.innerHTML = `<p class="fine">찾는 이름이 없습니다.</p>`; return; }
+    const mine = new Set(stMine()), ppl = stPeople().filter((p) => !p.me);
+    const all = [{ name: S.data?.snapshot?.name || "나", me: true, has: (k) => mine.has(k) },
+      ...ppl.map((p) => { const d = new Set(p.done); return { name: p.name, has: (k) => d.has(k) }; })];
+    const tag = (p, cls) => `<span class="st-chip ${cls} ${p.me ? "self" : ""}">${esc(p.name)}</span>`;
+    out.innerHTML = hits.map((k) => {
+      const yes = all.filter((p) => p.has(k)), no = all.filter((p) => !p.has(k));
+      return `<div class="st-item"><b>${esc(cat[k][0])}</b> <small>${esc(SLOT_KO[cat[k][1]] || "")}</small>
+        <div class="st-chips"><span class="st-lab ok">완료 ${yes.length}</span>${yes.map((p) => tag(p, "them")).join("")}</div>
+        <div class="st-chips"><span class="st-lab">아직 ${no.length}</span>${no.map((p) => tag(p, "")).join("")}</div></div>`;
+    }).join("");
   }
 
   // ------------------------------------------------------------------ 화면: 위·탭
@@ -698,7 +885,7 @@
     $("#sheet").hidden = !on;
     $("#sheetBack").hidden = !on;
     document.body.style.overflow = on ? "hidden" : "";
-    if (!on) { delete $("#sheet").dataset.tab; delete $("#sheet").dataset.post; delete $("#sheet").dataset.notify; C.cur = null; }
+    if (!on) { delete $("#sheet").dataset.tab; delete $("#sheet").dataset.post; delete $("#sheet").dataset.notify; delete $("#sheet").dataset.stats; C.cur = null; }
   }
 
   // ------------------------------------------------------------------ 숙제 (PC chores.py 와 같은 규칙)
@@ -2390,10 +2577,13 @@
     $("#settingsCard").addEventListener("change", (e) => {  // 알림 설정
       const t = e.target.closest("[data-al]");
       if (t) alSet(t.dataset.al, t.type === "checkbox" ? t.checked : t.value);
+      const cp = e.target.closest("[data-collpub]");
+      if (cp) collPublic(cp.checked);
     });
     // 휴대폰 알림(웹 푸시)을 누름 → 서비스 워커가 알려 줌 (창이 이미 열려 있을 때)
     navigator.serviceWorker?.addEventListener("message", (e) => { if (e.data?.open) openTarget(e.data.open); });
     $("#lightbox").addEventListener("click", () => { $("#lightbox").hidden = true; });
+    $("#sheet").addEventListener("input", (e) => { if (e.target.id === "stQ") { ST.q = e.target.value; renderStatsItem(); } });
   }
 
   // ------------------------------------------------------------------ 월드·숙제 알림 설정 + 휴대폰 알림(웹 푸시)
@@ -2574,6 +2764,7 @@
       ${window.WfmAndroid ? `<div class="links"><button class="btn" type="button" data-act="app-update">앱 업데이트 확인</button></div>
         ${APPUP.msg ? `<p class="fine">${esc(APPUP.msg)}</p>` : ""}` : ""}
       <div class="links"><button class="btn" type="button" data-act="refresh" ${REF.busy ? "disabled" : ""}>${REF.busy ? "받는 중…" : "정보 새로 고침"}</button><button class="btn" type="button" data-act="logout">이 휴대폰에서 연결 끊기</button></div>
+      ${collHtml()}
       ${alertsHtml()}`;
   }
 
@@ -2719,6 +2910,7 @@
     store.del("wfm.cache");
     S.data = null; S.rev = 0; S.dirty = false;
     C.myId = ""; C.admin = null; C.posts = [];
+    Object.assign(ST, { pub: undefined, list: null, pick: "" });
     store.del("wfm.notify"); store.del("wfm.accseen");
     Object.assign(N, { items: [], byPost: {}, bugs: new Set(), raw: null, at: 0, error: "", accSeen: {} });
     renderBell();
@@ -2754,6 +2946,7 @@
       if (t) {
         if (!S.data) return;
         setFlag(t.dataset.key, t.dataset.field, !flagsOf(t.dataset.key)[t.dataset.field]);
+        if (t.dataset.field === "rank40") collKick();  // '40 찍음' = 마스터 완료 (친구 통계)
         render();
         if (!$("#sheet").hidden) openDetail(t.dataset.key);
         return;
@@ -2788,6 +2981,7 @@
           return;
         }
         if (act === "news") { openNews(); return; }
+        if (act === "stats") { openStats(); return; }
         if (act === "write-close") { closeWriter(); return; }
         if (act === "more") { ui.limit += 120; renderCollection(); }
         if (act === "close") showSheet(false);
@@ -2796,6 +2990,10 @@
         if (act === "relogin") { const id = LOGIN?.id; logout(); if (id) $("#loginForm").acc.value = id; }
         return;
       }
+      const sp = e.target.closest("[data-stpick]");
+      if (sp) { ST.pick = sp.dataset.stpick; renderStats(); return; }
+      const ss = e.target.closest("[data-stslot]");
+      if (ss) { ST.slot = ss.dataset.stslot; renderStats(); return; }
       const tab = e.target.closest("#sheet [data-tab]");
       if (tab) { $("#sheet").dataset.tab = tab.dataset.tab; openDetail($("#sheet").dataset.key); return; }
       const pr = e.target.closest("[data-prices]");

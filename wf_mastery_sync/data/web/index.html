@@ -19,6 +19,7 @@
   <nav class="navtabs" id="tabs" aria-label="화면">
     <button type="button" data-view="collection" class="on">컬렉션</button>
     <button type="button" data-view="build">빌드</button>
+    <button type="button" data-view="stats">통계</button>
     <button type="button" data-view="world">월드</button>
     <button type="button" data-view="riven">리벤</button>
     <button type="button" data-view="chores">숙제<span class="tab-n" id="choresBadge" hidden></span></button>
@@ -93,6 +94,33 @@
 
   <section class="grid" id="grid" aria-live="polite"></section>
   <div class="empty" id="empty" hidden>조건에 맞는 항목이 없습니다.</div>
+</main>
+
+<!-- 친구 통계 (stats.js) -->
+<main class="view" id="view-stats" hidden>
+  <div class="view-head">
+    <h1>친구 통계 <small>마스터 완료한 것만 비교합니다</small></h1>
+    <div class="fs-acts">
+      <label class="fs-pub" id="fsPublicWrap" title="끄면 친구 목록에서 내 컬렉션이 내려갑니다"><input type="checkbox" id="fsPublic"> 내 컬렉션 공개</label>
+      <button class="btn" type="button" id="fsRefresh">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 0 1-13.7 5.7M4 12a8 8 0 0 1 13.7-5.7M18 2v4.5h-4.5M6 22v-4.5h4.5"/></svg>
+        <span>새로 고침</span>
+      </button>
+    </div>
+  </div>
+  <div class="banner warn" id="fsMsg" hidden></div>
+  <section class="panel fs-body" id="fsPeople"></section>
+  <div class="fs-grid fs-body">
+    <section class="panel" id="fsCompare"></section>
+    <section class="panel" id="fsItem">
+      <div class="panel-head"><h2>누가 마스터했나</h2></div>
+      <div class="search fs-search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="fsQ" type="search" placeholder="이름으로 찾기 (한글·영문)" autocomplete="off">
+      </div>
+      <div id="fsItemOut"></div>
+    </section>
+  </div>
 </main>
 
 <!-- 월드 -->
@@ -536,5 +564,6 @@
 <script src="/static/app.js"></script>
 <script src="/static/extra.js"></script>
 <script src="/static/builds.js"></script>
+<script src="/static/stats.js"></script>
 </body>
 </html>
