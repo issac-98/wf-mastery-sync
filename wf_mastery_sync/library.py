@@ -247,6 +247,8 @@ def summary(rows: list[dict]) -> dict:
             s["total"] += 1
             s["mastered"] += r.get("status") == "mastered"
         s["owned"] += bool(r.get("owned"))
+        if r["slot"] == "warframe" and r.get("prime"):  # 워프레임은 기본·프라임을 따로 셈 (마스터리 합계도 따로)
+            s["owned"] += bool(r.get("primeOwned"))
     return out
 
 

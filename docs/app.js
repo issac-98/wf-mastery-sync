@@ -31,7 +31,7 @@
   let META = null, ITEMS = [], BYKEY = {}, DETAIL = null;
   let LOGIN = store.get("wfm.login");    // {id, secret, acct}
   const S = { rev: 0, data: null, loaded: false, saving: false, dirty: false, timer: 0, error: "" };
-  const ui = { view: "collection", slot: "warframe", filter: "all", q: "", limit: 60 };
+  const ui = { view: "collection", slot: "warframe", filter: "all", hel: "all", q: "", limit: 60 };
 
   // ------------------------------------------------------------------ 알림
   function toast(html, kind = "", ms = 3500) {
@@ -579,6 +579,9 @@
     const q = norm(ui.q);
     $("#founderChk").checked = founderOff();
     let rows = ITEMS.filter((it) => (q ? hitName(it, q) : it.s === ui.slot) && !isFounder(it));
+    $("#helSel").hidden = !!q || ui.slot !== "warframe";  // 워프레임 칸: 헬민스 흡수 여부 (전체·미완료·완료 수에도)
+    $("#helSel").value = ui.hel;
+    if (ui.hel !== "all" && !$("#helSel").hidden) rows = rows.filter((it) => !!flagsOf(it.k).helminth === (ui.hel === "yes"));
     const counts = { all: rows.length, done: rows.filter(isDone).length };
     counts.todo = counts.all - counts.done;
     $$("#filterSeg button").forEach((b) => {
@@ -2937,6 +2940,7 @@
     $("#bellBtn").addEventListener("click", openNotifySheet);
     $("#q").addEventListener("input", (e) => { ui.q = e.target.value; ui.limit = 60; renderCollection(); });
     $("#filterSeg").addEventListener("click", (e) => { const b = e.target.closest("[data-v]"); if (b) { ui.filter = b.dataset.v; ui.limit = 60; renderCollection(); } });
+    $("#helSel").addEventListener("change", (e) => { ui.hel = e.target.value; ui.limit = 60; renderCollection(); });
     $("#slots").addEventListener("click", (e) => { const b = e.target.closest("[data-slot]"); if (b) { ui.slot = b.dataset.slot; ui.q = ""; $("#q").value = ""; ui.limit = 60; renderCollection(); } });
     document.addEventListener("click", (e) => {
       const t = e.target.closest(".tog[data-field]");

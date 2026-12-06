@@ -723,6 +723,20 @@ def test_collection_stats():
         share._req = old
         os.environ.pop("WFMS_SHARE_REST", None)
 
+
+def test_summary_owned_counts_prime():
+    """워프레임 보유 수: 기본 '보유'와 '프라임'을 따로 셈 (마스터리 합계처럼 기본·프라임이 각각 하나)"""
+    from wf_mastery_sync import library
+    part = {"status": "mastered", "exists": True}
+    rows = [{"slot": "warframe", "key": "rhino", "base": part, "prime": part, "owned": True, "primeOwned": True},
+            {"slot": "warframe", "key": "gara", "base": part, "prime": None, "owned": True, "primeOwned": True},
+            {"slot": "warframe", "key": "loki", "base": part, "prime": part, "owned": False, "primeOwned": True},
+            {"slot": "primary", "key": "braton", "status": "mastered", "owned": True}]
+    s = library.summary(rows)
+    assert s["warframe"]["owned"] == 4 and s["warframe"]["total"] == 5  # 가라는 프라임이 없어서 프라임 체크는 안 셈
+    assert s["primary"]["owned"] == 1
+
+
 def test_mobile_site_files():
     """휴대폰 웹앱(docs/)의 데이터가 프로그램 데이터와 맞는지"""
     docs = ROOT / "docs"

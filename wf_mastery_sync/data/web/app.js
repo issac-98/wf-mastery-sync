@@ -20,7 +20,7 @@
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
-  const ui = { slot: "warframe", status: "all", own: "all", cat: "all", sort: "default", q: "" };
+  const ui = { slot: "warframe", status: "all", own: "all", cat: "all", hel: "all", sort: "default", q: "" };
   let STATE = null;
   let ITEMS = [];
   let byKey = new Map();
@@ -105,6 +105,7 @@
   function setSlot(slot) {
     ui.slot = slot;
     ui.cat = "all";
+    ui.hel = "all";
     renderStats();
     renderCatSelect();
     renderGrid();
@@ -112,6 +113,8 @@
 
   function renderCatSelect() {
     const sel = $("#catSel");
+    $("#helSel").hidden = ui.slot !== "warframe";  // 워프레임: 분류 대신 헬민스
+    $("#helSel").value = ui.hel;
     if (ui.slot === "warframe") {
       sel.hidden = true;
       return;
@@ -157,8 +160,10 @@
   function filtered() {
     let rows = baseRows();
     if (ui.status !== "all") rows = rows.filter((r) => itemState(r) === ui.status);
-    if (ui.own === "own") rows = rows.filter((r) => r.owned);
-    if (ui.own === "not") rows = rows.filter((r) => !r.owned);
+    const has = (r) => r.owned || (r.slot === "warframe" && r.prime && r.primeOwned);  // 워프레임: 기본·프라임 중 하나라도
+    if (ui.own === "own") rows = rows.filter(has);
+    if (ui.own === "not") rows = rows.filter((r) => !has(r));
+    if (ui.hel !== "all" && !$("#helSel").hidden) rows = rows.filter((r) => r.slot !== "warframe" || !!r.helminth === (ui.hel === "yes"));
     if (ui.cat !== "all") rows = rows.filter((r) => r.category === ui.cat);
     const by = {
       name: (a, b) => (a.ko || a.en).localeCompare(b.ko || b.en, "ko"),
@@ -713,6 +718,7 @@
     }));
     $("#ownSel").onchange = (e) => { ui.own = e.target.value; renderGrid(); };
     $("#catSel").onchange = (e) => { ui.cat = e.target.value; renderGrid(); };
+    $("#helSel").onchange = (e) => { ui.hel = e.target.value; renderGrid(); };  // 워프레임 헬민스 흡수 여부
     $("#sortSel").onchange = (e) => { ui.sort = e.target.value; renderGrid(); };
     $("#founderChk").onchange = async (e) => {  // 파운더리 제외: 컬렉션 합계·목록·친구 통계에서 뺌
       const r = await api("/api/settings", { founderOff: e.target.checked });

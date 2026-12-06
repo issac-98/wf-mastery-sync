@@ -506,3 +506,4 @@ button.rv-chip { cursor: pointer; }
 .st-item .st-chips { margin-top: 5px; }
 .st-lab { font-size: 12px; color: var(--muted); min-width: 48px; }
 .st-lab.ok { color: var(--ok); font-weight: 600; }
+.hel-sel { padding: 9px 10px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font-size: 15px; }
