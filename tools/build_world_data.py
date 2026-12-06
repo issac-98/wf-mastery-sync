@@ -131,7 +131,7 @@ def build_riven(src: Path | None) -> dict:
             label = loc.split(" ", 1)[1] if " " in loc else loc
             label = label.replace("<DT_", "").split(">")[-1]
             table[e["tag"]] = {"value": uv["value"], "pct": bool(pct), "en": label.strip(),
-                               "reverse": bool(uv.get("reverseValueSymbol"))}
+                               "reverse": bool(uv.get("reverseValueSymbol")) or e["tag"] == "WeaponAmmoEfficiency"}  # 자료는 음수, 화면은 +
         stats[rtype] = table
     weapons = []
     for f in ("Primary", "Secondary", "Melee"):

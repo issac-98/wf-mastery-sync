@@ -228,6 +228,10 @@
     document.addEventListener("click", (e) => { if (!e.target.closest(".picker")) $("#rivenList").hidden = true; });
     $("#manualGo").onclick = manualGrade;
     $("#rivenRec").onclick = onRecClick;
+    $("#rivenSplice").onclick = (e) => {  // 접합 목표: 하나만 (다시 누르면 끔)
+      const c = e.target.closest("[data-splice]");
+      if (c) saveSession({ splice: SESSION.splice === c.dataset.splice ? "" : c.dataset.splice });
+    };
     $("#rivenRec").onchange = (e) => { if (e.target.id === "needSel") saveSession({ need: Number(e.target.value) }); };
     $("#overlayPanel").onclick = onOverlayClick;
   }
@@ -323,6 +327,7 @@
     if (!INFO) {
       wEl.innerHTML = `<div class="muted-box">무기를 고르면 그 무기에 맞는 추천 옵션과 판정 기준이 나옵니다.</div>`;
       $("#rivenRec").hidden = true;
+      $("#rivenSplice").hidden = true;
       $("#rivenManual").hidden = true;
     } else {
       const w = INFO.weapon;
@@ -339,6 +344,7 @@
         </div>
         <div class="r-prices" id="rivenPrices" hidden></div>`;
       $("#rivenRec").hidden = false;
+      $("#rivenSplice").hidden = !INFO.splices?.length;
       $("#rivenManual").hidden = false;
       renderRec();
       renderManualRows();
@@ -350,6 +356,7 @@
   const stars = (n) => "★".repeat(n) + `<span class="off">${"★".repeat(3 - n)}</span>`;
   function renderRec() {
     if (!INFO) return;
+    renderSplice();
     const rec = INFO.recommend;
     const t = new Set(SESSION.targets);
     const av = new Set(SESSION.avoid);
@@ -369,6 +376,20 @@
       <div class="chips">${chips(rec.okNeg, "ok", null)}</div>
       <div class="sub-h">피할 마이너스 <small>켜 둔 것이 나오면 경고합니다</small></div>
       <div class="chips">${chips(rec.badNeg, "avoid", av)}</div>`;
+  }
+
+  // 접합 목표: 게임의 [리벤 접합]은 정해진 두 옵션을 합쳐 다른 옵션 하나로 바꿈 → 그 두 옵션이 같이 나오면 판정에서 알려 줌
+  function renderSplice() {
+    if (!INFO?.splices?.length) return;
+    const cur = INFO.splices.find((x) => x.tag === SESSION.splice);
+    $("#rivenSplice").innerHTML = `
+      <div class="panel-head"><h2>접합 목표 <small>정해진 두 옵션을 [리벤 접합]으로 합쳐 얻는 옵션</small></h2></div>
+      <div class="chips">${INFO.splices.map((x) => `<button type="button" class="chip target ${x.tag === SESSION.splice ? "on" : ""}" data-splice="${esc(x.tag)}"
+        title="${esc(x.recipes.map((r) => r.join(" + ")).join(" / "))}">${esc(x.label)}</button>`).join("")}</div>
+      ${cur ? `<div class="splice-need"><b>${esc(cur.label)}</b> 재료: ${cur.recipes.map((r) => `<span class="sp-pair">${r.map(esc).join(" + ")}</span>`).join(" 또는 ")}
+          <div class="fine">이 두 옵션이 한 리벤에 같이 나오면 판정 창이 '접합 목표!'로 알려 줍니다. 마이너스 옵션도 재료가 될 수 있습니다.
+          접합 옵션 값은 두 재료 중 더 잘 뜬 쪽(범위 안 %)을 따르고, 접합한 자리에는 무작위 옵션이 하나 더 붙습니다.</div></div>`
+        : `<p class="muted">고르면 그 옵션의 재료 두 가지를 알려 주고, 리벤을 돌리다 재료가 같이 나오면 알려 줍니다.</p>`}`;
   }
 
   function onRecClick(e) {
@@ -454,6 +475,8 @@
       <div class="gb-meta">랭크 ${g.rank}${g.rankGuessed ? " (값으로 추정)" : ""} · 좋은 옵션 ${g.buffs}개${g.curse ? " + 마이너스" : ""}</div>
       ${g.note ? `<div class="gb-note">${esc(g.note)}</div>` : ""}
       <table class="grade-t"><tbody>${rows}</tbody></table>
+      ${g.splices?.length ? `<div class="splices">${g.splices.map((s) => `<div class="sp-row ${s.target ? "hit" : ""}">${s.target ? "★ " : ""}접합 가능:
+        ${esc(s.fromLabels.join(" + "))} → <b>${esc(s.label)} ${esc(s.text)}</b> <span class="g ${gClass[s.grade]}">${esc(s.grade)} ${s.pct}</span></div>`).join("")}</div>` : ""}
       ${g.verdict ? `<div class="verdict">${esc(g.verdict)}</div>` : ""}
     </div>`;
   }

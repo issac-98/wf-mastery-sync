@@ -2031,6 +2031,71 @@ def test_riven_real_capture_reads_curse():
     assert all(not r.get("warn") and r["grade"] in ("최상옵", "상옵", "중옵", "중하옵", "하옵") for r in g["rows"])
 
 
+def test_riven_ocr_misreads_kuva_zarr():
+    """버그 신고(쿠바 자르, 2026-12-06): '발사세 속도'(체→세), 두 줄로 나뉜 '인페스티드어 대한 피해' / 'xl.51',
+    새 표기 '연사력 (활 계열 / 무기에 2배)', 왼쪽 자물쇠 칸의 같은 줄은 따로 (한 줄짜리 묶음은 안 씀)"""
+    from wf_mastery_sync import riven
+    p = riven.parse_line("rifle", "6-73.8% 발사세 속도")
+    assert p["tag"] == "WeaponProjectileSpeedMod" and p["value"] == -73.8
+    assert riven.parse_line("rifle", "+94.7% 상태 이상 확률")["tag"] == "WeaponStunChanceMod"
+    assert riven.parse_line("rifle", "+50.7% 재장전 속도")["tag"] == "WeaponReloadSpeedMod"
+    assert riven.parse_line("rifle", "+168.2% 피해")["tag"] == "WeaponDamageAmountMod"
+    ln = lambda t, x, y, w: {"text": t, "x": x, "y": y, "w": w, "h": 28}
+    lines = [ln("-108.2% 반동", 140, 1123, 200), ln("자르 Zeti-puratak", 1120, 857, 330),
+             ln("인페스티드어 대한 피해", 1135, 900, 300), ln("xl.51", 1258, 932, 52),
+             ln("6-108.2% 반동", 1180, 963, 200), ln("+50.7% 재장전 속도", 1150, 995, 260),
+             ln("-51.8% 연사력 (활 계열", 1140, 1027, 290), ln("무기에 2배)", 1215, 1058, 140), ln("MR 15", 1134, 1111, 77)]
+    g = riven.parse_screen("rifle", lines, 2560)
+    card = [x for x in g if len(x["lines"]) >= 2]
+    assert len(card) == 1
+    assert [(l["tag"], l["value"]) for l in card[0]["lines"]] == [
+        ("WeaponFactionDamageInfested", 1.51), ("WeaponRecoilReductionMod", -108.2),
+        ("WeaponReloadSpeedMod", 50.7), ("WeaponFireRateMod", -51.8)]
+    # 탄약 효율은 자료에 음수지만 화면 +가 좋은 옵션 (+54.1% 가 마이너스로 잡혀 '좋은 2개 + 마이너스 2개'가 되던 버그)
+    g = riven.grade("rifle", [{"tag": "WeaponCritChanceMod", "value": 157.9}, {"tag": "WeaponAmmoEfficiency", "value": 54.1},
+                              {"tag": "WeaponDamageAmountMod", "value": 195.3}, {"tag": "WeaponReloadSpeedMod", "value": -46.0}])
+    assert g["ok"] and g["buffs"] == 3 and g["curse"]
+    assert [r["curse"] for r in g["rows"]] == [False, False, False, True]
+
+
+def test_riven_splice():
+    """리벤 접합: 정해진 두 옵션 → 접합 옵션, 값은 두 재료 중 더 잘 뜬 쪽(%)을 따름 (위키: 약점 피해 좋은 3개+마이너스 227.8~278.4%)"""
+    from wf_mastery_sync import riven, riven_session
+    rifle = {t["tag"]: t for t in riven.splice_targets("rifle")}
+    assert rifle["WeaponWeakpointDamage"]["from"] == [["WeaponDamageAmountMod", "WeaponZoomFovMod"],
+                                                     ["WeaponDamageAmountMod", "WeaponFireIterationsMod"]]
+    assert "WeaponMeleeParryAngleMod" not in rifle and len(riven.splice_recipes("rifle")) == 18
+    melee = {t["tag"]: t for t in riven.splice_targets("melee")}
+    assert melee["WeaponStatusDamage"]["from"] == [["WeaponMeleeDamageMod", "WeaponStunChanceMod"]]
+    assert melee["WeaponFactionDamageOrokin"]["from"] == [["WeaponMeleeFactionDamageCorpus", "WeaponMeleeFactionDamageGrineer"]]
+    assert "WeaponWeakpointDamage" not in melee and len(riven.splice_recipes("melee")) == 14
+    lines = [{"tag": "WeaponCritChanceMod", "value": 157.9}, {"tag": "WeaponFireIterationsMod", "value": 100},
+             {"tag": "WeaponDamageAmountMod", "value": 195.3}, {"tag": "WeaponReloadSpeedMod", "value": -46.0}]
+    g = riven.grade("rifle", lines)
+    sp = {s["tag"]: s for s in riven.splices("rifle", g)}
+    rows = {r["tag"]: r for r in g["rows"]}
+    wd = sp["WeaponWeakpointDamage"]
+    assert wd["pct"] == max(rows["WeaponDamageAmountMod"]["pct"], rows["WeaponFireIterationsMod"]["pct"])
+    assert 227.7 <= wd["mag"] <= 278.5 and wd["text"].startswith("+") and wd["text"].endswith("%")
+    lo = riven.splices("rifle", {**g, "rows": [{**r, "pct": 0} for r in g["rows"]]})[0]
+    hi = riven.splices("rifle", {**g, "rows": [{**r, "pct": 100} for r in g["rows"]]})[0]
+    assert round(lo["mag"], 1) == 227.8 and round(hi["mag"], 1) == 278.4
+    assert riven.shown("rifle", "WeaponFactionDamageOrokin", 0.45) == "x1.45"
+    with TempAppData():
+        s = riven_session.RivenSession()
+        s.configure({"weapon": "Kuva Zarr"})
+        s.configure({"splice": "WeaponParryAngle"})  # 없는 옵션은 무시
+        assert s.cfg["splice"] == ""
+        s.configure({"splice": "WeaponWeakpointCriticalChance"})
+        r = s.grade(lines, None)
+        assert r["spliceGoal"] and r["goal"] and r["verdict"].startswith("접합 목표! 치명타 확률 + 멀티샷 → 약점 치명타 확률")
+        assert [x["target"] for x in r["splices"] if x["tag"] == "WeaponWeakpointCriticalChance"] == [True]
+        assert "접합 약점 치명타 확률 (치명타 확률+확대율 / 치명타 확률+멀티샷)" in s._payload()["targetsText"]
+        r = s.grade([lines[0], {"tag": "WeaponAmmoMaxMod", "value": 80}, lines[3]], None)
+        assert not r.get("spliceGoal") and not r["goal"]
+        s.configure({"weapon": "Soma"})
+        assert s.cfg["splice"] == ""
+
 def test_modscan_parse_and_session():
     from wf_mastery_sync import hotkey, modscan, ocr
     W, H = 1920, 1080

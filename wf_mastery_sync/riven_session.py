@@ -43,11 +43,11 @@ def info(name: str) -> dict | None:
         return None
     rec = riven.recommend(w)
     return {"weapon": {**w, "ko": ko_names().get(w["name"], w["name"])}, "recommend": rec,
-            "options": riven.stat_options(w["riven"])}
+            "options": riven.stat_options(w["riven"]), "splices": riven.splice_targets(w["riven"])}
 
 
-def evaluate(g: dict, targets: list[str], avoid: list[str], need: int) -> dict:
-    """판정 결과(g)에 목표 표시와 한 줄 평가를 붙인다."""
+def evaluate(g: dict, targets: list[str], avoid: list[str], need: int, splice: str = "") -> dict:
+    """판정 결과(g)에 목표 표시와 한 줄 평가를 붙인다. splice = 접합 목표 옵션 (두 재료가 같이 나오면 알림)."""
     if not g.get("ok"):
         return g
     hit = 0
@@ -79,6 +79,17 @@ def evaluate(g: dict, targets: list[str], avoid: list[str], need: int) -> dict:
         if bad:
             parts.append(f"피할 마이너스: {', '.join(bad)}")
         g["verdict"] = " · ".join(parts)
+    if splice:
+        for s in g.get("splices") or []:
+            s["target"] = s["tag"] == splice
+        sp = next((s for s in g.get("splices") or [] if s["tag"] == splice), None)
+        have = next((r for r in g["rows"] if r.get("tag") == splice and not r.get("error") and not r["curse"]), None)
+        msg = (f"접합 목표! {sp['fromLabels'][0]} + {sp['fromLabels'][1]} → {sp['label']} {sp['text']} ({sp['grade']})" if sp
+               else f"접합 목표 옵션({have['label']})이 이미 있습니다" if have else "")
+        g["spliceGoal"] = bool(msg)
+        if msg:
+            g["goal"] = True
+            g["verdict"] = msg + (f" · {g['verdict']}" if g.get("verdict") else "")
     return g
 
 
@@ -114,6 +125,7 @@ class RivenSession:
         d.setdefault("targets", [])
         d.setdefault("avoid", [])
         d.setdefault("need", 0)
+        d.setdefault("splice", "")
         d.setdefault("pos", None)
         return d
 
@@ -127,7 +139,7 @@ class RivenSession:
         ok, why = ocr.available()
         w = self.cfg["weapon"]
         return {"weapon": w, "weaponKo": ko_names().get(w, w) if w else "", "targets": self.cfg["targets"],
-                "avoid": self.cfg["avoid"], "need": self.cfg["need"], "last": self.last,
+                "avoid": self.cfg["avoid"], "need": self.cfg["need"], "splice": self.cfg["splice"], "last": self.last,
                 "overlay": bool(self.overlay and self.overlay.running),
                 "hotkey": bool(self.overlay and self.overlay.hotkey_ok),
                 "ocr": {"ok": ok, "message": why}, "reading": self.reading}
@@ -146,6 +158,8 @@ class RivenSession:
                         self.cfg["targets"] = []
                     if "avoid" not in body and w:
                         self.cfg["avoid"] = [x["tag"] for x in riven.recommend(w)["badNeg"]]
+                    if "splice" not in body:
+                        self.cfg["splice"] = ""
                     self.last = None
             if "targets" in body:
                 self.cfg["targets"] = [str(t) for t in body["targets"]][:6]
@@ -153,6 +167,11 @@ class RivenSession:
                 self.cfg["avoid"] = [str(t) for t in body["avoid"]][:20]
             if "need" in body:
                 self.cfg["need"] = max(0, min(3, int(body["need"] or 0)))
+            if "splice" in body:
+                w = riven.weapon(self.cfg["weapon"]) if self.cfg["weapon"] else None
+                tag = str(body["splice"] or "")
+                ok = w and any(t["tag"] == tag for t in riven.splice_targets(w["riven"]))
+                self.cfg["splice"] = tag if ok else ""
             self._save()
         self._push()
         return self.state()
@@ -163,7 +182,8 @@ class RivenSession:
         if not w:
             return {"ok": False, "message": "먼저 무기를 골라 주세요."}
         g = riven.grade(w["riven"], lines, None if rank in (None, "", "auto") else int(rank))
-        return evaluate(g, self.cfg["targets"], self.cfg["avoid"], self.cfg["need"])
+        g["splices"] = riven.splices(w["riven"], g)
+        return evaluate(g, self.cfg["targets"], self.cfg["avoid"], self.cfg["need"], self.cfg.get("splice", ""))
 
     def read_screen(self) -> dict:
         """화면을 읽어 리벤 옵션을 찾고 판정한다 (F9 / 읽기 버튼)."""
@@ -221,6 +241,9 @@ class RivenSession:
         if w:
             rt = riven.weapon(w)["riven"]
             labels = [riven.label(t, rt) for t in self.cfg["targets"]]
+            sp = next((t for t in riven.splice_targets(rt) if t["tag"] == self.cfg.get("splice")), None)
+            if sp:  # 판정 창 위쪽 '목표' 줄에 접합 목표와 재료도
+                labels.append(f"접합 {sp['label']} ({' / '.join('+'.join(r) for r in sp['recipes'])})")
         last = self.last or {}
         p = {"weapon": ko_names().get(w, w) if w else "", "targetsText": ", ".join(labels), "pos": self.cfg.get("pos")}
         if status:

@@ -17,6 +17,8 @@ from . import paths
 DISPO = 1.2
 BUFF_MULT = {(2, False): 0.99, (2, True): 1.2375, (3, False): 0.75, (3, True): 0.9375}
 CURSE_MULT = {2: 0.495, 3: 0.75}
+# 게임 자료에는 음수인데 화면에는 +로 보이는 좋은 옵션 (자료에 reverseValueSymbol 표시가 없음 — 탄약 효율 +54.1% 가 마이너스로 잡히던 버그)
+SHOW_REVERSED = {"WeaponAmmoEfficiency"}
 
 # 한국어 이름(게임 공식 표기, 일반 모드 번역에서 확인)과 화면 인식용 다른 표기
 ELEMENTS = {
@@ -37,7 +39,7 @@ LABELS: dict[str, tuple[str, list[str]]] = {
     "WeaponStunChanceMod": ("상태 이상 확률", ["상태이상 확률"]),
     "WeaponProcTimeMod": ("상태 이상 지속 시간", ["상태이상 지속 시간", "상태 이상 지속"]),
     "WeaponStatusDamage": ("상태 이상 피해", ["상태이상 피해"]),
-    "WeaponFireRateMod": ("발사 속도", ["공격 속도", "발사속도"]),
+    "WeaponFireRateMod": ("연사력", ["발사 속도", "공격 속도", "발사속도"]),  # 게임 표기 "연사력 (활 계열 무기에 2배)"
     "WeaponReloadSpeedMod": ("재장전 속도", ["재장전"]),
     "WeaponClipMaxMod": ("탄창 용량", ["탄창"]),
     "WeaponAmmoMaxMod": ("탄약 최대량", ["최대 탄약", "탄약 최대"]),
@@ -113,7 +115,7 @@ def _is_curse(rtype: str, tag: str, display: float) -> bool:
         return display < 1  # x0.xx
     st = stats_for(rtype)[tag]
     good_sign = 1 if st["value"] > 0 else -1
-    if st.get("reverse"):
+    if st.get("reverse") or tag in SHOW_REVERSED:
         good_sign = -good_sign
     return (1 if display > 0 else -1) != good_sign
 
@@ -264,7 +266,7 @@ def recommend(w: dict) -> dict:
         add(good, "WeaponMeleeComboEfficiencyMod", 1, "강공격 빌드면 좋습니다")
         add(good, "WeaponMeleeComboInitialBonusMod", 1, "시작 콤보")
     else:
-        add(good, "WeaponFireRateMod", 2 if slow else 1, "느린 무기라 발사 속도 체감이 큽니다" if slow else "보통")
+        add(good, "WeaponFireRateMod", 2 if slow else 1, "느린 무기라 연사력 체감이 큽니다" if slow else "보통")
         if w.get("wtype") in ("Sniper", "Bow"):
             add(good, "WeaponWeakpointCriticalChance", 2, "약점(머리) 저격 위주 무기에 좋습니다")
             add(good, "WeaponWeakpointDamage", 1, "약점 위주 무기에 약간 좋습니다")
@@ -328,6 +330,96 @@ def stat_options(rtype: str) -> list[dict]:
             for t, v in stats_for(rtype).items()]
 
 
+# ---------------------------------------------------------------- 접합 (게임의 [리벤 접합], 2026)
+# 정해진 두 옵션 → 접합 옵션 하나. 두 옵션 자리에 접합 옵션 + 무작위 옵션 하나가 들어가서 좋은/마이너스 개수는 그대로.
+# 접합 옵션의 값은 두 옵션 중 더 잘 뜬 쪽(나올 수 있는 범위 안 위치 %)을 따른다.
+# 조합표 출처: allthings.how 'Riven Splicing' 22개 조합 + 위키 Riven Mods (근접도 상태 이상 피해).
+# "A|B" = 무기 종류에 있는 쪽 (근접은 피해·세력 피해 태그가 다름). 세 옵션이 다 있는 무기 종류에만 쓴다.
+def _fac(name: str) -> str:
+    return f"WeaponFactionDamage{name}|WeaponMeleeFactionDamage{name}"
+
+
+SPLICE_RECIPES = [
+    ("WeaponMeleeHeavyAttackDamageMod", "WeaponMeleeComboEfficiencyMod", "WeaponMeleeComboBonusOnHitMod"),
+    ("WeaponMeleeHeavyAttackChargeMod", "WeaponMeleeComboEfficiencyMod", "ComboDurationMod"),
+    ("WeaponMeleeParryAngleMod", "WeaponFireRateMod", "WeaponMeleeRangeIncMod"),
+    ("WeaponMeleeSlamDamageMod", "WeaponMeleeDamageMod", "WeaponFireRateMod"),
+    ("WeaponWeakpointDamage", "WeaponDamageAmountMod", "WeaponZoomFovMod"),
+    ("WeaponWeakpointDamage", "WeaponDamageAmountMod", "WeaponFireIterationsMod"),
+    ("WeaponWeakpointCriticalChance", "WeaponCritChanceMod", "WeaponZoomFovMod"),
+    ("WeaponWeakpointCriticalChance", "WeaponCritChanceMod", "WeaponFireIterationsMod"),
+    ("WeaponAmmoEfficiency", "WeaponClipMaxMod", "WeaponReloadSpeedMod"),
+    ("WeaponAmmoEfficiency", "WeaponRecoilReductionMod", "WeaponAmmoMaxMod"),
+    ("WeaponMagazineReloadHolstered", "WeaponAmmoMaxMod", "WeaponReloadSpeedMod"),
+    ("WeaponMagazineReloadHolstered", "WeaponAmmoMaxMod", "WeaponClipMaxMod"),
+    ("WeaponStatusDamage", "WeaponDamageAmountMod|WeaponMeleeDamageMod", "WeaponStunChanceMod"),
+    ("WeaponGasDamageMod", "WeaponToxinDamageMod", "WeaponFireDamageMod"),
+    ("WeaponCorrosiveDamageMod", "WeaponToxinDamageMod", "WeaponElectricityDamageMod"),
+    ("WeaponViralDamageMod", "WeaponToxinDamageMod", "WeaponFreezeDamageMod"),
+    ("WeaponRadiationDamageMod", "WeaponFireDamageMod", "WeaponElectricityDamageMod"),
+    ("WeaponBlastDamageMod", "WeaponFireDamageMod", "WeaponFreezeDamageMod"),
+    ("WeaponMagneticDamageMod", "WeaponElectricityDamageMod", "WeaponFreezeDamageMod"),
+    ("WeaponFactionDamageOrokin", _fac("Corpus"), _fac("Grineer")),
+    ("WeaponFactionDamageTechrot", _fac("Corpus"), _fac("Infested")),
+    ("WeaponFactionDamageScaldra", _fac("Infested"), _fac("Grineer")),
+]
+
+
+def splice_recipes(rtype: str) -> list[dict]:
+    st = stats_for(rtype)
+    pick = lambda alts: next((t for t in alts.split("|") if t in st), None)  # noqa: E731
+    out = []
+    for res, a, b in SPLICE_RECIPES:
+        r, x, y = pick(res), pick(a), pick(b)
+        if r and x and y:
+            out.append({"tag": r, "from": [x, y]})
+    return out
+
+
+def splice_targets(rtype: str) -> list[dict]:
+    """접합으로 얻을 수 있는 옵션과 그 재료들 (리벤 탭 '접합 목표')"""
+    by: dict[str, list] = {}
+    for rc in splice_recipes(rtype):
+        by.setdefault(rc["tag"], []).append(rc["from"])
+    return [{"tag": t, "label": label(t, rtype), "from": fr, "recipes": [[label(x, rtype), label(y, rtype)] for x, y in fr]}
+            for t, fr in by.items()]
+
+
+def _good_sign(rtype: str, tag: str) -> int:
+    st = stats_for(rtype)[tag]
+    s = 1 if st["value"] > 0 else -1
+    return -s if st.get("reverse") or tag in SHOW_REVERSED else s
+
+
+def shown(rtype: str, tag: str, mag: float) -> str:
+    """좋은 옵션 크기 → 게임 표기 (+123.4% · -45.6% 반동 · x1.45)"""
+    if is_faction(tag):
+        return f"x{1 + mag:.2f}"
+    return f"{'+' if _good_sign(rtype, tag) > 0 else '-'}{mag:.1f}{'%' if stats_for(rtype)[tag]['pct'] else ''}"
+
+
+def splices(rtype: str, g: dict) -> list[dict]:
+    """판정한 리벤에서 접합할 수 있는 조합과 예상 값 (같은 결과는 더 좋은 쪽 하나)."""
+    if not g.get("ok"):
+        return []
+    rows = {r["tag"]: r for r in g["rows"] if "error" not in r and "pct" in r}
+    f = (g["rank"] + 1) / 9
+    best: dict[str, dict] = {}
+    for rc in splice_recipes(rtype):
+        x, y = rc["from"]
+        if x not in rows or y not in rows or rc["tag"] in rows:
+            continue
+        # 범위 안 위치: 좋은 옵션은 클수록, 마이너스는 pct 를 거꾸로 매겨 둬서 다시 뒤집음 (숫자 크기 기준)
+        p = max((100 - rows[t]["pct"]) if rows[t]["curse"] else rows[t]["pct"] for t in (x, y))
+        mag = base_max(rtype, rc["tag"]) * DISPO * BUFF_MULT[(g["buffs"], g["curse"])] * f * (0.9 + 0.2 * p / 100)
+        s = {"tag": rc["tag"], "label": label(rc["tag"], rtype), "from": [x, y],
+             "fromLabels": [rows[x]["label"], rows[y]["label"]], "pct": round(p), "grade": grade_label(p),
+             "mag": round(mag, 4), "text": shown(rtype, rc["tag"], mag)}
+        if rc["tag"] not in best or s["pct"] > best[rc["tag"]]["pct"]:
+            best[rc["tag"]] = s
+    return sorted(best.values(), key=lambda s: -s["pct"])
+
+
 # ---------------------------------------------------------------- 화면 글자에서 옵션 읽기
 
 _VALUE = re.compile(r"^\s*(?P<x>[x×X]\s*)?(?P<sign>[+\-−–]?)\s*(?P<num>\d+(?:[.,]\d+)?)\s*(?P<unit>%|초|s|m|미터)?\s*(?P<rest>.*)$")
@@ -347,12 +439,33 @@ def match_label(rtype: str, text: str) -> str | None:
     for tag in stats_for(rtype):
         names = [label(tag, rtype)] + LABELS.get(tag, ("", []))[1]
         if tag == "WeaponFireRateMod":
-            names = ["공격 속도", "발사 속도", "발사속도", "공격속도"]
+            names = ["연사력", "공격 속도", "발사 속도", "발사속도", "공격속도"]
         for nm in names:
             k = _norm(nm)
-            if k and k in n and len(k) > best_len:
-                best, best_len = tag, len(k)
+            if not k:
+                continue
+            if k in n:
+                score = len(k)
+            elif len(k) >= 4 and _near(k, n):  # 글자 하나를 잘못 읽음 (발사세 속도, 인페스티드어 대한 피해)
+                score = len(k) - 0.5
+            else:
+                continue
+            if score > best_len:
+                best, best_len = tag, score
     return best
+
+
+def _near(k: str, n: str) -> bool:
+    """n 안에 k와 한 글자만 다른 부분이 있나 (같은 길이)."""
+    return any(sum(a != b for a, b in zip(k, n[i:i + len(k)])) <= 1 for i in range(len(n) - len(k) + 1))
+
+
+# 숫자 옆의 l·I·| 는 1, O 는 0 으로 (xl.51 → x1.51)
+_DIGITISH = re.compile(r"(?<=[\d.,+\-−–x×X])[lI|]|[lI|](?=[.,]?\d)|(?<=\d)[oO]|[oO](?=[.,]\d)")
+
+
+def _fix_digits(text: str) -> str:
+    return _DIGITISH.sub(lambda m: "0" if m.group() in "oO" else "1", text)
 
 
 # 부호(+/-)나 x 가 붙은 숫자 — 리벤 수치는 항상 이렇게 표시된다 (앞의 자물쇠·원소 아이콘이 '6', 'e' 로 읽혀도 건너뛰게)
@@ -361,7 +474,7 @@ _SIGNED = re.compile(r"(?P<x>[x×X]\s*)?(?P<sign>[+\-−–])\s*(?P<num>\d+(?:[.
 
 
 def parse_line(rtype: str, text: str) -> dict | None:
-    text = text.strip()
+    text = _fix_digits(text.strip())
     m = _SIGNED.search(text)
     if m:
         rest = (text[:m.start()] + " " + text[m.end():]).strip()
@@ -396,12 +509,31 @@ def parse_line(rtype: str, text: str) -> dict | None:
 
 def parse_screen(rtype: str, lines: list[dict], width: int | None = None) -> list[dict]:
     """OCR 줄 [{text, x, y, w, h}] → 리벤 카드별 옵션 묶음 [{x, lines:[{tag,value,text}]}] (왼쪽부터)."""
-    found = []
+    found, miss = [], []
     for ln in lines:
         p = parse_line(rtype, ln.get("text", ""))
         if p:
             p.update(x=ln.get("x", 0) + ln.get("w", 0) / 2, y=ln.get("y", 0))
             found.append(p)
+        elif ln.get("text", "").strip():
+            miss.append(ln)
+    # 두 줄로 나뉜 옵션 ("인페스티드에 대한 피해" / "x1.51"): 혼자서는 못 읽은 줄을 바로 아랫줄과 이어 봄
+    used = set()
+    for i, a in enumerate(miss):
+        if i in used:
+            continue
+        ax, ay, ah = a.get("x", 0) + a.get("w", 0) / 2, a.get("y", 0), a.get("h", 0) or 20
+        for j, b in enumerate(miss):
+            if j == i or j in used:
+                continue
+            bx, by = b.get("x", 0) + b.get("w", 0) / 2, b.get("y", 0)
+            if 0 < by - ay <= ah * 1.8 and abs(bx - ax) <= max(a.get("w", 0), b.get("w", 0)) / 2 + ah:
+                p = parse_line(rtype, a["text"] + " " + b["text"])
+                if p:
+                    p.update(x=ax, y=ay)
+                    found.append(p)
+                    used.update((i, j))
+                    break
     if not found:
         return []
     found.sort(key=lambda p: p["x"])

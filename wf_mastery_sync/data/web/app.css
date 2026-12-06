@@ -478,6 +478,12 @@ table.grade-t tr.err td { color: var(--bad); }
 .mk.hit { background: var(--ok); color: #fff; }
 .mk.bad { background: var(--bad); color: #fff; }
 .verdict { margin-top: 8px; font-weight: 600; font-size: 13px; }
+.splices { margin-top: 8px; display: grid; gap: 4px; font-size: 12.5px; color: var(--muted); }
+.sp-row b { color: var(--text); font-weight: 600; }
+.sp-row.hit { color: var(--ok); }
+.sp-row.hit b { color: var(--ok); }
+.splice-need { margin-top: 10px; font-size: 13px; line-height: 1.6; }
+.sp-pair { display: inline-block; padding: 1px 8px; border-radius: 99px; background: var(--surface-2); border: 1px solid var(--border); font-weight: 600; }
 .grade-box.goal .verdict { color: var(--ok); }
 .g { display: inline-block; padding: 1px 8px; border-radius: 99px; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .g-best { background: color-mix(in srgb, var(--tier-s) 22%, transparent); color: var(--tier-s); }
