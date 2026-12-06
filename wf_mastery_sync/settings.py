@@ -10,7 +10,9 @@ import threading
 from . import paths
 
 THEMES = ("auto", "light", "dark")
-DEFAULTS = {"theme": "auto", "popup": True, "newsSeen": ""}  # popup: 커뮤니티 새 알림을 윈도우 알림으로, newsSeen: 본 업데이트 소식 버전
+DEFAULTS = {"theme": "auto", "popup": True, "newsSeen": "", "founderOff": False}
+# popup: 커뮤니티 새 알림을 윈도우 알림으로, newsSeen: 본 업데이트 소식 버전,
+# founderOff: '파운더리 제외' — 지금 얻을 수 없는 파운더 팩 프라임을 컬렉션·친구 통계에서 뺌 (library.FOUNDER)
 _lock = threading.Lock()
 
 
@@ -30,6 +32,8 @@ def load() -> dict:
         out["popup"] = d["popup"]
     if isinstance(d.get("newsSeen"), str):
         out["newsSeen"] = d["newsSeen"][:20]
+    if isinstance(d.get("founderOff"), bool):
+        out["founderOff"] = d["founderOff"]
     return out
 
 
@@ -44,6 +48,8 @@ def update(change: dict) -> dict:
             cur["popup"] = bool(change["popup"])
         if "newsSeen" in change:
             cur["newsSeen"] = str(change["newsSeen"] or "")[:20]
+        if "founderOff" in change:
+            cur["founderOff"] = bool(change["founderOff"])
         tmp = _file().with_suffix(".tmp")
         tmp.write_text(json.dumps(cur, ensure_ascii=False), encoding="utf-8")
         tmp.replace(_file())

@@ -658,8 +658,9 @@ def test_mobile_snapshot_and_link():
 
 
 def test_collection_stats():
-    """친구 컬렉션 통계 (설정 v19): 마스터 완료 목록만 올림, 기본 공개, 끄면 휴대폰도 못 올림, 같은 닉네임은 나중 것만"""
-    from wf_mastery_sync import library, profile as prof, server, share, stats, store
+    """친구 컬렉션 통계 (설정 v19·v20): 마스터 완료 목록만 올림, 모두 보임(user_data 의 동기화 결과도), 같은 닉네임은 나중 것만,
+    '파운더리 제외'면 비교 목록·컬렉션 합계에서 빼지만 올리는 건 그대로"""
+    from wf_mastery_sync import library, profile as prof, server, settings, share, stats, store
     fake = FakeRest()
     old = share._req
     share._req = fake
@@ -681,26 +682,42 @@ def test_collection_stats():
             fake.colls["e" * 64] = {"name": "friend", "mr": 31, "at": 200, "done": ["braton", "excalibur prime"], "hidden": False}
             fake.colls["d" * 64] = {"name": "Gone", "mr": 5, "at": 0, "done": [], "hidden": True}
             v = app.stats_view()
-            assert v["ok"] and v["public"] and v["linked"]
+            assert v["ok"] and v["linked"] and not v["founderOff"]
             names = [x["name"] for x in v["people"]]
             assert names == ["Yundol", "friend"] and v["people"][0]["me"]
             fr = v["people"][1]
             assert fr["mr"] == 31 and fr["all"] == 2 and fr["slots"]["warframe"][0] == 1 and fr["slots"]["primary"][0] == 1
             assert fr["total"] == len(v["items"]) and v["items"]["excalibur prime"]["slot"] == "warframe"
             assert "rhino" in v["mine"] and "exalted blade" not in v["items"]  # 익절 무기는 숙련도가 없어서 뺌
-            # 공개 끄기 → 서버 목록 지움, 다시 올려도 hidden
-            v = app.stats_public(False)
-            assert not v["public"] and [x["name"] for x in v["people"]] == ["friend"]
-            assert stats.upload(rows, library.mastered_keys(rows), force=True) == "hidden"
-            v = app.stats_public(True)
-            assert v["public"] and v["people"][0]["name"] == "Yundol"
+            # v20: 2.26.0 이 공개를 껐던 사람(hidden)도 다시 올라감 + 예전 버전(user_data 의 동기화 결과만)도 보임
+            fake.colls[fake.key(share._identity()["secret"])]["hidden"] = True
+            assert stats.upload(rows, library.mastered_keys(rows), force=True) == "ok"
+            fake.userdata["c" * 64] = {"rev": 1, "data": {"collection": {"paracesis": {"rank40": True}},
+                "snapshot": {"at": 300, "name": "OldPC", "mr": 9, "items": {
+                    "excalibur": [["m", 30], ["m", 30]], "paracesis": ["c", 30], "braton": ["p", 3], "soma": ["m", 30]}}}}
+            v = app.stats_view()
+            old_pc = next(x for x in v["people"] if x["name"] == "OldPC")
+            assert old_pc["done"] == ["excalibur", "excalibur prime", "paracesis", "soma"] and old_pc["all"] == 4
+            # 파운더리 제외: 비교 목록에서 엑스칼리버 프라임·라토 프라임·스카나 프라임 빠짐, 컬렉션 합계도
+            total = v["people"][0]["total"]
+            frames = library.summary(app.view_rows())["warframe"]["total"]
+            settings.update({"founderOff": True})
+            v = app.stats_view()
+            assert v["founderOff"] and "excalibur prime" not in v["items"] and "lato prime" not in v["items"]
+            assert v["people"][0]["total"] == total - 3 and old_pc["all"] - 1 == next(x for x in v["people"] if x["name"] == "OldPC")["all"]
+            vr = app.view_rows()
+            assert library.summary(vr)["warframe"]["total"] == frames - 1
+            assert next(r for r in vr if r["key"] == "excalibur")["prime"] is None
+            assert next(r for r in vr if r["key"] == "lato prime")["founder"]
+            assert "lato prime" in {r["key"] for r in app.rows()} and not any(r.get("founder") for r in app.rows())
+            settings.update({"founderOff": False})
             # '40 찍음' 체크 = 마스터 완료 (40랭크 무기)
             store.set_flag("paracesis", "rank40", True)
             rows = app.rows()
             assert "paracesis" in library.mastered_keys(rows)
             fake.v19 = False  # v19 전 서버
             v = app.stats_view()
-            assert not v["ok"] and v["old"] and "v19" in v["message"]
+            assert not v["ok"] and v["old"] and "setup.sql" in v["message"]
             assert stats.upload(rows, library.mastered_keys(rows), force=True) == "nov19"
     finally:
         share._req = old
@@ -1304,25 +1321,40 @@ class FakeRest:
         if name in ("wf_put_collection", "wf_set_collection_public", "wf_collection_state", "wf_list_collections"):
             if not self.v19:  # setup.sql v19 전: 함수가 없음
                 raise share.ShareError(f"Could not find the function public.{name}")
-            if name == "wf_list_collections":
-                rows = [{"id": k[:16], "name": c["name"], "mr": c["mr"], "at": c["at"], "done": c["done"]}
-                        for k, c in self.colls.items() if not c["hidden"] and c["at"] > 0 and c["name"]]
-                return sorted(rows, key=lambda r: -r["at"])[:200]
+            if name == "wf_list_collections":  # v20: 모두 (hidden 안 봄) + user_data 의 게임 동기화 결과, 열쇠마다 나중 것
+                best = {}
+                for k, c in self.colls.items():
+                    if c["at"] > 0 and c["name"]:
+                        best[k] = {"id": k[:16], "name": c["name"], "mr": c["mr"], "at": c["at"], "done": c["done"]}
+                for k, u in self.userdata.items():
+                    s = (u["data"] or {}).get("snapshot")
+                    if not isinstance(s, dict) or not isinstance(s.get("items"), dict) or not str(s.get("name") or "").strip():
+                        continue
+                    coll = (u["data"] or {}).get("collection") or {}
+                    done = []
+                    for key, v in s["items"].items():
+                        if isinstance(v, list) and v and isinstance(v[0], str):
+                            if v[0] == "m" or (v[0] == "c" and (coll.get(key) or {}).get("rank40") is True):
+                                done.append(key)
+                        elif isinstance(v, list):
+                            if len(v) > 0 and isinstance(v[0], list) and v[0][:1] == ["m"]:
+                                done.append(key)
+                            if len(v) > 1 and isinstance(v[1], list) and v[1][:1] == ["m"]:
+                                done.append(key + " prime")
+                    at = int(s.get("at") or 0)
+                    if at > 0 and (k not in best or at > best[k]["at"]):
+                        best[k] = {"id": k[:16], "name": s["name"].strip(), "mr": s.get("mr"), "at": at, "done": sorted(done)}
+                return sorted(best.values(), key=lambda r: -r["at"])[:200]
             k = self.key(a["p_secret"])
             c = self.colls.get(k)
             if name == "wf_collection_state":
-                return {"public": not (c or {}).get("hidden", False), "at": (c or {}).get("at", 0)}
-            if name == "wf_set_collection_public":
-                if a["p_on"]:
-                    if c:
-                        c.update(hidden=False, at=0)
-                    return True
-                self.colls[k] = {"name": "", "mr": None, "at": 0, "done": [], "hidden": True}
-                return False
+                return {"public": True, "at": (c or {}).get("at", 0)}
+            if name == "wf_set_collection_public":  # v20: 아무것도 안 함
+                if c:
+                    c["hidden"] = False
+                return True
             if not a.get("p_name") or not isinstance(a.get("p_done"), list) or not all(isinstance(x, str) for x in a["p_done"]):
                 raise share.ShareError("컬렉션 내용이 올바르지 않습니다")
-            if c and c["hidden"]:
-                return "hidden"
             if c and c["at"] > a["p_at"]:
                 return "old"
             self.colls[k] = {"name": a["p_name"].strip(), "mr": a["p_mr"], "at": a["p_at"], "done": list(a["p_done"]), "hidden": False}

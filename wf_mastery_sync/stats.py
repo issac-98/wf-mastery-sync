@@ -1,7 +1,7 @@
 """컬렉션 통계: 친구들의 마스터 완료 비교 (설정 v19 wf_collections).
 
 올리는 것: 게임 닉네임·MR·게임 동기화 시각 + 마스터 완료한 것 목록만 (library.mastered_keys — 내 '40 찍음' 체크 포함).
-기본은 공개. 끄면 서버가 목록을 지우고 다른 기기(휴대폰)도 다시 못 올린다.
+모두 보인다 (2.26.1/설정 v20: 공개 끄기 없앰 — 서버가 user_data 의 게임 동기화 결과로 예전 버전 사람도 보여 줌).
 같은 사람이 열쇠 두 개로 올렸으면(여러 PC에서 쓰기를 안 한 PC + 휴대폰) 닉네임이 같은 것 중 나중 것만 보여 준다.
 마지막으로 올린 것: %APPDATA%\\wf-mastery-sync\\stats_upload.json (같으면 다시 안 올림)
 """
@@ -51,6 +51,8 @@ def catalog(rows: list[dict]) -> dict[str, dict]:
     out = {}
     ok = lambda m: m and m.get("status") not in ("excluded", "unknown")  # noqa: E731
     for r in rows:
+        if r.get("founder"):  # '파운더리 제외' (library.hide_founder)
+            continue
         if r["slot"] == "warframe":
             name = r.get("ko") or r["en"]
             if ok(r.get("base")):
@@ -136,8 +138,3 @@ def kick(fn, delay: float = 3.0) -> None:
         _timer.daemon = True
         _timer.start()
 
-
-def forget() -> None:
-    """공개를 다시 켰을 때 — 다음에 꼭 올리게"""
-    with _lock:
-        _save({})

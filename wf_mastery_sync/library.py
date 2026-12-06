@@ -213,9 +213,27 @@ def mastered_keys(rows: list[dict]) -> set[str]:
     return keys
 
 
+# 파운더 팩 전용 (지금은 얻을 수 없음) — 설정 '파운더리 제외'(founderOff)면 컬렉션·친구 통계에서 뺀다
+FOUNDER = ("excalibur prime", "lato prime", "skana prime")
+
+
+def hide_founder(rows: list[dict]) -> list[dict]:
+    """워프레임은 프라임 칸을 없애고(prime None), 무기는 행에 founder 표시 (빌드 고르기 등에서는 그대로 쓰게 남김)"""
+    out = []
+    for r in rows:
+        if r["slot"] == "warframe" and r.get("prime") and f"{r['key']} prime" in FOUNDER:
+            r = {**r, "prime": None, "primeOwned": False}
+        elif r["slot"] != "warframe" and r["key"] in FOUNDER:
+            r = {**r, "founder": True}
+        out.append(r)
+    return out
+
+
 def summary(rows: list[dict]) -> dict:
     out = {s: {"total": 0, "mastered": 0, "owned": 0} for s in SLOTS}
     for r in rows:
+        if r.get("founder"):
+            continue
         s = out.setdefault(r["slot"], {"total": 0, "mastered": 0, "owned": 0})
         if r["slot"] == "exalted":  # 숙련도 없음: 개수만
             s["count"] = s.get("count", 0) + 1

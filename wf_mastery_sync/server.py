@@ -96,9 +96,14 @@ class AppState:
     def rows(self) -> list[dict]:
         return library.build(self.catalog, self.profile, store.load())
 
+    def view_rows(self) -> list[dict]:
+        """화면용: '파운더리 제외'면 파운더 프라임을 빼거나 표시 (올리는 것·휴대폰용 결과는 rows() 그대로)"""
+        rows = self.rows()
+        return library.hide_founder(rows) if settings.load().get("founderOff") else rows
+
     def state(self) -> dict:
         st = prof.load_state()
-        rows = self.rows()
+        rows = self.view_rows()
         return {
             "version": __version__,
             "account": {"connected": bool(self.account_id),
@@ -181,29 +186,18 @@ class AppState:
         if not share.enabled():
             return {"ok": False, "message": "커뮤니티가 설정돼 있지 않습니다."}
         with self.lock:
-            rows = self.rows()
+            rows = self.view_rows()  # '파운더리 제외'면 비교 목록에서도 뺌
         me = share.author_info() or {}
         try:
-            st = share.collection_state()
             ppl = stats.people(rows, me.get("name", ""))
         except share.ShareError as e:
             return {"ok": False, "message": str(e)}
-        if st is None or ppl is None:
-            return {"ok": False, "old": True, "message": "만든 사람이 새 setup.sql(v19)을 실행해야 친구 통계를 볼 수 있습니다."}
-        mine = sorted(library.mastered_keys(rows) & set(stats.catalog(rows)))
-        return {"ok": True, "public": bool(st.get("public", True)), "linked": bool(me), "people": ppl,
-                "slots": stats.SLOTS, "items": stats.catalog(rows), "mine": mine}
-
-    def stats_public(self, on: bool) -> dict:
-        share.set_collection_public(on)
-        if on:
-            stats.forget()
-            with self.lock:
-                rows = self.rows()
-            stats.upload(rows, library.mastered_keys(rows), force=True)
-        else:
-            stats.forget()
-        return self.stats_view()
+        if ppl is None:
+            return {"ok": False, "old": True, "message": "만든 사람이 새 setup.sql을 실행해야 친구 통계를 볼 수 있습니다."}
+        cat = stats.catalog(rows)
+        mine = sorted(library.mastered_keys(rows) & set(cat))
+        return {"ok": True, "linked": bool(me), "people": ppl, "slots": stats.SLOTS, "items": cat, "mine": mine,
+                "founderOff": bool(settings.load().get("founderOff"))}
 
     # 휴대폰에서 보기용 마스터리 결과 (게임 동기화한 그대로 — 내 체크는 따로 맞추므로 넣지 않음)
     STATUS_CODE = {"mastered": "m", "progress": "p", "none": "n", "check40": "c", "excluded": "x", "unknown": "u"}
@@ -403,7 +397,7 @@ def make_handler(app: AppState, token: str):
                         items = []
                     return self._json({"ok": True, "items": items, "version": __version__})
                 if url.path == "/api/items":
-                    rows = app.rows()
+                    rows = app.view_rows()
                     return self._json({"items": rows, "summary": library.summary(rows)})
                 if url.path == "/api/item":
                     key = q.get("key", [""])[0]
@@ -516,8 +510,6 @@ def make_handler(app: AppState, token: str):
                     if body.get("field") == "rank40":  # '40 찍음'은 마스터 완료라서 친구 통계도
                         app.stats_kick()
                     return self._json({"ok": True, "flags": flags})
-                if p == "/api/stats/public":  # 내 컬렉션 공개 켜기·끄기
-                    return self._json(app.stats_public(bool(body.get("on"))))
                 if p == "/api/account":
                     found = prof.extract_account_id(str(body.get("text", "")))
                     if not found:

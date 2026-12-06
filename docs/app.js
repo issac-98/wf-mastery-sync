@@ -218,8 +218,13 @@
   // ------------------------------------------------------------------ 마스터리 (PC가 받은 결과 + 내 체크)
   const flagsOf = (key) => S.data?.collection?.[key] || {};
   const CODE = { m: "mastered", p: "progress", n: "none", c: "check40", x: "excluded", u: "unknown" };
-  function part(it, which) {   // which: null(무기 등) / "b" / "p"
+  // 파운더 팩 전용 (지금은 얻을 수 없음) — '파운더리 제외'를 켜면 컬렉션·친구 통계에서 뺌 (PC library.FOUNDER·hide_founder)
+  const FOUNDER = ["excalibur prime", "lato prime", "skana prime"];
+  const founderOff = () => store.get("wfm.founder") === true;
+  const isFounder = (it) => it.s !== "warframe" && FOUNDER.includes(it.k) && founderOff();
+  function part(it, which, raw) {   // which: null(무기 등) / "b" / "p", raw: '파운더리 제외'와 상관없이 (친구 통계 올리기)
     if (it.s === "exalted") return { status: "nomastery" };  // 익절 무기: 숙련도 없음
+    if (which === "p" && !raw && FOUNDER.includes(`${it.k} prime`) && founderOff()) return null;
     const snap = S.data?.snapshot?.items?.[it.k];
     let mx, code, rank;
     if (it.s === "warframe") {
@@ -250,7 +255,7 @@
   function summary(slot) {
     let total = 0, done = 0;
     for (const it of ITEMS) {
-      if (it.s !== slot) continue;
+      if (it.s !== slot || isFounder(it)) continue;
       if (slot === "warframe") {
         for (const w of ["b", "p"]) {
           const m = part(it, w);
@@ -341,15 +346,15 @@
   //  올리는 것: 게임 닉네임·MR·게임 동기화 시각 + 마스터 완료한 것 목록만 ('40 찍음' 포함). 기본 공개, 끄면 서버가 지움.
   //  같은 닉네임이 열쇠 두 개로 올라왔으면 게임 동기화가 나중인 것만 (PC 와 열쇠가 다를 수 있음)
   const ST_SLOTS = ["warframe", "primary", "secondary", "melee", "companion", "companion_weapon", "archwing", "archweapon"];
-  const ST = { pub: undefined, list: null, err: "", pick: "", slot: "all", q: "", busy: false, timer: 0, cat: null };
+  const ST = { list: null, err: "", pick: "", slot: "all", q: "", timer: 0, cat: null };
   function stCatalog() {  // 마스터할 수 있는 것 → {열쇠: [이름, slot]} (워프레임 프라임은 '<열쇠> prime')
     if (ST.cat) return ST.cat;
     const out = {};
     for (const it of ITEMS) {
-      if (!ST_SLOTS.includes(it.s)) continue;
+      if (!ST_SLOTS.includes(it.s) || isFounder(it)) continue;
       if (it.s === "warframe") {
         if (it.b?.ex) out[it.k] = [it.ko, it.s];
-        if (it.p?.ex) out[`${it.k} prime`] = [`${it.ko} 프라임`, it.s];
+        if (it.p?.ex && part(it, "p")) out[`${it.k} prime`] = [`${it.ko} 프라임`, it.s];
       } else if (!it.x) out[it.k] = [it.ko, it.s];
     }
     return (ST.cat = out);
@@ -360,10 +365,26 @@
       if (!ST_SLOTS.includes(it.s)) continue;
       if (it.s === "warframe") {
         if (part(it, "b")?.status === "mastered") out.push(it.k);
-        if (it.p && part(it, "p")?.status === "mastered") out.push(`${it.k} prime`);
+        if (it.p && part(it, "p", true)?.status === "mastered") out.push(`${it.k} prime`);
       } else if (part(it, null)?.status === "mastered") out.push(it.k);
     }
     return out.filter((k) => cat[k]).sort();
+  }
+  function stUpload() {  // 올리는 목록: '파운더리 제외'와 상관없이 (PC 도 rows() 그대로 올림)
+    const keep = new Set();
+    for (const it of ITEMS) {
+      if (!ST_SLOTS.includes(it.s)) continue;
+      if (it.s === "warframe") { if (it.b?.ex) keep.add(it.k); if (it.p?.ex) keep.add(`${it.k} prime`); } else if (!it.x) keep.add(it.k);
+    }
+    const out = [];
+    for (const it of ITEMS) {
+      if (!ST_SLOTS.includes(it.s)) continue;
+      if (it.s === "warframe") {
+        if (part(it, "b")?.status === "mastered") out.push(it.k);
+        if (it.p && part(it, "p", true)?.status === "mastered") out.push(`${it.k} prime`);
+      } else if (part(it, null)?.status === "mastered") out.push(it.k);
+    }
+    return out.filter((k) => keep.has(k)).sort();
   }
   function stCount(done) {  // → {all, total, slots: {slot: [완료, 전체]}}
     const cat = stCatalog(), slots = Object.fromEntries(ST_SLOTS.map((x) => [x, [0, 0]]));
@@ -378,8 +399,8 @@
   }
   async function collUpload(force) {  // 바뀌었을 때만 (wfm.coll 에 마지막으로 올린 것). 서버가 v19 전이면 6시간 뒤 다시
     const snap = S.data?.snapshot;
-    if (!LOGIN || !snap?.at || !snap.name || ST.pub === false) return;
-    const done = stMine();
+    if (!LOGIN || !snap?.at || !snap.name) return;
+    const done = stUpload();
     const sig = await sha256(JSON.stringify([LOGIN.id, snap.name, snap.mr ?? null, Math.floor(Number(snap.at)), done]));
     const prev = store.get("wfm.coll") || {};
     if (!force && prev.sig === sig && (["ok", "old", "hidden"].includes(prev.res) || Date.now() - Number(prev.t || 0) < 6 * 3600000)) return;
@@ -390,43 +411,9 @@
     } catch (e) {
       res = e.missing ? "nov19" : "error";
     }
-    if (res === "hidden") ST.pub = false;
     store.set("wfm.coll", { sig, res, t: Date.now() });
   }
-  async function collState() {
-    if (!LOGIN) return;
-    try {
-      const r = await rpc("wf_collection_state", { p_secret: LOGIN.secret });
-      ST.pub = r?.public !== false;
-    } catch (e) {
-      ST.pub = e.missing ? "old" : "err";
-    }
-    if (ui.view === "settings") renderSettings();
-    if ($("#sheet").dataset.stats) renderStats();
-  }
-  async function collPublic(on) {
-    ST.busy = true;
-    renderSettings();
-    try {
-      ST.pub = (await rpc("wf_set_collection_public", { p_secret: LOGIN.secret, p_on: on })) !== false;
-      if (on) await collUpload(true);
-      toast(on ? "내 컬렉션을 친구들에게 공개했습니다." : "내 컬렉션을 친구 목록에서 내렸습니다.", "ok");
-    } catch (e) {
-      toast(esc(e.message), "warn");
-    }
-    ST.busy = false;
-    renderSettings();
-  }
-  function collHtml() {
-    if (ST.pub === undefined) { ST.pub = null; collState(); }  // 처음 한 번 확인
-    if (ST.pub === "old") return "";  // v19 전 서버
-    return `<h2 class="al-h">친구 통계</h2>
-      <label class="set-row al-row"><span>내 컬렉션 친구에게 공개</span><input type="checkbox" data-collpub ${ST.pub !== false ? "checked" : ""}
-        ${ST.pub === null || ST.pub === "err" || ST.busy ? "disabled" : ""}></label>
-      <p class="fine">켜 두면 친구들이 내 마스터 완료 목록을 볼 수 있습니다 (닉네임·MR·완료한 것만). 끄면 친구 목록에서 내려갑니다.</p>
-      <div class="links"><button class="btn" type="button" data-act="stats">친구 통계 보기</button></div>`;
-  }
-  function stPeople() {  // 공개한 사람들 + 칸별 완료 수. 닉네임이 같으면 나중 것만 (PC stats.people)
+  function stPeople() {  // 사람들 + 칸별 완료 수. 닉네임이 같으면 나중 것만 (PC stats.people)
     const best = {};
     for (const p of ST.list || []) {
       const k = String(p.name || "").toLowerCase();
@@ -446,7 +433,6 @@
     ST.err = "";
     renderStats();
     showSheet(true);
-    if (ST.pub === undefined || ST.pub === "err") { ST.pub = null; collState(); }
     await collUpload(false).catch(() => {});
     try {
       ST.list = await rpc("wf_list_collections", {});
@@ -464,7 +450,7 @@
   function renderStats() {
     if (!$("#sheet").dataset.stats) return;
     const head = `<div class="sh-row"><h2 id="sheetTitle">친구 통계</h2><button class="close" type="button" data-act="close" aria-label="닫기">×</button></div>
-      <p class="fine st-note">공개한 친구들의 마스터 완료만 비교합니다.${ST.pub === false ? " 내 컬렉션 공개가 꺼져 있어서 친구들은 내 진행 상황을 볼 수 없습니다 (내 정보에서 켜기)." : ""}</p>`;
+      <p class="fine st-note">친구들의 마스터 완료만 비교합니다.${founderOff() ? " 파운더리 제외." : ""}</p>`;
     if (ST.err || !ST.list) {
       $("#sheetBody").innerHTML = `${head}<div class="empty">${esc(ST.err || "불러오는 중…")}</div>`;
       return;
@@ -589,7 +575,8 @@
         <div class="bar ${p === 100 ? "ok" : ""}"><i style="width:${S.data.snapshot ? p : 0}%"></i></div></button>`;
     }).join("");
     const q = norm(ui.q);
-    let rows = ITEMS.filter((it) => (q ? hitName(it, q) : it.s === ui.slot));
+    $("#founderChk").checked = founderOff();
+    let rows = ITEMS.filter((it) => (q ? hitName(it, q) : it.s === ui.slot) && !isFounder(it));
     const counts = { all: rows.length, done: rows.filter(isDone).length };
     counts.todo = counts.all - counts.done;
     $$("#filterSeg button").forEach((b) => {
@@ -642,7 +629,7 @@
         <div><div class="i-title"><b>${esc(it.ko)}</b>${it.new ? `<span class="tag">신규</span>` : ""}</div>
           <div class="i-sub">${esc(it.en)}${it.d ? " · " + esc(it.d) : ""}</div>
           ${row("기본", part(it, "b"))}${row("프라임", part(it, "p"))}
-          <div class="toggles">${tog(it.k, "owned", "보유")}${it.p ? tog(it.k, "primeOwned", "프라임") : ""}${tog(it.k, "helminth", "헬민스")}</div></div>
+          <div class="toggles">${tog(it.k, "owned", "보유")}${it.p && part(it, "p") ? tog(it.k, "primeOwned", "프라임") : ""}${tog(it.k, "helminth", "헬민스")}</div></div>
       </article>`;
     }
     if (it.s === "exalted") {
@@ -1624,7 +1611,7 @@
       <h3>${p.board === "qna" ? "답변" : "댓글"} ${comments.length}</h3>
       <div class="cmts">${cmtsHtml(p, comments, owner) || `<div class="fine">아직 ${p.board === "qna" ? "답변" : "댓글"}이 없습니다.</div>`}</div>
       <form class="cmt-form" id="cmtForm"><textarea name="body" rows="2" maxlength="2000" placeholder="${p.board === "qna" ? "답변 남기기" : "댓글 남기기"} (@로 사람 태그)"></textarea>
-        <button class="btn primary" type="submit">달기</button></form>`;
+        <button class="btn primary" type="submit">작성</button></form>`;
   }
   // 같이 쓰는 빌드 (설정 v17 post_pairs, PC builds.js pairsHtml 와 같게): 글쓴이가 직접 이어 둔 빌드. 양쪽 글 위쪽에 보임.
   //  둘 중 하나는 내 빌드여야 이을 수 있음 (관리자는 아무 글이나) → 남의 글에서는 내 빌드만 고를 수 있게
@@ -2577,13 +2564,17 @@
     $("#settingsCard").addEventListener("change", (e) => {  // 알림 설정
       const t = e.target.closest("[data-al]");
       if (t) alSet(t.dataset.al, t.type === "checkbox" ? t.checked : t.value);
-      const cp = e.target.closest("[data-collpub]");
-      if (cp) collPublic(cp.checked);
     });
     // 휴대폰 알림(웹 푸시)을 누름 → 서비스 워커가 알려 줌 (창이 이미 열려 있을 때)
     navigator.serviceWorker?.addEventListener("message", (e) => { if (e.data?.open) openTarget(e.data.open); });
     $("#lightbox").addEventListener("click", () => { $("#lightbox").hidden = true; });
     $("#sheet").addEventListener("input", (e) => { if (e.target.id === "stQ") { ST.q = e.target.value; renderStatsItem(); } });
+    $("#founderChk").addEventListener("change", (e) => {  // 파운더리 제외 (이 휴대폰에만 저장)
+      store.set("wfm.founder", e.target.checked);
+      ST.cat = null;
+      renderCollection();
+      renderStats();
+    });
   }
 
   // ------------------------------------------------------------------ 월드·숙제 알림 설정 + 휴대폰 알림(웹 푸시)
@@ -2764,7 +2755,6 @@
       ${window.WfmAndroid ? `<div class="links"><button class="btn" type="button" data-act="app-update">앱 업데이트 확인</button></div>
         ${APPUP.msg ? `<p class="fine">${esc(APPUP.msg)}</p>` : ""}` : ""}
       <div class="links"><button class="btn" type="button" data-act="refresh" ${REF.busy ? "disabled" : ""}>${REF.busy ? "받는 중…" : "정보 새로 고침"}</button><button class="btn" type="button" data-act="logout">이 휴대폰에서 연결 끊기</button></div>
-      ${collHtml()}
       ${alertsHtml()}`;
   }
 
@@ -2910,7 +2900,7 @@
     store.del("wfm.cache");
     S.data = null; S.rev = 0; S.dirty = false;
     C.myId = ""; C.admin = null; C.posts = [];
-    Object.assign(ST, { pub: undefined, list: null, pick: "" });
+    Object.assign(ST, { list: null, pick: "" });
     store.del("wfm.notify"); store.del("wfm.accseen");
     Object.assign(N, { items: [], byPost: {}, bugs: new Set(), raw: null, at: 0, error: "", accSeen: {} });
     renderBell();

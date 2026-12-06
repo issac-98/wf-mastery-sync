@@ -1,7 +1,7 @@
 "use strict";
 // 친구 통계: 공개한 친구들의 컬렉션 (마스터 완료한 것만) 비교 — /api/stats (stats.py, 설정 v19)
 (() => {
-  const { api, toast, esc, $, $$ } = window.WF;
+  const { api, esc, $, $$ } = window.WF;
   let S = null;       // /api/stats 결과
   let pick = "";      // 비교할 친구 (닉네임 소문자)
   let slot = "all";   // 비교 칸
@@ -42,18 +42,13 @@
     const msg = $("#fsMsg");
     const ok = !!(r && r.ok);
     $$("#view-stats .fs-body").forEach((el) => (el.hidden = !ok));
-    $("#fsPublicWrap").hidden = !ok;
     if (!ok) {
       msg.hidden = false;
       msg.textContent = r?.message || "통계를 불러오지 못했습니다.";
       return;
     }
-    const notes = [];
-    if (!S.linked) notes.push("게임 동기화를 한 번 하면 내 컬렉션도 친구 목록에 올라갑니다.");
-    if (!S.public) notes.push("내 컬렉션 공개가 꺼져 있어서 친구들은 내 진행 상황을 볼 수 없습니다.");
-    msg.hidden = !notes.length;
-    msg.textContent = notes.join(" ");
-    $("#fsPublic").checked = !!S.public;
+    msg.hidden = !!S.linked;
+    msg.textContent = S.linked ? "" : "게임 동기화를 한 번 하면 내 컬렉션도 친구 목록에 올라갑니다.";
     renderPeople();
     renderCompare();
     renderItem();
@@ -63,7 +58,7 @@
   function renderPeople() {
     const el = $("#fsPeople");
     if (!S.people.length) {
-      el.innerHTML = `<div class="fs-none">아직 컬렉션을 공개한 사람이 없습니다. 친구들이 새 버전으로 게임 동기화를 하면 여기에 보입니다.</div>`;
+      el.innerHTML = `<div class="fs-none">아직 게임 동기화 결과를 올린 사람이 없습니다.</div>`;
       return;
     }
     const head = S.slots.map(([, n]) => `<th class="num">${esc(n)}</th>`).join("");
@@ -81,7 +76,7 @@
         ${cells}
         <td class="fs-when">${ago(p.at)}</td></tr>`;
     }).join("");
-    el.innerHTML = `<div class="panel-head"><h2>공개한 사람 <small>${S.people.length}명 · 마스터 완료 기준</small></h2>
+    el.innerHTML = `<div class="panel-head"><h2>친구들 <small>${S.people.length}명 · 마스터 완료 기준${S.founderOff ? " · 파운더리 제외" : ""}</small></h2>
       <span class="panel-sub">줄을 누르면 나와 비교합니다</span></div>
       <div class="fs-scroll"><table class="fs-table"><thead><tr><th>이름</th><th class="num">MR</th><th>전체</th>${head}<th>게임 동기화</th></tr></thead>
       <tbody>${rows}</tbody></table></div>`;
@@ -165,25 +160,7 @@
     renderCompare();
   };
   $("#fsQ").oninput = () => S && renderItem();
-  $("#fsPublic").onchange = async (e) => {
-    const on = e.target.checked;
-    e.target.disabled = true;
-    let r;
-    try {
-      r = await api("/api/stats/public", { on });
-    } catch {
-      r = { ok: false, message: "프로그램과 연결이 끊겼습니다." };
-    }
-    e.target.disabled = false;
-    if (r.ok) {
-      S = r;
-      toast(on ? "내 컬렉션을 친구들에게 공개했습니다." : "내 컬렉션을 친구 목록에서 내렸습니다.", "ok");
-      render(r);
-    } else {
-      e.target.checked = !on;
-      toast(esc(r.message || "바꾸지 못했습니다."), "warn");
-    }
-  };
+  window.addEventListener("wf-founder", () => { S = null; if (!$("#view-stats").hidden) load(); });  // 파운더리 제외를 바꿈
   document.addEventListener("wf:view", (e) => { if (e.detail === "stats") load(); });
   if (!$("#view-stats").hidden) load();  // 켤 때 이 탭이 열려 있었으면 (extra.js 가 먼저 setView 함)
   window.addEventListener("wf-synced", () => { if (!$("#view-stats").hidden) setTimeout(load, 4000); });  // 올린 뒤에 다시

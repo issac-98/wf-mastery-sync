@@ -477,7 +477,9 @@ button.rv-chip { cursor: pointer; }
 .rv-chip.n { background: var(--warn-soft); }
 
 /* 친구 통계 (설정 v19) */
-.st-open { display: flex; justify-content: flex-end; margin: -4px 0 8px; }
+.st-open { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: -4px 0 8px; }
+.st-founder { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); user-select: none; }
+.st-founder input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
 .st-note { margin-top: 4px; }
 .st-list { display: grid; gap: 6px; margin-top: 10px; }
 .st-p { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; align-items: center; text-align: left; width: 100%;

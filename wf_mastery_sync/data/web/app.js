@@ -117,7 +117,7 @@
       return;
     }
     sel.hidden = false;
-    const present = new Set(ITEMS.filter((r) => r.slot === ui.slot).map((r) => r.category));
+    const present = new Set(ITEMS.filter((r) => r.slot === ui.slot && !r.founder).map((r) => r.category));
     sel.innerHTML = `<option value="all">분류: 전체</option>` +
       CATS.filter((c) => present.has(c)).map((c) => `<option value="${c}" ${ui.cat === c ? "selected" : ""}>${c}</option>`).join("");
   }
@@ -143,8 +143,9 @@
   // 검색어가 있으면 모든 탭에서 찾는다. 익절 무기는 워프레임 이름으로도 (예: '발키르' → 발키르 탈론즈)
   function baseRows() {
     const q = ui.q.trim().toLowerCase();
-    if (!q) return ITEMS.filter((r) => r.slot === ui.slot);
-    return ITEMS.filter((r) => (r.ko || "").toLowerCase().includes(q) || r.en.toLowerCase().includes(q)
+    const items = ITEMS.filter((r) => !r.founder);  // '파운더리 제외' (서버 library.hide_founder 가 표시)
+    if (!q) return items.filter((r) => r.slot === ui.slot);
+    return items.filter((r) => (r.ko || "").toLowerCase().includes(q) || r.en.toLowerCase().includes(q)
       || (r.alias || []).some((a) => a.toLowerCase().includes(q))
       || (r.frame && ((r.frame.ko || "").toLowerCase().includes(q) || (r.frame.en || "").toLowerCase().includes(q))));
   }
@@ -674,6 +675,7 @@
     applyTheme(st.settings?.theme);
     ITEMS = items.items;
     byKey = new Map(ITEMS.map((r) => [r.key, r]));
+    $("#founderChk").checked = !!st.settings?.founderOff;
     renderHeader();
     renderStats();
     renderCatSelect();
@@ -712,6 +714,12 @@
     $("#ownSel").onchange = (e) => { ui.own = e.target.value; renderGrid(); };
     $("#catSel").onchange = (e) => { ui.cat = e.target.value; renderGrid(); };
     $("#sortSel").onchange = (e) => { ui.sort = e.target.value; renderGrid(); };
+    $("#founderChk").onchange = async (e) => {  // 파운더리 제외: 컬렉션 합계·목록·친구 통계에서 뺌
+      const r = await api("/api/settings", { founderOff: e.target.checked });
+      if (!r.ok) { e.target.checked = !e.target.checked; return; }
+      await reloadAll();
+      window.dispatchEvent(new Event("wf-founder"));
+    };
 
     const onToggle = (e) => {
       const el = e.target.closest(".tog");

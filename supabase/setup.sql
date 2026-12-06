@@ -1,5 +1,5 @@
 -- =====================================================================
--- 워프레임 도우미: 커뮤니티 (빌드 · 질문·답변 · 공략·팁 · 버그 신고) + 댓글 + 추천 + 관리자 + 내 체크 저장 + 휴대폰(월드·커뮤니티) + 글 수정 기록 + 동반자·아크 빌드 + 닉네임 로그인 + 나눔 게시판 + 관리자 지정·이름 태그 + 건의함·자유게시판 + 휴대폰 알림(웹 푸시) + 같이 쓰는 빌드 + 대댓글 + 컬렉션 통계     [설정 v19]
+-- 워프레임 도우미: 커뮤니티 (빌드 · 질문·답변 · 공략·팁 · 버그 신고) + 댓글 + 추천 + 관리자 + 내 체크 저장 + 휴대폰(월드·커뮤니티) + 글 수정 기록 + 동반자·아크 빌드 + 닉네임 로그인 + 나눔 게시판 + 관리자 지정·이름 태그 + 건의함·자유게시판 + 휴대폰 알림(웹 푸시) + 같이 쓰는 빌드 + 대댓글 + 컬렉션 통계(모두 보기)     [설정 v20]
 -- Supabase → SQL Editor → New query → 이 파일 내용을 전부 붙여 넣기 → Run
 -- 여러 번 실행해도 괜찮습니다. 예전(v1) 빌드·댓글·추천이 있으면 새 표로 옮겨 줍니다.
 --
@@ -1256,7 +1256,8 @@ grant execute on function public.wf_add_reply(uuid, text, text, integer, text, u
 
 -- ---------------------------------------------------------------- v19: 컬렉션 통계 (친구 컬렉션 비교)
 -- 사람(열쇠)마다 한 줄: 게임 닉네임·MR·게임 동기화 시각 + 마스터 완료한 것 목록만 (진행 중·랭크·체크는 안 올림).
--- 기본은 공개. 끄면(wf_set_collection_public false) 목록을 지우고 hidden 으로 남겨서 다른 기기가 다시 올리지 못함.
+-- v20: 공개 끄기 없앰 — 모두 보임 (hidden 열은 남지만 안 씀, 2.26.0 이 끄기를 불러도 아무것도 안 함).
+--      wf_list_collections() 가 user_data 의 게임 동기화 결과(snapshot)도 같이 읽어서 예전 버전 사람도 보임.
 -- 읽기는 wf_list_collections() 로만 (owner_key 는 안 보임). 예전 프로그램은 이 표를 모름 (아무 영향 없음)
 create table if not exists public.wf_collections (
   owner_key  text primary key,
@@ -1271,7 +1272,7 @@ create table if not exists public.wf_collections (
 alter table public.wf_collections enable row level security;  -- 정책 없음 = 직접은 아무도 못 읽음
 revoke all on public.wf_collections from anon, authenticated;
 
--- 올리기: 'ok' 저장 · 'old' 서버에 더 나중 것이 있음 · 'hidden' 공개를 끈 사람
+-- 올리기: 'ok' 저장 · 'old' 서버에 더 나중 것이 있음 ('hidden' 은 v19 에서만)
 create or replace function public.wf_put_collection(p_secret text, p_name text, p_mr integer, p_at bigint, p_done jsonb)
 returns text
 language plpgsql security definer set search_path = '' as $$
@@ -1288,34 +1289,24 @@ begin
     raise exception '게임 동기화 시각이 올바르지 않습니다' using errcode = 'P0001';
   end if;
   select * into cur from public.wf_collections where owner_key = k for update;
-  if found and cur.hidden then
-    return 'hidden';
-  end if;
   if found and cur.at > p_at then
     return 'old';
   end if;
   insert into public.wf_collections (owner_key, author_id, name, mr, at, done, updated_at)
     values (k, left(k, 16), btrim(p_name), p_mr, p_at, p_done, now())
     on conflict (owner_key) do update set name = excluded.name, mr = excluded.mr, at = excluded.at, done = excluded.done,
-      updated_at = now()
-    where not public.wf_collections.hidden and public.wf_collections.at <= excluded.at;
+      hidden = false, updated_at = now()
+    where public.wf_collections.at <= excluded.at;
   return 'ok';
 end $$;
 
--- 공개 켜기·끄기 (끄면 목록·닉네임을 지움). 돌려주는 값 = 지금 공개 여부
+-- 공개 켜기·끄기 (v19 2.26.0 용) — v20 부터는 모두 보여서 아무것도 안 하고 늘 true(공개)
 create or replace function public.wf_set_collection_public(p_secret text, p_on boolean) returns boolean
 language plpgsql security definer set search_path = '' as $$
-declare
-  k text := public._wf_key(p_secret);
 begin
   perform public._wf_check_user(p_secret, null);
-  if coalesce(p_on, true) then
-    update public.wf_collections set hidden = false, at = 0, updated_at = now() where owner_key = k;  -- 다음 동기화에서 다시 올림
-    return true;
-  end if;
-  insert into public.wf_collections (owner_key, author_id, hidden) values (k, left(k, 16), true)
-    on conflict (owner_key) do update set hidden = true, name = '', mr = null, at = 0, done = '[]'::jsonb, updated_at = now();
-  return false;
+  update public.wf_collections set hidden = false where owner_key = public._wf_key(p_secret) and hidden;
+  return true;
 end $$;
 
 -- 내 공개 상태: {public, at}
@@ -1326,17 +1317,48 @@ declare
 begin
   perform public._wf_check_user(p_secret, null);
   select * into cur from public.wf_collections where owner_key = public._wf_key(p_secret);
-  return jsonb_build_object('public', not coalesce(cur.hidden, false), 'at', coalesce(cur.at, 0));
+  return jsonb_build_object('public', true, 'at', coalesce(cur.at, 0));
 end $$;
 
--- 공개한 사람들 (최근 동기화 순, 200명까지)
+-- 모든 사람 (최근 동기화 순, 200명까지). 열쇠마다 wf_collections 와 user_data.snapshot 중 게임 동기화가 나중 것.
+-- snapshot.items: 무기 등 {열쇠: [코드, 랭크]}, 워프레임 {열쇠: [[기본], [프라임]]} — 코드 'm' = 마스터 완료,
+-- 'c'(40랭크 확인 필요) + 체크 collection.<열쇠>.rank40 = 마스터 완료 (PC library.mastered_keys 와 같음)
 create or replace function public.wf_list_collections() returns jsonb
 language sql stable security definer set search_path = '' as $$
-  select coalesce(jsonb_agg(x order by x.at desc), '[]'::jsonb) from (
-    select c.author_id as id, c.name, c.mr, c.at, c.done
-    from public.wf_collections c
-    where not c.hidden and c.at > 0 and c.name <> ''
-    order by c.at desc limit 200) x
+  with snap as (
+    select d.owner_key, d.data -> 'snapshot' as s,
+      case when jsonb_typeof(d.data -> 'collection') = 'object' then d.data -> 'collection' else '{}'::jsonb end as coll
+    from public.user_data d
+    where jsonb_typeof(d.data -> 'snapshot') = 'object' and jsonb_typeof(d.data #> '{snapshot,items}') = 'object'
+      and jsonb_typeof(d.data #> '{snapshot,name}') = 'string' and jsonb_typeof(d.data #> '{snapshot,at}') = 'number'
+  ), u as (
+    select n.owner_key, left(n.owner_key, 16) as id, left(btrim(n.s ->> 'name'), 40) as name,
+      case when jsonb_typeof(n.s -> 'mr') = 'number' and (n.s ->> 'mr')::numeric between 0 and 100
+           then (n.s ->> 'mr')::numeric::integer end as mr,
+      case when (n.s ->> 'at')::numeric between 1 and 1e14 then (n.s ->> 'at')::numeric::bigint else 0 end as at,
+      coalesce((select jsonb_agg(z.k order by z.k) from (
+          select e.key as k from jsonb_each(n.s -> 'items') e
+          where jsonb_typeof(e.value) = 'array' and jsonb_typeof(e.value -> 0) = 'string'
+            and (e.value ->> 0 = 'm' or (e.value ->> 0 = 'c' and jsonb_typeof(n.coll -> e.key) = 'object'
+                                         and n.coll -> e.key -> 'rank40' = 'true'::jsonb))
+          union all
+          select e.key from jsonb_each(n.s -> 'items') e
+          where jsonb_typeof(e.value) = 'array' and jsonb_typeof(e.value -> 0) = 'array' and e.value -> 0 ->> 0 = 'm'
+          union all
+          select e.key || ' prime' from jsonb_each(n.s -> 'items') e
+          where jsonb_typeof(e.value) = 'array' and jsonb_typeof(e.value -> 1) = 'array' and e.value -> 1 ->> 0 = 'm'
+        ) z), '[]'::jsonb) as done
+    from snap n
+  ), allp as (
+    select c.owner_key, c.author_id as id, c.name, c.mr, c.at, c.done, 1 as pri
+    from public.wf_collections c where c.at > 0 and c.name <> ''
+    union all
+    select u.owner_key, u.id, u.name, u.mr, u.at, u.done, 0 from u where u.at > 0 and u.name <> ''
+  ), best as (
+    select distinct on (owner_key) id, name, mr, at, done from allp order by owner_key, at desc, pri desc
+  )
+  select coalesce(jsonb_agg(to_jsonb(x) order by x.at desc), '[]'::jsonb)
+  from (select * from best order by at desc limit 200) x
 $$;
 revoke all on function public.wf_put_collection(text, text, integer, bigint, jsonb) from public;
 revoke all on function public.wf_set_collection_public(text, boolean) from public;

@@ -627,7 +627,7 @@
           <b>${esc(e.editor)}</b>${e.by_admin ? ` <span class="tag hot">관리자</span>` : ""} · ${esc(editText(e.changes))}</li>`).join("")}</ul></details>` : ""}
       <div class="d-sec"><h3>${p.board === "qna" ? "답변" : "댓글"} ${current.comments.length}</h3>
         <div class="cmts">${comments || `<div class="fine">아직 ${p.board === "qna" ? "답변" : "댓글"}이 없습니다.</div>`}</div>
-        <form class="cmt-form" id="cmtForm"><textarea name="body" rows="2" maxlength="2000" placeholder="${p.board === "qna" ? "답변 남기기" : "댓글 남기기"} (@로 사람 태그)"></textarea><button class="btn primary" type="submit">달기</button></form>
+        <form class="cmt-form" id="cmtForm"><textarea name="body" rows="2" maxlength="2000" placeholder="${p.board === "qna" ? "답변 남기기" : "댓글 남기기"} (@로 사람 태그)"></textarea><button class="btn primary" type="submit">작성</button></form>
       </div>`;
   }
 

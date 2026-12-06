@@ -1023,8 +1023,8 @@ button.rv-chip { cursor: pointer; }
 
 /* ------------------------------------------------------------------ 친구 통계 (stats.js) */
 .fs-acts { display: flex; align-items: center; gap: 12px; }
-.fs-pub { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; color: var(--muted); cursor: pointer; user-select: none; }
-.fs-pub input { width: 16px; height: 16px; accent-color: var(--accent); margin: 0; }
+.tb-check { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; color: var(--muted); cursor: pointer; user-select: none; white-space: nowrap; }
+.tb-check input { width: 16px; height: 16px; accent-color: var(--accent); margin: 0; }
 #view-stats .banner { margin-bottom: 12px; }
 .fs-scroll { overflow-x: auto; }
 .fs-table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
