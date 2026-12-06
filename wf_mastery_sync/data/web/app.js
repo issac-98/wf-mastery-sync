@@ -9,7 +9,8 @@
     { id: "companion", name: "동반자" },
     { id: "companion_weapon", name: "동반자 무기" },
     { id: "archwing", name: "아크윙" },
-    { id: "archweapon", name: "아크윙 무기" },
+    { id: "archweapon", name: "아크윙 총기" },
+    { id: "archmelee", name: "아크윙 근접" },  // 2.27.2부터 게임처럼 따로 (예전엔 archweapon 에 같이)
     { id: "exalted", name: "익절 무기" },  // 워프레임 고유 무기 (숙련도 없음)
     { id: "honoria", name: "아너리아" },  // 칭호 체크리스트 (서버 honoria.py, 열쇠 'honoria:<id>')
   ];

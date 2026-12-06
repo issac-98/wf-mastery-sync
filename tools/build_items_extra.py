@@ -1,4 +1,4 @@
-"""컬렉션의 동반자·동반자 무기·아크윙·아크윙 무기 목록 → wf_mastery_sync/data/items_extra.json
+"""컬렉션의 동반자·동반자 무기·아크윙·아크윙 총기·아크윙 근접 목록 → wf_mastery_sync/data/items_extra.json
 
 이름은 게임 공식 한국어 (warframe-public-export-plus 의 dict.ko.json).
 사용법: python tools/build_items_extra.py <export-plus 폴더> <WFCD json 폴더>
@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "wf_mastery_sync" / "data" / "items_extra.json"
 
 SLOT_OF = {"Pets": "companion", "Sentinels": "companion", "SentinelWeapons": "companion_weapon",
-           "Archwing": "archwing", "Arch-Gun": "archweapon", "Arch-Melee": "archweapon"}
+           "Archwing": "archwing", "Arch-Gun": "archweapon", "Arch-Melee": "archmelee"}  # 게임처럼 아크윙 총기·근접 따로 (2.27.2)
 KIND = [  # uniqueName 조각 → 종류
     ("/SentinelPowersuits/", "센티널"), ("PredatorKubrowPet", "프레데사이트"), ("InfestedCatbrowPet", "불파필라"),
     ("ChargerKubrowPet", "헬민스 차저"), ("/KubrowPet/", "쿠브로"), ("/CatbrowPet/", "카밧"), ("/MoaPets/", "MOA"),

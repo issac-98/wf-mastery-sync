@@ -7,10 +7,10 @@ from . import mastery, paths
 from .catalog import Catalog
 from .profile import Profile
 
-SLOTS = ("warframe", "primary", "secondary", "melee", "companion", "companion_weapon", "archwing", "archweapon", "exalted")
+SLOTS = ("warframe", "primary", "secondary", "melee", "companion", "companion_weapon", "archwing", "archweapon", "archmelee", "exalted")
 WFCD_SLOT = {"Primary": "primary", "Secondary": "secondary", "Melee": "melee", "Warframes": "warframe",
              "Pets": "companion", "Sentinels": "companion", "SentinelWeapons": "companion_weapon",
-             "Archwing": "archwing", "Arch-Gun": "archweapon", "Arch-Melee": "archweapon"}
+             "Archwing": "archwing", "Arch-Gun": "archweapon", "Arch-Melee": "archmelee"}
 IMAGE_URL = "https://cdn.warframestat.us/img/{}"
 
 
@@ -19,7 +19,7 @@ _exalted: list | None = None
 
 
 def load_curated() -> dict:
-    """워프레임·무기 (items.json) + 동반자·동반자 무기·아크윙·아크윙 무기 (items_extra.json, 공식 한국어 이름)"""
+    """워프레임·무기 (items.json) + 동반자·동반자 무기·아크윙·아크윙 총기·근접 (items_extra.json, 공식 한국어 이름)"""
     global _curated
     if _curated is None:
         data = json.loads((paths.DATA_DIR / "items.json").read_text(encoding="utf-8"))

@@ -2,6 +2,86 @@
 "curatedAt": "2026-11-29",
 "items": [
 {
+"slot": "archmelee",
+"ko": "넉스",
+"en": "Knux",
+"category": "일반",
+"family": "기본",
+"wtype": "아크 근접",
+"mr": 7,
+"koSource": "게임 공식"
+},
+{
+"slot": "archmelee",
+"ko": "래스본",
+"en": "Rathbone",
+"category": "일반",
+"family": "기본",
+"wtype": "아크 근접",
+"mr": 6,
+"koSource": "게임 공식"
+},
+{
+"slot": "archmelee",
+"ko": "베리턱스",
+"en": "Veritux",
+"category": "일반",
+"family": "기본",
+"wtype": "아크 근접",
+"mr": 0,
+"koSource": "게임 공식"
+},
+{
+"slot": "archmelee",
+"ko": "센타우르",
+"en": "Centaur",
+"category": "일반",
+"family": "기본",
+"wtype": "아크 근접",
+"mr": 8,
+"koSource": "게임 공식"
+},
+{
+"slot": "archmelee",
+"ko": "악쿠자",
+"en": "Agkuza",
+"category": "일반",
+"family": "기본",
+"wtype": "아크 근접",
+"mr": 3,
+"koSource": "게임 공식"
+},
+{
+"slot": "archmelee",
+"ko": "오노릭스",
+"en": "Onorix",
+"category": "일반",
+"family": "기본",
+"wtype": "아크 근접",
+"mr": 1,
+"koSource": "게임 공식"
+},
+{
+"slot": "archmelee",
+"ko": "카스자스",
+"en": "Kaszas",
+"category": "일반",
+"family": "기본",
+"wtype": "아크 근접",
+"mr": 4,
+"koSource": "게임 공식"
+},
+{
+"slot": "archmelee",
+"ko": "프리즈마 베리턱스",
+"en": "Prisma Veritux",
+"category": "일반",
+"family": "기본",
+"wtype": "아크 근접",
+"mr": 8,
+"koSource": "게임 공식"
+},
+{
 "slot": "archweapon",
 "ko": "그라틀러",
 "en": "Grattler",
@@ -9,16 +89,6 @@
 "family": "기본",
 "wtype": "아크건",
 "mr": 4,
-"koSource": "게임 공식"
-},
-{
-"slot": "archweapon",
-"ko": "넉스",
-"en": "Knux",
-"category": "일반",
-"family": "기본",
-"wtype": "아크 근접",
-"mr": 7,
 "koSource": "게임 공식"
 },
 {
@@ -53,16 +123,6 @@
 },
 {
 "slot": "archweapon",
-"ko": "래스본",
-"en": "Rathbone",
-"category": "일반",
-"family": "기본",
-"wtype": "아크 근접",
-"mr": 6,
-"koSource": "게임 공식"
-},
-{
-"slot": "archweapon",
 "ko": "만도넬",
 "en": "Mandonel",
 "category": "일반",
@@ -93,32 +153,12 @@
 },
 {
 "slot": "archweapon",
-"ko": "베리턱스",
-"en": "Veritux",
-"category": "일반",
-"family": "기본",
-"wtype": "아크 근접",
-"mr": 0,
-"koSource": "게임 공식"
-},
-{
-"slot": "archweapon",
 "ko": "벨로시투스",
 "en": "Velocitus",
 "category": "일반",
 "family": "기본",
 "wtype": "아크건",
 "mr": 0,
-"koSource": "게임 공식"
-},
-{
-"slot": "archweapon",
-"ko": "센타우르",
-"en": "Centaur",
-"category": "일반",
-"family": "기본",
-"wtype": "아크 근접",
-"mr": 8,
 "koSource": "게임 공식"
 },
 {
@@ -143,26 +183,6 @@
 },
 {
 "slot": "archweapon",
-"ko": "악쿠자",
-"en": "Agkuza",
-"category": "일반",
-"family": "기본",
-"wtype": "아크 근접",
-"mr": 3,
-"koSource": "게임 공식"
-},
-{
-"slot": "archweapon",
-"ko": "오노릭스",
-"en": "Onorix",
-"category": "일반",
-"family": "기본",
-"wtype": "아크 근접",
-"mr": 1,
-"koSource": "게임 공식"
-},
-{
-"slot": "archweapon",
 "ko": "임페라토르",
 "en": "Imperator",
 "category": "일반",
@@ -179,16 +199,6 @@
 "family": "기본",
 "wtype": "아크건",
 "mr": 5,
-"koSource": "게임 공식"
-},
-{
-"slot": "archweapon",
-"ko": "카스자스",
-"en": "Kaszas",
-"category": "일반",
-"family": "기본",
-"wtype": "아크 근접",
-"mr": 4,
 "koSource": "게임 공식"
 },
 {
@@ -259,16 +269,6 @@
 "family": "기본",
 "wtype": "아크건",
 "mr": 1,
-"koSource": "게임 공식"
-},
-{
-"slot": "archweapon",
-"ko": "프리즈마 베리턱스",
-"en": "Prisma Veritux",
-"category": "일반",
-"family": "기본",
-"wtype": "아크 근접",
-"mr": 8,
 "koSource": "게임 공식"
 },
 {

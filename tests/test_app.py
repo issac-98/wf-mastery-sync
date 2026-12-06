@@ -2383,6 +2383,7 @@ def test_companions_and_archwing():
     assert {"Helios", "Smeeta Kavat", "Bhaira Hound", "Nychus Moa"} <= set(slots["companion"])
     assert {"Deth Machine Rifle", "Akaten", "Multron"} <= set(slots["companion_weapon"])
     assert {"Odonata", "Odonata Prime", "Amesha"} <= set(slots["archwing"]) and "Imperator" in slots["archweapon"]
+    assert "Veritux" in slots["archmelee"] and "Veritux" not in slots["archweapon"]  # 게임처럼 아크윙 총기·근접 따로
     assert CAT.find("Helios").xp_unit == 1000 and CAT.find("Imperator").xp_unit == 500  # 동반자·아크윙은 워프레임처럼
     how = lambda n: " / ".join(CAT.how_to_get(n)["how"])  # noqa: E731
     assert how("Akaten").startswith("헤크 하운드를 조립하면")  # 하운드 무기는 모델마다

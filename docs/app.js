@@ -24,7 +24,7 @@
   };
   const FIELDS = ["owned", "primeOwned", "helminth", "rank40"];
   const SLOT_KO = { warframe: "워프레임", primary: "주무기", secondary: "보조무기", melee: "근접무기", companion: "동반자",
-    companion_weapon: "동반자 무기", archwing: "아크윙", archweapon: "아크윙 무기", exalted: "익절 무기", honoria: "아너리아" };
+    companion_weapon: "동반자 무기", archwing: "아크윙", archweapon: "아크윙 총기", archmelee: "아크윙 근접", exalted: "익절 무기", honoria: "아너리아" };
   const GROUP_KO = { melee: "근접 모드", primary: "주무기 모드", secondary: "보조무기(권총) 모드", archgun: "아크건 모드" };
   const MAIN = new Set(["warframe", "primary", "secondary", "melee"]);
 
@@ -369,7 +369,7 @@
   //  서버가 user_data 의 게임 동기화 결과로 예전 버전 사람도 보여 줌).
   //  같은 닉네임이 열쇠 두 개로 올라왔으면 게임 동기화가 나중인 것만 (PC 와 열쇠가 다를 수 있음)
   //  아너리아(2.27.0)는 'honoria:<id>' 열쇠로 같은 완료 목록에 (예전 버전은 모르는 열쇠라 안 셈). 전체(all·total)는 마스터 완료만
-  const ST_SLOTS = ["warframe", "primary", "secondary", "melee", "companion", "companion_weapon", "archwing", "archweapon", "honoria"];
+  const ST_SLOTS = ["warframe", "primary", "secondary", "melee", "companion", "companion_weapon", "archwing", "archweapon", "archmelee", "honoria"];
   const ST = { list: null, err: "", pick: "", slot: "all", q: "", timer: 0, cat: null };
   function stCatalog() {  // 마스터할 수 있는 것 → {열쇠: [이름, slot]} (워프레임 프라임은 '<열쇠> prime')
     if (ST.cat) return ST.cat;

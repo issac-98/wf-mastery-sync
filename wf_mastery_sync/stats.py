@@ -17,7 +17,7 @@ from . import paths, share
 # 통계 칸 (컬렉션 slot 순서, 익절 무기는 숙련도가 없어서 뺌). 아너리아(2.27.0)는 'honoria:<id>' 열쇠로 같은 완료 목록에 —
 #  예전 버전은 모르는 열쇠라 안 셈. 전체(all·total)는 마스터 완료만
 SLOTS = [("warframe", "워프레임"), ("primary", "주무기"), ("secondary", "보조무기"), ("melee", "근접무기"),
-         ("companion", "동반자"), ("companion_weapon", "동반자 무기"), ("archwing", "아크윙"), ("archweapon", "아크윙 무기"),
+         ("companion", "동반자"), ("companion_weapon", "동반자 무기"), ("archwing", "아크윙"), ("archweapon", "아크윙 총기"), ("archmelee", "아크윙 근접"),
          ("honoria", "아너리아")]
 _lock = threading.Lock()
 _timer: threading.Timer | None = None
