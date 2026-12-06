@@ -140,7 +140,8 @@ def main() -> None:
     (ROOT / "supabase" / "functions" / "world" / "names.json").write_text(json.dumps(world, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     files = (("items.json", {"items": items}), ("market.json", market), ("mastery.json", mastery_index(cat, rows)), ("changelog.json", {"items": changelog["items"]}), ("detail.json", detail), ("meta.json", meta), ("mods.json", mods),
              ("modset.json", modset),
-             ("riven_attrs.json", json.loads((paths.DATA_DIR / "riven_attrs.json").read_text(encoding="utf-8"))["attrs"]))
+             ("riven_attrs.json", json.loads((paths.DATA_DIR / "riven_attrs.json").read_text(encoding="utf-8"))["attrs"]),
+             ("honoria.json", json.loads((paths.DATA_DIR / "honoria.json").read_text(encoding="utf-8"))))  # 아너리아 (tools/build_honoria.py)
     for name, obj in files:
         (OUT / name).write_text(json.dumps(obj, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print({n: (OUT / n).stat().st_size // 1024 for n, _ in files}, "KB,", len(items), "items")

@@ -1,15 +1,15 @@
 // 공식 프로필 중계 (휴대폰 웹앱이 PC 없이 마스터리를 불러올 때). Supabase Edge Function
-//  GET ?id=<24자리 계정 번호> → { at, name, mr, xp: { "<게임 내부 이름 소문자>": 경험치 } }
+//  GET ?id=<24자리 계정 번호> → { at, name, mr, xp: { "<게임 내부 이름 소문자>": 경험치 }, ch: { "<도전 과제 이름>": 진행도 } }
 //  - 공식 주소(getProfileViewingData)는 브라우저에서 바로 부를 수 없어서(CORS) 여기서 대신 부른다. 읽기만.
 //  - 비공식 주소라 서버 보호: 계정마다 30분에 한 번만 실제로 부르고 그 사이엔 기억해 둔 것 (PC profile.py 쿨다운과 같음).
 //    휴대폰도 마지막 동기화(snapshot.at, PC 것 포함)가 30분 안이면 부르지 않는다.
-//  - 돌려주는 것은 닉네임·마스터리 랭크·무기별 경험치뿐 (나머지 프로필 내용은 버림).
+//  - 돌려주는 것은 닉네임·마스터리 랭크·무기별 경험치·도전 과제 진행도(아너리아 자동 체크)뿐 (나머지 프로필 내용은 버림).
 //  - 해석 규칙은 PC wf_mastery_sync/profile.py 의 parse() 와 같게.
 //  - 배포: supabase functions deploy profile --no-verify-jwt  (로그인 없이 공개)
 const PROFILE = "https://api.warframe.com/cdn/getProfileViewingData.php?playerId=";
 const COOLDOWN = 30 * 60_000;
 const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET, OPTIONS", "Access-Control-Allow-Headers": "*" };
-type Prof = { at: number; name: string; mr: number; xp: Record<string, number> };
+type Prof = { at: number; name: string; mr: number; xp: Record<string, number>; ch: Record<string, number> };
 const cache = new Map<string, Prof>();
 
 function parse(text: string): Prof {
@@ -30,8 +30,12 @@ function parse(text: string): Prof {
     const v = e.XP || e.xp || 0;
     if (item) { const k = String(item).toLowerCase(); xp[k] = (xp[k] || 0) + Math.trunc(Number(v) || 0); }
   }
+  const ch: Record<string, number> = {};
+  for (const c of body.ChallengeProgress || []) {
+    if (c && typeof c.Name === "string" && typeof c.Progress === "number") ch[c.Name] = Math.trunc(c.Progress);
+  }
   const name = [...String(body.DisplayName ?? "")].filter((ch) => { const c = ch.codePointAt(0)!; return c < 0xE000 || c > 0xF8FF; }).join("").trim();
-  return { at: Date.now(), name, mr: Math.trunc(Number(body.PlayerLevel) || 0), xp };
+  return { at: Date.now(), name, mr: Math.trunc(Number(body.PlayerLevel) || 0), xp, ch };
 }
 
 Deno.serve(async (req) => {

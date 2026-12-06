@@ -24,11 +24,12 @@
   };
   const FIELDS = ["owned", "primeOwned", "helminth", "rank40"];
   const SLOT_KO = { warframe: "워프레임", primary: "주무기", secondary: "보조무기", melee: "근접무기", companion: "동반자",
-    companion_weapon: "동반자 무기", archwing: "아크윙", archweapon: "아크윙 무기", exalted: "익절 무기" };
+    companion_weapon: "동반자 무기", archwing: "아크윙", archweapon: "아크윙 무기", exalted: "익절 무기", honoria: "아너리아" };
   const GROUP_KO = { melee: "근접 모드", primary: "주무기 모드", secondary: "보조무기(권총) 모드", archgun: "아크건 모드" };
   const MAIN = new Set(["warframe", "primary", "secondary", "melee"]);
 
   let META = null, ITEMS = [], BYKEY = {}, DETAIL = null;
+  let HON = [];  // 아너리아 (data/honoria.json): {s: "honoria", k: "honoria:<id>", ko, en, c: 분류, how, ch, need, mr, fd}
   let LOGIN = store.get("wfm.login");    // {id, secret, acct}
   const S = { rev: 0, data: null, loaded: false, saving: false, dirty: false, timer: 0, error: "" };
   const ui = { view: "collection", slot: "warframe", filter: "all", hel: "all", q: "", limit: 60 };
@@ -221,7 +222,21 @@
   // 파운더 팩 전용 (지금은 얻을 수 없음) — '파운더리 제외'를 켜면 컬렉션·친구 통계에서 뺌 (PC library.FOUNDER·hide_founder)
   const FOUNDER = ["excalibur prime", "lato prime", "skana prime"];
   const founderOff = () => store.get("wfm.founder") === true;
-  const isFounder = (it) => it.s !== "warframe" && FOUNDER.includes(it.k) && founderOff();
+  const isFounder = (it) => (it.s === "honoria" ? !!it.fd : it.s !== "warframe" && FOUNDER.includes(it.k)) && founderOff();
+  // 아너리아 (칭호) — PC honoria.py 와 같은 규칙. 자동: mr 이 있으면 MR ≥ mr, need 가 있으면 ch 중 하나라도 진행도 ≥ need
+  //  (진행도 = snapshot.hon, 게임 동기화한 PC 나 휴대폰 '게임 기록 불러오기'가 넣음). 직접 체크 = 컬렉션 체크 'honoria:<id>'.owned
+  function honAuto(h) {
+    const snap = S.data?.snapshot;
+    if (h.mr) return typeof snap?.mr === "number" && snap.mr >= h.mr;
+    const hon = snap?.hon || {};
+    return !!h.need && (h.ch || []).some((c) => Number(hon[c] || 0) >= h.need);
+  }
+  function honProg(h) {
+    const hon = S.data?.snapshot?.hon || {};
+    const ps = (h.ch || []).filter((c) => c in hon).map((c) => Number(hon[c]) || 0);
+    return ps.length ? Math.max(...ps) : null;
+  }
+  const honDone = (h) => honAuto(h) || !!flagsOf(h.k).owned;
   function part(it, which, raw) {   // which: null(무기 등) / "b" / "p", raw: '파운더리 제외'와 상관없이 (친구 통계 올리기)
     if (it.s === "exalted") return { status: "nomastery" };  // 익절 무기: 숙련도 없음
     if (which === "p" && !raw && FOUNDER.includes(`${it.k} prime`) && founderOff()) return null;
@@ -246,6 +261,7 @@
     return { status, rank, mx, manual };
   }
   function isDone(it) {
+    if (it.s === "honoria") return honDone(it);
     if (it.s === "warframe") {
       const b = part(it, "b"), p = part(it, "p");
       return b?.status === "mastered" && (!p || p.status === "mastered" || p.status === "unknown");
@@ -254,6 +270,10 @@
   }
   function summary(slot) {
     let total = 0, done = 0;
+    if (slot === "honoria") {
+      for (const h of HON) if (!isFounder(h)) { total++; done += honDone(h); }
+      return { total, done };
+    }
     for (const it of ITEMS) {
       if (it.s !== slot || isFounder(it)) continue;
       if (slot === "warframe") {
@@ -307,7 +327,9 @@
       if (v && !Array.isArray(v)) items[k] = [mxJudge(v.b, p.xp), "p" in v ? mxJudge(v.p, p.xp) : null];
       else items[k] = mxJudge(v, p.xp);
     }
-    return { at: Number(p.at) || Date.now(), name: p.name || "", mr: p.mr ?? null, items, src: "phone" };
+    const names = new Set(HON.flatMap((h) => h.ch || []));  // 아너리아에 쓰는 도전 과제 진행도만 (PC honoria.progress)
+    const hon = Object.fromEntries(Object.entries(p.ch || {}).filter(([k, v]) => names.has(k) && typeof v === "number").map(([k, v]) => [k, Math.trunc(v)]));
+    return { at: Number(p.at) || Date.now(), name: p.name || "", mr: p.mr ?? null, items, src: "phone", ...(Object.keys(hon).length ? { hon } : {}) };
   }
   async function gameSync(manual) {
     if (!LOGIN || GAME.busy || !S.data) return;
@@ -346,7 +368,8 @@
   //  올리는 것: 게임 닉네임·MR·게임 동기화 시각 + 마스터 완료한 것 목록만 ('40 찍음' 포함). 무조건 공개 (v20: 끄기 없음,
   //  서버가 user_data 의 게임 동기화 결과로 예전 버전 사람도 보여 줌).
   //  같은 닉네임이 열쇠 두 개로 올라왔으면 게임 동기화가 나중인 것만 (PC 와 열쇠가 다를 수 있음)
-  const ST_SLOTS = ["warframe", "primary", "secondary", "melee", "companion", "companion_weapon", "archwing", "archweapon"];
+  //  아너리아(2.27.0)는 'honoria:<id>' 열쇠로 같은 완료 목록에 (예전 버전은 모르는 열쇠라 안 셈). 전체(all·total)는 마스터 완료만
+  const ST_SLOTS = ["warframe", "primary", "secondary", "melee", "companion", "companion_weapon", "archwing", "archweapon", "honoria"];
   const ST = { list: null, err: "", pick: "", slot: "all", q: "", timer: 0, cat: null };
   function stCatalog() {  // 마스터할 수 있는 것 → {열쇠: [이름, slot]} (워프레임 프라임은 '<열쇠> prime')
     if (ST.cat) return ST.cat;
@@ -358,6 +381,7 @@
         if (it.p?.ex && part(it, "p")) out[`${it.k} prime`] = [`${it.ko} 프라임`, it.s];
       } else if (!it.x) out[it.k] = [it.ko, it.s];
     }
+    for (const h of HON) if (!isFounder(h)) out[h.k] = [h.ko, "honoria"];
     return (ST.cat = out);
   }
   function stMine() {  // 내 마스터 완료 목록 (PC library.mastered_keys)
@@ -369,6 +393,7 @@
         if (it.p && part(it, "p", true)?.status === "mastered") out.push(`${it.k} prime`);
       } else if (part(it, null)?.status === "mastered") out.push(it.k);
     }
+    for (const h of HON) if (honDone(h)) out.push(h.k);
     return out.filter((k) => cat[k]).sort();
   }
   function stUpload() {  // 올리는 목록: '파운더리 제외'와 상관없이 (PC 도 rows() 그대로 올림)
@@ -385,6 +410,7 @@
         if (it.p && part(it, "p", true)?.status === "mastered") out.push(`${it.k} prime`);
       } else if (part(it, null)?.status === "mastered") out.push(it.k);
     }
+    for (const h of HON) if (honDone(h)) { keep.add(h.k); out.push(h.k); }
     return out.filter((k) => keep.has(k)).sort();
   }
   function stCount(done) {  // → {all, total, slots: {slot: [완료, 전체]}}
@@ -392,7 +418,8 @@
     for (const v of Object.values(cat)) slots[v[1]][1]++;
     const have = new Set(done.filter((k) => cat[k]));
     for (const k of have) slots[cat[k][1]][0]++;
-    return { all: have.size, total: Object.keys(cat).length, slots };
+    const mx = (ks) => ks.filter((k) => cat[k][1] !== "honoria").length;
+    return { all: mx([...have]), total: mx(Object.keys(cat)), slots };
   }
   function collKick(ms = 3000) {
     clearTimeout(ST.timer);
@@ -451,7 +478,7 @@
   function renderStats() {
     if (!$("#sheet").dataset.stats) return;
     const head = `<div class="sh-row"><h2 id="sheetTitle">친구 통계</h2><button class="close" type="button" data-act="close" aria-label="닫기">×</button></div>
-      <p class="fine st-note">친구들의 마스터 완료만 비교합니다.</p>
+      <p class="fine st-note">친구들의 마스터 완료와 아너리아를 비교합니다 (전체 %는 마스터 완료만).</p>
       <label class="st-founder st-founder-sh"><input type="checkbox" data-stfounder ${founderOff() ? "checked" : ""}> 파운더리 제외</label>`;
     if (ST.err || !ST.list) {
       $("#sheetBody").innerHTML = `${head}<div class="empty">${esc(ST.err || "불러오는 중…")}</div>`;
@@ -470,7 +497,7 @@
     let cmp = "";
     const f = fr.find((p) => p.name.toLowerCase() === ST.pick);
     if (f) {
-      const cat = stCatalog(), inSlot = (k) => cat[k] && (ST.slot === "all" || cat[k][1] === ST.slot);
+      const cat = stCatalog(), inSlot = (k) => cat[k] && (ST.slot === "all" ? cat[k][1] !== "honoria" : cat[k][1] === ST.slot);
       const mine = new Set(stMine().filter(inSlot)), theirs = new Set(f.done.filter(inSlot));
       const onlyThem = stSort([...theirs].filter((k) => !mine.has(k))), onlyMe = stSort([...mine].filter((k) => !theirs.has(k)));
       const total = Object.keys(cat).filter(inSlot).length;
@@ -566,19 +593,21 @@
   // ------------------------------------------------------------------ 화면: 컬렉션
   const norm = (s) => String(s || "").toLowerCase().replace(/[\s·\-_'"().]/g, "");
   function renderCollection() {
-    $("#slots").innerHTML = META.slots.map((s) => {
+    $("#slots").innerHTML = [...META.slots, ...(HON.length ? ["honoria"] : [])].map((s) => {
       const sm = summary(s);
       const p = sm.total ? Math.round((sm.done / sm.total) * 100) : 0;
       const on = !ui.q && ui.slot === s;  // 검색 중에는 모든 종류에서 찾으니 칸 표시를 끈다
+      const shown = S.data.snapshot || s === "honoria";  // 아너리아는 직접 체크도 있어서 늘 보임
       const sub = s === "exalted" ? `${ITEMS.filter((it) => it.s === s).length}개 · 숙련도 없음`
-        : S.data.snapshot ? `${sm.done}/${sm.total} · ${p}%` : `${sm.total}개`;
+        : shown ? `${sm.done}/${sm.total} · ${p}%` : `${sm.total}개`;
       return `<button type="button" class="slot ${on ? "on" : ""}" data-slot="${s}" role="tab" aria-selected="${on}">
         <b>${SLOT_KO[s] || s}</b><span>${sub}</span>
-        <div class="bar ${p === 100 ? "ok" : ""}"><i style="width:${S.data.snapshot ? p : 0}%"></i></div></button>`;
+        <div class="bar ${p === 100 ? "ok" : ""}"><i style="width:${shown ? p : 0}%"></i></div></button>`;
     }).join("");
     const q = norm(ui.q);
     $("#founderChk").checked = founderOff();
-    let rows = ITEMS.filter((it) => (q ? hitName(it, q) : it.s === ui.slot) && !isFounder(it));
+    const pool = q ? [...ITEMS, ...HON] : ui.slot === "honoria" ? HON : ITEMS;
+    let rows = pool.filter((it) => (q ? hitName(it, q) : it.s === ui.slot) && !isFounder(it));
     $("#helSel").hidden = !!q || ui.slot !== "warframe";  // 워프레임 칸: 헬민스 흡수 여부 (전체·미완료·완료 수에도)
     $("#helSel").value = ui.hel;
     if (ui.hel !== "all" && !$("#helSel").hidden) rows = rows.filter((it) => !!flagsOf(it.k).helminth === (ui.hel === "yes"));
@@ -623,7 +652,20 @@
     const pending = (it.nf || []).filter(([k]) => BYKEY[k] && !isDone(BYKEY[k]));
     return pending.length ? `<span class="tag keep">재료 · 팔지 마세요</span>` : "";
   }
+  function honHtml(h) {  // 아너리아 카드: 누르면 '얻음' 체크 (게임 기록으로 자동 체크된 것은 그대로)
+    const auto = honAuto(h), pr = honProg(h);
+    const prog = auto ? `<span class="pill done">✔ 게임 기록</span>`
+      : pr != null && h.need > 1 ? `<span class="pill prog">진행 ${pr}/${h.need}</span>` : pr != null && !h.need ? `<span class="pill prog">진행 ${pr}</span>` : "";
+    return `<article class="item hon ${honDone(h) ? "done" : ""}" data-hon="${esc(h.k)}">
+      ${thumb(null, h.ko)}
+      <div><div class="i-title"><b>${esc(h.ko)}</b></div>
+        <div class="i-sub">${[ui.q ? "아너리아" : "", h.en, h.c].filter(Boolean).map(esc).join(" · ")}</div>
+        <div class="hon-how">${esc(h.how)}</div>
+        <div class="toggles">${prog}${auto ? "" : tog(h.k, "owned", "얻음")}</div></div>
+    </article>`;
+  }
   function itemHtml(it) {
+    if (it.s === "honoria") return honHtml(it);
     const done = isDone(it);
     const tier = it.t ? `<span class="tier ${it.t.startsWith("S") ? "S" : it.t[0]}">${esc(it.t)}</span>` : "";
     const sub = [ui.q ? SLOT_KO[it.s] : "", it.en, MAIN.has(it.s) && it.s !== "warframe" ? it.c : it.w || it.c, it.mr ? `MR ${it.mr}` : ""].filter(Boolean).map(esc).join(" · ");
@@ -2963,7 +3005,7 @@
       if (t) {
         if (!S.data) return;
         setFlag(t.dataset.key, t.dataset.field, !flagsOf(t.dataset.key)[t.dataset.field]);
-        if (t.dataset.field === "rank40") collKick();  // '40 찍음' = 마스터 완료 (친구 통계)
+        if (t.dataset.field === "rank40" || t.dataset.key.startsWith("honoria:")) collKick();  // '40 찍음' = 마스터 완료, 아너리아 (친구 통계)
         render();
         if (!$("#sheet").hidden) openDetail(t.dataset.key);
         return;
@@ -3035,6 +3077,8 @@
       if (ch) { bumpChore(ch.dataset.chore, Number(ch.dataset.d)); renderChores(); return; }
       const pu = e.target.closest("[data-pulse]");
       if (pu) { setPulse(pu.dataset.pulse, Number(pu.dataset.d || 0)); renderChores(); return; }
+      const hc = e.target.closest(".item[data-hon]");  // 아너리아 카드: 상세 없이 '얻음' 체크 (체크 칸 자체는 위 .tog 처리)
+      if (hc && !e.target.closest(".tog")) { const t = $(".tog", hc); if (t && S.data) { setFlag(t.dataset.key, "owned", !flagsOf(t.dataset.key).owned); collKick(); render(); } return; }
       const card = e.target.closest(".item[data-key]");
       if (card) { $("#sheet").dataset.key = card.dataset.key; delete $("#sheet").dataset.tab; openDetail(card.dataset.key); }
     });
@@ -3066,6 +3110,9 @@
       META = meta;
       ITEMS = items.items;
       BYKEY = Object.fromEntries(ITEMS.map((it) => [it.k, it]));
+      // 아너리아 (없거나 못 받아도 나머지는 그대로)
+      HON = ((await fetch("data/honoria.json").then((r) => r.json()).catch(() => null))?.items || [])
+        .map((h) => ({ s: "honoria", k: `honoria:${h.id}`, ko: h.ko, en: h.en, c: h.group, how: h.how, ch: h.ch, need: h.need, mr: h.mr, fd: !!h.founder }));
     } catch {
       document.body.innerHTML = `<p style="padding:24px">데이터를 불러오지 못했습니다. 인터넷 연결을 확인하고 새로 고침해 주세요.</p>`;
       return;

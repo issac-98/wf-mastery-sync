@@ -26,10 +26,11 @@ def uid(name: str, i: int = 0) -> str:
     return CAT.find(name).unique_names[i]
 
 
-def make_profile_json(xp: dict[str, int], name: str = "Tester", mr: int = 25) -> str:
+def make_profile_json(xp: dict[str, int], name: str = "Tester", mr: int = 25, ch: dict[str, int] | None = None) -> str:
     return json.dumps({"Results": [{
         "DisplayName": name, "PlayerLevel": mr,
         "LoadOutInventory": {"XPInfo": [{"ItemType": k, "XP": v} for k, v in xp.items()]},
+        "ChallengeProgress": [{"Name": k, "Progress": v} for k, v in (ch or {}).items()],
     }]})
 
 
@@ -744,7 +745,8 @@ def test_collection_stats():
             assert names == ["Yundol", "friend"] and v["people"][0]["me"]
             fr = v["people"][1]
             assert fr["mr"] == 31 and fr["all"] == 2 and fr["slots"]["warframe"][0] == 1 and fr["slots"]["primary"][0] == 1
-            assert fr["total"] == len(v["items"]) and v["items"]["excalibur prime"]["slot"] == "warframe"
+            assert fr["total"] == sum(1 for x in v["items"].values() if x["slot"] != "honoria")  # 전체 = 마스터 완료만
+            assert v["items"]["excalibur prime"]["slot"] == "warframe"
             assert "rhino" in v["mine"] and "exalted blade" not in v["items"]  # 익절 무기는 숙련도가 없어서 뺌
             # v20: 2.26.0 이 공개를 껐던 사람(hidden)도 다시 올라감 + 예전 버전(user_data 의 동기화 결과만)도 보임
             fake.colls[fake.key(share._identity()["secret"])]["hidden"] = True
@@ -2884,3 +2886,64 @@ if __name__ == "__main__":
             fn()
             print("통과:", name)
     print("모든 테스트 통과")
+
+
+def test_honoria():
+    """아너리아 체크리스트 (2.27.0): 게임 기록으로 확실한 것만 자동, 나머지는 직접 체크('honoria:<id>'.owned),
+    휴대폰용 snapshot.hon, 친구 통계에 아너리아 칸 (전체 합계는 마스터 완료만), 파운더리 제외"""
+    from wf_mastery_sync import honoria, library, profile as prof, server, settings, share, stats, store
+    items = honoria.load()
+    ids = [h["id"] for h in items]
+    assert len(items) > 150 and len(ids) == len(set(ids))
+    assert all(h["ko"] and h["how"] and h["group"] for h in items)
+    by = {h["id"]: h for h in items}
+    assert by["mr30title"]["mr"] == 30 and by["minesweepertitle"]["need"] == 81 and "need" not in by["kalymostitle"]
+    p = prof.parse(make_profile_json({uid("Rhino"): 1_000_000}, "Yundol", 25, {
+        "MinesweeperTitleChallenge": 81, "JammerTitleChallenge": 33, "ClemTitleChallenge": 1,
+        "KalymosTitleChallenge": 5, "SomethingElse": 7}))
+    assert p.challenges["JammerTitleChallenge"] == 33
+    fake = FakeRest()
+    old = share._req
+    share._req = fake
+    os.environ["WFMS_SHARE_REST"] = "http://fake"
+    try:
+        with TempAppData() as d:
+            _synced(d, "Yundol", 25)
+            app = server.AppState()
+            app.apply_profile(p, "server")
+            hr = {r["id"]: r for r in app.hon_rows()}
+            assert hr["mr25title"]["auto"] and not hr["mr28title"]["auto"]          # MR
+            assert hr["minesweepertitle"]["auto"] and hr["clemtitle"]["auto"]      # 목표 도달 · 한 번
+            assert not hr["jammertitle"]["auto"] and hr["jammertitle"]["prog"] == 33
+            assert not hr["kalymostitle"]["auto"] and hr["kalymostitle"]["prog"] == 5  # 목표를 모르면 자동 아님
+            assert not hr["titleargon"]["auto"] and hr["titleargon"]["group"] == "로테 상점"
+            n0 = app.state()["summary"]["honoria"]["done"]
+            store.set_flag("honoria:jammertitle", "owned", True)                   # 직접 체크
+            assert app.state()["summary"]["honoria"]["done"] == n0 + 1
+            done = honoria.done_keys(app.hon_rows())
+            assert {"honoria:jammertitle", "honoria:minesweepertitle", "honoria:mr1title"} <= done
+            assert "honoria:titleargon" not in done
+            # 휴대폰용: 아너리아에 쓰는 진행도만
+            snap = app.mastery_snapshot()
+            assert snap["hon"] == {"MinesweeperTitleChallenge": 81, "JammerTitleChallenge": 33,
+                                   "ClemTitleChallenge": 1, "KalymosTitleChallenge": 5}
+            # 친구 통계: 같은 완료 목록에 'honoria:<id>', 아너리아 칸 따로, 전체 합계는 마스터 완료만
+            rows = app.rows()
+            hon = app.hon_rows(False)
+            assert stats.upload(rows, library.mastered_keys(rows) | honoria.done_keys(hon), hon=hon) == "ok"
+            mine = fake.colls[fake.key(share._identity()["secret"])]["done"]
+            assert "honoria:jammertitle" in mine and "rhino" in mine
+            v = app.stats_view()
+            me = v["people"][0]
+            assert me["slots"]["honoria"] == [len(done), len(items)] and me["all"] == len(library.mastered_keys(rows))
+            assert "honoria:jammertitle" in v["mine"] and v["items"]["honoria:jammertitle"]["slot"] == "honoria"
+            assert ("honoria", "아너리아") in stats.SLOTS
+            # 파운더리 제외: 파운더 아너리아도 화면·비교에서 빠짐 (올리는 건 그대로)
+            settings.update({"founderOff": True})
+            assert app.state()["summary"]["honoria"]["total"] == len(items) - 4
+            assert "honoria:founderlvl1title" not in app.stats_view()["items"]
+            assert not any(r["founder"] for r in app.hon_rows(False))
+            settings.update({"founderOff": False})
+    finally:
+        share._req = old
+        os.environ.pop("WFMS_SHARE_REST", None)

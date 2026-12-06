@@ -48,6 +48,7 @@ class Profile:
     display_name: str
     mastery_rank: int
     xp: dict[str, int] = field(default_factory=dict)  # uniqueName(소문자) -> 누적 경험치
+    challenges: dict[str, int] = field(default_factory=dict)  # 도전 과제 이름 -> 진행도 (아너리아 자동 체크, honoria.py)
 
     def xp_for(self, unique_names: list[str]) -> int:
         return max((self.xp.get(u.lower(), 0) for u in unique_names), default=0)
@@ -175,8 +176,14 @@ def parse(raw: bytes | str) -> Profile:
             key = item.lower()
             xp[key] = xp.get(key, 0) + int(value)
 
+    # 도전 과제 진행도 (Edge Function profile 의 ch 와 같은 규칙)
+    chal: dict[str, int] = {}
+    for c in body.get("ChallengeProgress") or []:
+        if isinstance(c, dict) and isinstance(c.get("Name"), str) and isinstance(c.get("Progress"), (int, float)):
+            chal[c["Name"]] = int(c["Progress"])
+
     name = "".join(ch for ch in str(body.get("DisplayName", "")) if not 0xE000 <= ord(ch) <= 0xF8FF)
-    return Profile(display_name=name.strip(), mastery_rank=int(body.get("PlayerLevel") or 0), xp=xp)
+    return Profile(display_name=name.strip(), mastery_rank=int(body.get("PlayerLevel") or 0), xp=xp, challenges=chal)
 
 
 def _store(raw: bytes, account_id: str, source: str) -> Path:

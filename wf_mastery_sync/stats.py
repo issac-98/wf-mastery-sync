@@ -14,9 +14,11 @@ import time
 
 from . import paths, share
 
-# 통계 칸 (컬렉션 slot 순서, 익절 무기는 숙련도가 없어서 뺌)
+# 통계 칸 (컬렉션 slot 순서, 익절 무기는 숙련도가 없어서 뺌). 아너리아(2.27.0)는 'honoria:<id>' 열쇠로 같은 완료 목록에 —
+#  예전 버전은 모르는 열쇠라 안 셈. 전체(all·total)는 마스터 완료만
 SLOTS = [("warframe", "워프레임"), ("primary", "주무기"), ("secondary", "보조무기"), ("melee", "근접무기"),
-         ("companion", "동반자"), ("companion_weapon", "동반자 무기"), ("archwing", "아크윙"), ("archweapon", "아크윙 무기")]
+         ("companion", "동반자"), ("companion_weapon", "동반자 무기"), ("archwing", "아크윙"), ("archweapon", "아크윙 무기"),
+         ("honoria", "아너리아")]
 _lock = threading.Lock()
 _timer: threading.Timer | None = None
 _running = False  # 프로그램이 켜졌을 때만 (테스트에서 AppState 를 만들어도 뒤에서 올리지 않게)
@@ -46,8 +48,8 @@ def _save(d: dict) -> None:
         pass
 
 
-def catalog(rows: list[dict]) -> dict[str, dict]:
-    """마스터할 수 있는 것 → {열쇠: {name, slot}} (워프레임 프라임은 '<열쇠> prime')"""
+def catalog(rows: list[dict], hon: list[dict] | None = None) -> dict[str, dict]:
+    """마스터할 수 있는 것 → {열쇠: {name, slot}} (워프레임 프라임은 '<열쇠> prime') + 아너리아 (honoria.rows)"""
     out = {}
     ok = lambda m: m and m.get("status") not in ("excluded", "unknown")  # noqa: E731
     for r in rows:
@@ -61,6 +63,9 @@ def catalog(rows: list[dict]) -> dict[str, dict]:
                 out[r["key"] + " prime"] = {"name": f"{name} 프라임", "slot": "warframe"}
         elif r["slot"] in dict(SLOTS) and ok(r):
             out[r["key"]] = {"name": r.get("ko") or r["en"], "slot": r["slot"]}
+    for h in hon or []:
+        if not h.get("founder"):
+            out[h["key"]] = {"name": h["ko"], "slot": "honoria"}
     return out
 
 
@@ -72,15 +77,16 @@ def counts(done, cat: dict[str, dict]) -> dict:
     have = set(done) & set(cat)
     for k in have:
         per[cat[k]["slot"]][0] += 1
-    return {"all": len(have), "total": len(cat), "slots": per}
+    mx = lambda ks: sum(1 for k in ks if cat[k]["slot"] != "honoria")  # noqa: E731
+    return {"all": mx(have), "total": mx(cat), "slots": per}
 
 
-def people(rows: list[dict], my_name: str = "") -> list[dict] | None:
+def people(rows: list[dict], my_name: str = "", hon: list[dict] | None = None) -> list[dict] | None:
     """사람들 + 칸별 완료 수. 닉네임이 같으면 나중 것만. None = 서버가 아직 v19 전"""
     lst = share.list_collections()
     if lst is None:
         return None
-    cat = catalog(rows)
+    cat = catalog(rows, hon)
     me_id = share.my_id()
     best: dict[str, dict] = {}
     for p in lst:
@@ -100,8 +106,8 @@ def people(rows: list[dict], my_name: str = "") -> list[dict] | None:
     return out
 
 
-def upload(rows: list[dict], mastered: set[str], force: bool = False) -> str:
-    """내 마스터 완료 목록 올리기 → ok / same(안 바뀜) / old / hidden / skip(계정·동기화 전) / nov19 / error"""
+def upload(rows: list[dict], mastered: set[str], force: bool = False, hon: list[dict] | None = None) -> str:
+    """내 마스터 완료 목록(+ 아너리아 'honoria:<id>') 올리기 → ok / same(안 바뀜) / old / hidden / skip(계정·동기화 전) / nov19 / error"""
     if not share.enabled():
         return "skip"
     from . import profile as prof
@@ -111,7 +117,7 @@ def upload(rows: list[dict], mastered: set[str], force: bool = False) -> str:
     if not me or not last.get("time"):
         return "skip"
     at = int(float(last["time"]) * 1000)
-    cat = catalog(rows)
+    cat = catalog(rows, hon)
     done = sorted(k for k in mastered if k in cat)
     sig = hashlib.sha256(json.dumps([me["name"], me["mr"], at, done, share.my_id()]).encode()).hexdigest()[:20]
     with _lock:

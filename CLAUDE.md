@@ -13,7 +13,7 @@
   PC와 같은 비밀번호(또는 게임 닉네임)로 연결해 컬렉션·체크·숙제·월드·커뮤니티·알림을 쓴다. 빌드 도구 없음(순수 HTML/JS/CSS).
 - **안드로이드 앱**: `android/` (휴대폰 웹앱을 감싼 WebView 앱, 버전은 따로 — 아래 '안드로이드 앱').
 - **디스코드 봇 '스토커'**: Edge Function `discord-build` (`/빌드`·`/다운로드`·`/월드`) — 아래 '디스코드 봇'.
-- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.26.5), Supabase 설정 **v20** (`supabase/setup.sql` 맨 위),
+- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.27.0), Supabase 설정 **v20** (`supabase/setup.sql` 맨 위),
   안드로이드 1.4.0.
 - UI·주석·커밋 설명은 한국어. 화면 문구는 "~입니다·~됩니다"(2.18.0부터, 사용자가 "~해요"는 AI 같다고 함), 부탁은 "~해 주세요"·"~하세요" 그대로.
   디스코드 봇 `/다운로드` 맨 아래 줄 "문제나 버그가 있으면 양윤석한테 카톡하셈"은 사용자가 정한 문구라 그대로. 컴퓨터를 잘 모르는 친구도 쓰게 선택지는 적게.
@@ -27,13 +27,14 @@ build_exe.bat
 
 :: 따로 할 때
 python -m pip install -r requirements.txt pyinstaller pytest
-python -m pytest -q tests                 :: 전부 통과해야 함 (지금 55개)
+python -m pytest -q tests                 :: 전부 통과해야 함 (지금 59개)
 python -m PyInstaller --noconfirm --clean wf-mastery-sync.spec
 python tools\make_release.py              :: release\wf-mastery-sync-v<버전>-windows.zip + SHA256SUMS.txt
 python tools\build_mobile.py              :: docs\data\*.json (휴대폰용 고정 데이터) — 버전 올릴 때마다
 python tools\build_exalted.py <export-plus 폴더> <WFCD json 폴더>  :: data\exalted.json (익절 무기) — 새 워프레임 나오면
 python tools\build_market.py              :: data\market.json (마켓 영문 이름 → slug) — 새 프라임 나오면, 그다음 build_mobile
 python tools\build_riven_attrs.py         :: data\riven_attrs.json (리벤 옵션 한국어 이름·단위) — 마켓에 새 옵션이 생기면
+python tools\build_honoria.py <export-plus 폴더>  :: data\honoria.json (아너리아) — 새 아너리아가 나오면 (목표 숫자·얻는 법은 위키 보고 NEED·HOW에), 그다음 build_mobile
 ```
 
 - 이 PC: 파이썬 3.12를 사용자 계정에 설치(winget, 2026-12-02), 가상환경 `.venv` (`.venv\Scripts\python.exe`). Node·JDK·안드로이드 SDK 없음.
@@ -77,7 +78,8 @@ python tools\build_riven_attrs.py         :: data\riven_attrs.json (리벤 옵�
   - 월드·숙제 알림: PC `alerts.py` ↔ 안드로이드 `Notify.kt`(`worldAlerts`·`choresDue`) ↔ `push/rules.js`
   - 빌드 칸 규칙: PC `builds.js` ↔ 휴대폰 `docs/app.js` '빌드 글쓰기'(`fits`·`toSlots`·`fromSlots`·`drain`, `PLAIN`·`normalKeys`)
   - 월드 정리: PC `world.py` `parse()` ↔ Edge Function `world`
-  - 마스터리 계산: `library._mastery`·`mastery.judge` ↔ 휴대폰 `mxJudge`, 프로필 정리 `profile.py` `parse()` ↔ Edge Function `profile`
+  - 마스터리 계산: `library._mastery`·`mastery.judge` ↔ 휴대폰 `mxJudge`, 프로필 정리 `profile.py` `parse()` ↔ Edge Function `profile` (도전 과제 진행도 `challenges` ↔ `ch`)
+  - 아너리아 자동 체크: PC `honoria.auto`·`rows`·`progress` ↔ 휴대폰 `honAuto`·`honProg`·`snapFromProfile`의 `hon` (무작위 400경우 같음)
   - 즐겨찾기 합치기: PC `favs.py` `merge·clean` ↔ 휴대폰 `docs/app.js` `favMerge·favClean`
   - 리벤 시세: PC `market.py` `riven_slug·parse_auctions` ↔ Edge Function `market-price` `rivenSlug·parseAuctions` (구매 메세지 PC `extra.js` ↔ 휴대폰 `rvMsg`)
   - 워프레임 ↔ 익절 무기 빌드: PC `builds.js` `relatedOf`·'wf:detail' ↔ 휴대폰 `docs/app.js` `relatedOf`·`loadItemBuilds`
@@ -200,6 +202,19 @@ python tools\build_riven_attrs.py         :: data\riven_attrs.json (리벤 옵�
   `/w <판매자> Hi! I want to buy: "<무기> <리벤 이름>" riven for <값> platinum. (warframe.market)` (경매 시작가뿐이면 값 없이).
   무기 이름은 시세 결과의 `slug`에서(리벤은 기본 무기 이름 — gotva_prime 아니라 Gotva). PC `extra.js` `rvMsg` ↔ 휴대폰 `docs/app.js` `rvMsg`.
   복사만 함 (보내기·거래는 사용자가 게임에서).
+- 2.27.0 (설정 변경 없음, Edge Function `profile` 다시 배포) 아너리아(칭호) 체크리스트 — 사용자가 '체크리스트'로 정함:
+  - 자료 `data/honoria.json`(`tools/build_honoria.py`, 202개: export-plus ExportFlavour `titleTag` 한국어 이름, 도전 과제 ↔ 아너리아 = ExportChallenges
+    `countedRewards`, 가격 = ExportVendors, 신디케이트 = ExportSyndicates). 목표 숫자(`NEED`)·얻는 법(`HOW`)은 게임 자료에 없어서 위키 Honoria(2026-12-07)로.
+    개발자·[PH] 2개 뺌, 파운더 4개는 `founder`('파운더리 제외'면 숨김).
+  - 공식 프로필에는 도전 과제 진행도(`ChallengeProgress`)만 있고 상점에서 산 아너리아(로테 60·훈호 8 등)는 안 나옴 → 자동은 확실한 것만
+    (`mr`: MR ≥ mr / `need`: 진행도 ≥ need, 목표를 모르는 7개는 진행도만 보여 줌), 나머지는 직접 체크 = 컬렉션 체크 `honoria:<id>`.`owned`
+    (store·user_data.collection 그대로 → 여러 PC·휴대폰과 맞춰지고 예전 버전도 지우지 않음). 쿠바·코다·테넷 무기 5개처럼 진행도가 1로만 찍히는 것도 있어서 직접 체크로.
+  - 휴대폰: snapshot `hon`(아너리아에 쓰는 진행도만, PC `mastery_snapshot`·휴대폰 `snapFromProfile`). Edge Function `profile`이 `ch`(모든 도전 과제)를 돌려줌
+    — 다시 배포 전이면 휴대폰 혼자 불러온 기록엔 자동 체크가 MR 것만.
+  - PC: 서버 `hon_rows()` → `/api/items`의 `honoria`, `state.summary.honoria`. 화면은 `app.js`가 `slot: "honoria"` 행으로 합쳐 같은 목록·검색·필터
+    (분류 = group), 카드를 누르면 '얻음' 체크(상세 없음). 휴대폰은 `HON` 따로(`ITEMS`에 안 넣음 — 빌드 고르기 등에 안 섞이게).
+  - 친구 통계: 같은 완료 목록에 `honoria:<id>`(SQL 은 그대로, 3000개 안), 칸 '아너리아', 전체 %·all·total 은 마스터 완료만, 비교 '전체'도 아너리아 뺌.
+    예전 버전은 모르는 열쇠라 안 셈, user_data 로만 보이는 사람은 아너리아 0.
 
 ## 디스코드 봇 (끝남, 봇 이름 '스토커')
 

@@ -11,7 +11,10 @@
     { id: "archwing", name: "아크윙" },
     { id: "archweapon", name: "아크윙 무기" },
     { id: "exalted", name: "익절 무기" },  // 워프레임 고유 무기 (숙련도 없음)
+    { id: "honoria", name: "아너리아" },  // 칭호 체크리스트 (서버 honoria.py, 열쇠 'honoria:<id>')
   ];
+  const HON_GROUPS = ["마스터리 랭크", "도전 과제", "신디케이트", "로테 상점", "훈호 상점", "포커스", "이벤트", "기타"];
+  const honDone = (r) => !!(r.auto || r.owned);
   const GROUP_KO = { melee: "근접 모드", primary: "주무기 모드", secondary: "보조무기(권총) 모드", archgun: "아크건 모드" };
   const MAIN_SLOTS = new Set(["warframe", "primary", "secondary", "melee"]);
   const CATS = ["프라임", "인카논", "쿠바", "코다", "일반", "신규"];
@@ -87,6 +90,14 @@
     const sum = STATE.summary;
     $("#stats").innerHTML = SLOTS.map(({ id, name }) => {
       const s = sum[id] || { total: 0, mastered: 0, owned: 0 };
+      if (id === "honoria") {  // 아너리아: 얻은 수 (게임 기록 자동 + 직접 체크)
+        const h = sum.honoria || { total: 0, done: 0 };
+        const pct = h.total ? Math.round((h.done / h.total) * 100) : 0;
+        return `<button type="button" class="stat ${ui.slot === id ? "on" : ""}" data-slot="${id}">
+          <div class="stat-top"><span class="stat-name">${name}</span><span class="stat-pct">${pct}%</span></div>
+          <div class="stat-sub">얻음 ${h.done} / ${h.total} · 칭호</div>
+          <div class="bar ${pct === 100 ? "ok" : ""}"><i style="width:${pct}%"></i></div></button>`;
+      }
       if (id === "exalted") {
         return `<button type="button" class="stat ${ui.slot === id ? "on" : ""}" data-slot="${id}">
           <div class="stat-top"><span class="stat-name">${name}</span><span class="stat-pct">${s.count || 0}개</span></div>
@@ -122,7 +133,7 @@
     sel.hidden = false;
     const present = new Set(ITEMS.filter((r) => r.slot === ui.slot && !r.founder).map((r) => r.category));
     sel.innerHTML = `<option value="all">분류: 전체</option>` +
-      CATS.filter((c) => present.has(c)).map((c) => `<option value="${c}" ${ui.cat === c ? "selected" : ""}>${c}</option>`).join("");
+      (ui.slot === "honoria" ? HON_GROUPS : CATS).filter((c) => present.has(c)).map((c) => `<option value="${c}" ${ui.cat === c ? "selected" : ""}>${c}</option>`).join("");
   }
 
   // ------------------------------------------------------------------ 목록
@@ -130,6 +141,7 @@
     return r.base.status === "mastered" && (!r.prime || r.prime.status === "mastered");
   }
   function itemState(r) {
+    if (r.slot === "honoria") return honDone(r) ? "done" : "todo";
     if (r.slot === "warframe") return frameDone(r) ? "done" : "todo";
     if (r.status === "mastered") return "done";
     if (r.status === "check40") return "check";
@@ -160,7 +172,7 @@
   function filtered() {
     let rows = baseRows();
     if (ui.status !== "all") rows = rows.filter((r) => itemState(r) === ui.status);
-    const has = (r) => r.owned || (r.slot === "warframe" && r.prime && r.primeOwned);  // 워프레임: 기본·프라임 중 하나라도
+    const has = (r) => r.owned || r.auto || (r.slot === "warframe" && r.prime && r.primeOwned);  // 워프레임: 기본·프라임 중 하나라도, 아너리아: 자동 포함
     if (ui.own === "own") rows = rows.filter(has);
     if (ui.own === "not") rows = rows.filter((r) => !has(r));
     if (ui.hel !== "all" && !$("#helSel").hidden) rows = rows.filter((r) => r.slot !== "warframe" || !!r.helminth === (ui.hel === "yes"));
@@ -269,6 +281,20 @@
           <div class="c-sub">${ui.q.trim() ? "워프레임 · " : ""}${esc(r.en)}${r.desc ? " · " + esc(r.desc) : ""}</div>
           <div class="frame-rows">${row("기본", r.base)}${row("프라임", r.prime)}</div>
           <div class="c-foot"><div class="toggles">${tog(r.key, "owned", r.owned, "보유")}${r.prime ? tog(r.key, "primeOwned", r.primeOwned, "프라임") : ""}${tog(r.key, "helminth", r.helminth, "헬민스")}</div></div>
+        </div>
+      </article>`;
+    }
+    if (r.slot === "honoria") {  // 카드를 누르면 '얻음' 체크 (게임 기록으로 자동 체크된 것은 그대로)
+      const prog = r.need > 1 && r.prog != null && !r.auto ? `<span class="pill prog">진행 ${r.prog}/${r.need}</span>`
+        : r.prog != null && !r.need && !r.auto ? `<span class="pill prog">진행 ${r.prog}</span>` : "";
+      return `<article class="card hon ${honDone(r) ? "done" : ""}" tabindex="0" data-key="${esc(r.key)}">
+        ${thumb(null, r.ko)}
+        <div>
+          <div class="c-title"><span class="ko">${esc(r.ko)}</span></div>
+          <div class="c-sub">${ui.q.trim() ? "아너리아 · " : ""}${esc(r.en)} · ${esc(r.category)}</div>
+          <div class="hon-how">${esc(r.how)}</div>
+          <div class="c-foot">${r.auto ? `<span class="pill done" title="게임 동기화 기록으로 확인했습니다">✔ 게임 기록</span>` : prog}
+            <div class="toggles">${r.auto ? "" : tog(r.key, "owned", r.owned, "얻음")}</div></div>
         </div>
       </article>`;
     }
@@ -678,7 +704,8 @@
     const [st, items] = await Promise.all([api("/api/state"), api("/api/items")]);
     STATE = st;
     applyTheme(st.settings?.theme);
-    ITEMS = items.items;
+    // 아너리아는 따로 오지만 목록·검색·필터는 같이 쓰려고 행 모양을 맞춤 (slot·category)
+    ITEMS = [...items.items, ...(items.honoria || []).map((h) => ({ ...h, slot: "honoria", category: h.group }))];
     byKey = new Map(ITEMS.map((r) => [r.key, r]));
     $("#founderChk").checked = !!st.settings?.founderOff;
     renderHeader();
@@ -738,12 +765,14 @@
       if (onToggle(e)) return;
       if (e.target.closest("[data-goto]")) return;  // 카드 안의 바로 가기는 아래 문서 전체 처리에서
       const card = e.target.closest(".card");
+      if (card?.classList.contains("hon")) { const t = $(".tog", card); if (t) toggleFlag(t); return; }  // 아너리아: 상세 없음
       if (card) openDetail(card.dataset.key);
     });
     $("#grid").addEventListener("keydown", (e) => {
       if (e.key !== "Enter" && e.key !== " ") return;
       if (e.target.closest(".tog")) { e.preventDefault(); onToggle(e); return; }
       const card = e.target.closest(".card");
+      if (card?.classList.contains("hon")) { e.preventDefault(); const t = $(".tog", card); if (t) toggleFlag(t); return; }
       if (card) { e.preventDefault(); openDetail(card.dataset.key); }
     });
     $("#drawerBody").addEventListener("click", onToggle);

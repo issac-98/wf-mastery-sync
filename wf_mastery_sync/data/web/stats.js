@@ -77,7 +77,7 @@
         ${cells}
         <td class="fs-when">${ago(p.at)}</td></tr>`;
     }).join("");
-    el.innerHTML = `<div class="panel-head"><h2>친구들 <small>${S.people.length}명 · 마스터 완료 기준${S.founderOff ? " · 파운더리 제외" : ""}</small></h2>
+    el.innerHTML = `<div class="panel-head"><h2>친구들 <small>${S.people.length}명 · 전체는 마스터 완료 기준 · 아너리아는 따로${S.founderOff ? " · 파운더리 제외" : ""}</small></h2>
       <span class="panel-sub">줄을 누르면 나와 비교합니다</span></div>
       <div class="fs-scroll"><table class="fs-table"><thead><tr><th>이름</th><th class="num">MR</th><th>전체</th>${head}<th>게임 동기화</th></tr></thead>
       <tbody>${rows}</tbody></table></div>`;
@@ -102,7 +102,7 @@
       el.innerHTML = `<div class="panel-head"><h2>나와 비교</h2></div><div class="fs-none">${friends().length ? "위 목록에서 친구를 누르면 비교합니다." : "비교할 친구가 아직 없습니다."}</div>`;
       return;
     }
-    const inSlot = (k) => S.items[k] && (slot === "all" || S.items[k].slot === slot);
+    const inSlot = (k) => S.items[k] && (slot === "all" ? S.items[k].slot !== "honoria" : S.items[k].slot === slot);  // 전체 = 마스터 완료만
     const mine = new Set(S.mine.filter(inSlot));
     const theirs = new Set(f.done.filter(inSlot));
     const onlyThem = byName([...theirs].filter((k) => !mine.has(k)));

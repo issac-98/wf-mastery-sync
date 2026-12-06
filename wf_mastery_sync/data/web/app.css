@@ -1068,3 +1068,7 @@ button.rv-chip { cursor: pointer; }
 .fs-item-row { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin-top: 4px; }
 .fs-lab { font-size: 12px; color: var(--muted); min-width: 52px; }
 .fs-lab.ok { color: var(--ok); font-weight: 600; }
+
+/* 아너리아 카드: 얻는 법 */
+.card.hon .hon-how { font-size: 12px; color: var(--muted); margin: 4px 0 6px; line-height: 1.4; }
+.card.hon { cursor: pointer; }

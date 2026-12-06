@@ -22,7 +22,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from . import __version__, catalog_update, chores, eelog, library, login, paths, profile as prof, store, winutil, world
-from . import alerts, cloudsync, diag, favs, hotkey, market, modscan, net, notify, ocr, riven_session, settings, share, stats, update
+from . import alerts, cloudsync, diag, favs, honoria, hotkey, market, modscan, net, notify, ocr, riven_session, settings, share, stats, update
 from .catalog import Catalog
 
 WEB_DIR = paths.DATA_DIR / "web"
@@ -102,6 +102,12 @@ class AppState:
         rows = self.rows()
         return library.hide_founder(rows) if settings.load().get("founderOff") else rows
 
+    def hon_rows(self, view: bool = True) -> list[dict]:
+        """아너리아 체크리스트 (honoria.py) — view 면 '파운더리 제외'일 때 파운더 아너리아에 founder 표시"""
+        p = self.profile
+        return honoria.rows(store.load(), p.challenges if p else {}, p.mastery_rank if p else None,
+                            view and bool(settings.load().get("founderOff")))
+
     def state(self) -> dict:
         st = prof.load_state()
         rows = self.view_rows()
@@ -114,7 +120,7 @@ class AppState:
             "synced": self.profile is not None,
             "cooldown": prof.cooldown_remaining(),
             "catalog": {"date": self.catalog.generated_at[:10], "source": self.catalog.source},
-            "summary": library.summary(rows),
+            "summary": {**library.summary(rows), "honoria": honoria.summary(self.hon_rows())},
             "consoleCommand": prof.CONSOLE_COMMAND,
             "settings": settings.load(),
             "links": {"home": HOME_URL,
@@ -205,8 +211,8 @@ class AppState:
         def run() -> None:
             try:
                 with self.lock:
-                    rows = self.rows()
-                stats.upload(rows, library.mastered_keys(rows), force=force)
+                    rows, hon = self.rows(), self.hon_rows(False)
+                stats.upload(rows, library.mastered_keys(rows) | honoria.done_keys(hon), force=force, hon=hon)
             except Exception as e:  # noqa: BLE001 - 통계 올리기는 덤
                 _log_error(e)
         stats.kick(run, delay)
@@ -215,16 +221,16 @@ class AppState:
         if not share.enabled():
             return {"ok": False, "message": "커뮤니티가 설정돼 있지 않습니다."}
         with self.lock:
-            rows = self.view_rows()  # '파운더리 제외'면 비교 목록에서도 뺌
+            rows, hon = self.view_rows(), self.hon_rows()  # '파운더리 제외'면 비교 목록에서도 뺌
         me = share.author_info() or {}
         try:
-            ppl = stats.people(rows, me.get("name", ""))
+            ppl = stats.people(rows, me.get("name", ""), hon)
         except share.ShareError as e:
             return {"ok": False, "message": str(e)}
         if ppl is None:
             return {"ok": False, "old": True, "message": "만든 사람이 새 setup.sql을 실행해야 친구 통계를 볼 수 있습니다."}
-        cat = stats.catalog(rows)
-        mine = sorted(library.mastered_keys(rows) & set(cat))
+        cat = stats.catalog(rows, hon)
+        mine = sorted((library.mastered_keys(rows) | honoria.done_keys(hon)) & set(cat))
         return {"ok": True, "linked": bool(me), "people": ppl, "slots": stats.SLOTS, "items": cat, "mine": mine,
                 "founderOff": bool(settings.load().get("founderOff"))}
 
@@ -246,8 +252,12 @@ class AppState:
                 items[r["key"]] = [part(r["base"]), part(r.get("prime"))]
             else:
                 items[r["key"]] = [code.get(r.get("status"), "u"), r.get("rank")]
-        return {"at": int(float(last["time"]) * 1000), "name": last.get("name") or st.get("nickname") or "",
-                "mr": last.get("mr"), "items": items}
+        out = {"at": int(float(last["time"]) * 1000), "name": last.get("name") or st.get("nickname") or "",
+               "mr": last.get("mr"), "items": items}
+        hon = honoria.progress(self.profile.challenges)
+        if hon:  # 아너리아 자동 체크용 도전 과제 진행도 (휴대폰 honAuto)
+            out["hon"] = hon
+        return out
 
     def sync(self) -> dict:
         if not self.account_id:
@@ -426,8 +436,9 @@ def make_handler(app: AppState, token: str):
                         items = []
                     return self._json({"ok": True, "items": items, "version": __version__})
                 if url.path == "/api/items":
-                    rows = app.view_rows()
-                    return self._json({"items": rows, "summary": library.summary(rows)})
+                    rows, hon = app.view_rows(), app.hon_rows()
+                    return self._json({"items": rows, "honoria": hon,
+                                       "summary": {**library.summary(rows), "honoria": honoria.summary(hon)}})
                 if url.path == "/api/item":
                     key = q.get("key", [""])[0]
                     row = next((r for r in app.rows() if r["key"] == key), None)
@@ -536,7 +547,7 @@ def make_handler(app: AppState, token: str):
                     return self._json({"ok": True, **app.cloud.sync_once()})
                 if p == "/api/flag":
                     flags = store.set_flag(str(body["key"]), str(body["field"]), bool(body["value"]))
-                    if body.get("field") == "rank40":  # '40 찍음'은 마스터 완료라서 친구 통계도
+                    if body.get("field") == "rank40" or str(body["key"]).startswith(honoria.PREFIX):  # 마스터 완료·아너리아 → 친구 통계도
                         app.stats_kick()
                     return self._json({"ok": True, "flags": flags})
                 if p == "/api/account":
