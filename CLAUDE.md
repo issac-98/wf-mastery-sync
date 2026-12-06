@@ -13,7 +13,7 @@
   PC와 같은 비밀번호(또는 게임 닉네임)로 연결해 컬렉션·체크·숙제·월드·커뮤니티·알림을 쓴다. 빌드 도구 없음(순수 HTML/JS/CSS).
 - **안드로이드 앱**: `android/` (휴대폰 웹앱을 감싼 WebView 앱, 버전은 따로 — 아래 '안드로이드 앱').
 - **디스코드 봇 '스토커'**: Edge Function `discord-build` (`/빌드`·`/다운로드`·`/월드`) — 아래 '디스코드 봇'.
-- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.27.0), Supabase 설정 **v20** (`supabase/setup.sql` 맨 위),
+- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.27.1), Supabase 설정 **v20** (`supabase/setup.sql` 맨 위),
   안드로이드 1.4.0.
 - UI·주석·커밋 설명은 한국어. 화면 문구는 "~입니다·~됩니다"(2.18.0부터, 사용자가 "~해요"는 AI 같다고 함), 부탁은 "~해 주세요"·"~하세요" 그대로.
   디스코드 봇 `/다운로드` 맨 아래 줄 "문제나 버그가 있으면 양윤석한테 카톡하셈"은 사용자가 정한 문구라 그대로. 컴퓨터를 잘 모르는 친구도 쓰게 선택지는 적게.
@@ -206,7 +206,7 @@ python tools\build_honoria.py <export-plus 폴더>  :: data\honoria.json (아너
   - 자료 `data/honoria.json`(`tools/build_honoria.py`, 202개: export-plus ExportFlavour `titleTag` 한국어 이름, 도전 과제 ↔ 아너리아 = ExportChallenges
     `countedRewards`, 가격 = ExportVendors, 신디케이트 = ExportSyndicates). 목표 숫자(`NEED`)·얻는 법(`HOW`)은 게임 자료에 없어서 위키 Honoria(2026-12-07)로.
     개발자·[PH] 2개 뺌, 파운더 4개는 `founder`('파운더리 제외'면 숨김).
-  - 공식 프로필에는 도전 과제 진행도(`ChallengeProgress`)만 있고 상점에서 산 아너리아(로테 60·훈호 8 등)는 안 나옴 → 자동은 확실한 것만
+  - 공식 프로필에는 도전 과제 진행도(`ChallengeProgress`)만 있고 상점에서 산 아너리아(로스 60·헌하우 8 등)는 안 나옴 → 자동은 확실한 것만
     (`mr`: MR ≥ mr / `need`: 진행도 ≥ need, 목표를 모르는 7개는 진행도만 보여 줌), 나머지는 직접 체크 = 컬렉션 체크 `honoria:<id>`.`owned`
     (store·user_data.collection 그대로 → 여러 PC·휴대폰과 맞춰지고 예전 버전도 지우지 않음). 쿠바·코다·테넷 무기 5개처럼 진행도가 1로만 찍히는 것도 있어서 직접 체크로.
   - 휴대폰: snapshot `hon`(아너리아에 쓰는 진행도만, PC `mastery_snapshot`·휴대폰 `snapFromProfile`). Edge Function `profile`이 `ch`(모든 도전 과제)를 돌려줌
@@ -215,6 +215,11 @@ python tools\build_honoria.py <export-plus 폴더>  :: data\honoria.json (아너
     (분류 = group), 카드를 누르면 '얻음' 체크(상세 없음). 휴대폰은 `HON` 따로(`ITEMS`에 안 넣음 — 빌드 고르기 등에 안 섞이게).
   - 친구 통계: 같은 완료 목록에 `honoria:<id>`(SQL 은 그대로, 3000개 안), 칸 '아너리아', 전체 %·all·total 은 마스터 완료만, 비교 '전체'도 아너리아 뺌.
     예전 버전은 모르는 열쇠라 안 셈, user_data 로만 보이는 사람은 아너리아 0.
+- 2.27.1 (설정 변경 없음) 아너리아 설명을 게임 공식 한국어로 (사용자가 '로스가 로테로 뜨고 헌하우 표기도 이상하다'고 함):
+  고유명사는 export-plus `dict.en.json` ↔ `dict.ko.json`에서 찾아 씀(로스·헌하우·폰티스 탑·옛 평화·옥빛의 그림자: 성좌들·디센디아·타이포리스트·
+  헌훌루스·반란군·파보스의 자매·야누스 캡틴 보어·어콜레이드 글리프·컨서베이션 엠블럼·심층 아르키메디아·강철의 길·밀실·지망생 조르바 등,
+  La Cathédrale 은 게임도 영어 그대로). 분류 '로스 상점'·'헌하우 상점'(PC `HON_GROUPS`). 상점 가격: 크레딧(`credits`)도 넣고,
+  게임 자료로 이름을 못 찾는 것은 `PRICE_KO`(위키 표 기준). 오브 스코리아·블러드레터·전우는 게임·위키 모두 얻는 법이 없음.
 
 ## 디스코드 봇 (끝남, 봇 이름 '스토커')
 

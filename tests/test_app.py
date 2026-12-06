@@ -2916,7 +2916,7 @@ def test_honoria():
             assert hr["minesweepertitle"]["auto"] and hr["clemtitle"]["auto"]      # 목표 도달 · 한 번
             assert not hr["jammertitle"]["auto"] and hr["jammertitle"]["prog"] == 33
             assert not hr["kalymostitle"]["auto"] and hr["kalymostitle"]["prog"] == 5  # 목표를 모르면 자동 아님
-            assert not hr["titleargon"]["auto"] and hr["titleargon"]["group"] == "로테 상점"
+            assert not hr["titleargon"]["auto"] and hr["titleargon"]["group"] == "로스 상점"
             n0 = app.state()["summary"]["honoria"]["done"]
             store.set_flag("honoria:jammertitle", "owned", True)                   # 직접 체크
             assert app.state()["summary"]["honoria"]["done"] == n0 + 1

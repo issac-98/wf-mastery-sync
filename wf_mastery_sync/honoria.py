@@ -5,7 +5,7 @@
     휴대폰 docs/app.js honAuto 와 같은 규칙.
 - 직접 체크: 컬렉션 체크(store, collection.json)에 열쇠 'honoria:<id>' 의 owned 로 — 여러 PC·휴대폰과 그대로 맞춰짐
   (예전 버전도 모르는 열쇠를 지우지 않음).
-- 상점에서 사는 것(로테·훈호 등)은 공식 프로필에 안 나와서 직접 체크만 된다.
+- 상점에서 사는 것(로스·헌하우 등)은 공식 프로필에 안 나와서 직접 체크만 된다.
 """
 from __future__ import annotations
 

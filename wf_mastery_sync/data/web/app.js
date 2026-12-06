@@ -13,7 +13,7 @@
     { id: "exalted", name: "익절 무기" },  // 워프레임 고유 무기 (숙련도 없음)
     { id: "honoria", name: "아너리아" },  // 칭호 체크리스트 (서버 honoria.py, 열쇠 'honoria:<id>')
   ];
-  const HON_GROUPS = ["마스터리 랭크", "도전 과제", "신디케이트", "로테 상점", "훈호 상점", "포커스", "이벤트", "기타"];
+  const HON_GROUPS = ["마스터리 랭크", "도전 과제", "신디케이트", "로스 상점", "헌하우 상점", "포커스", "이벤트", "기타"];
   const honDone = (r) => !!(r.auto || r.owned);
   const GROUP_KO = { melee: "근접 모드", primary: "주무기 모드", secondary: "보조무기(권총) 모드", archgun: "아크건 모드" };
   const MAIN_SLOTS = new Set(["warframe", "primary", "secondary", "melee"]);
