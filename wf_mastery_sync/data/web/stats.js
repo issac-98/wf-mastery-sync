@@ -1,5 +1,5 @@
 "use strict";
-// 친구 통계: 공개한 친구들의 컬렉션 (마스터 완료한 것만) 비교 — /api/stats (stats.py, 설정 v19)
+// 친구 통계: 친구들의 컬렉션 (마스터 완료한 것만) 비교, 무조건 공개 — /api/stats (stats.py, 설정 v19·v20)
 (() => {
   const { api, esc, $, $$ } = window.WF;
   let S = null;       // /api/stats 결과

@@ -342,8 +342,9 @@
     render();
   }
 
-  // ------------------------------------------------------------------ 친구 통계 (설정 v19 wf_collections, PC stats.py 와 같은 규칙)
-  //  올리는 것: 게임 닉네임·MR·게임 동기화 시각 + 마스터 완료한 것 목록만 ('40 찍음' 포함). 기본 공개, 끄면 서버가 지움.
+  // ------------------------------------------------------------------ 친구 통계 (설정 v19·v20 wf_collections, PC stats.py 와 같은 규칙)
+  //  올리는 것: 게임 닉네임·MR·게임 동기화 시각 + 마스터 완료한 것 목록만 ('40 찍음' 포함). 무조건 공개 (v20: 끄기 없음,
+  //  서버가 user_data 의 게임 동기화 결과로 예전 버전 사람도 보여 줌).
   //  같은 닉네임이 열쇠 두 개로 올라왔으면 게임 동기화가 나중인 것만 (PC 와 열쇠가 다를 수 있음)
   const ST_SLOTS = ["warframe", "primary", "secondary", "melee", "companion", "companion_weapon", "archwing", "archweapon"];
   const ST = { list: null, err: "", pick: "", slot: "all", q: "", timer: 0, cat: null };
@@ -480,9 +481,9 @@
         <div class="st-h">${esc(f.name)}만 완료 <b>${onlyThem.length}</b></div><div class="st-chips">${chips(onlyThem, "them")}</div>
         <div class="st-h">나만 완료 <b>${onlyMe.length}</b></div><div class="st-chips">${chips(onlyMe, "me")}</div>`;
     } else {
-      cmp = `<p class="fine">${fr.length ? "" : "아직 컬렉션을 공개한 친구가 없습니다. 친구들이 새 버전에서 게임 동기화를 하면 여기에 보입니다."}</p>`;
+      cmp = `<p class="fine">${fr.length ? "" : "아직 비교할 친구가 없습니다. 친구들이 게임 동기화를 하면 여기에 보입니다."}</p>`;
     }
-    $("#sheetBody").innerHTML = `${head}<div class="st-list">${rows || `<div class="empty">아직 공개한 사람이 없습니다.</div>`}</div>${cmp}
+    $("#sheetBody").innerHTML = `${head}<div class="st-list">${rows || `<div class="empty">아직 게임 동기화 결과를 올린 사람이 없습니다.</div>`}</div>${cmp}
       <h3>누가 마스터했나</h3>
       <input id="stQ" class="st-q" type="search" placeholder="이름으로 찾기 (한글·영문)" autocomplete="off" value="${esc(ST.q)}">
       <div id="stItem"></div>`;

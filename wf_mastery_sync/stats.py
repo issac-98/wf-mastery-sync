@@ -76,7 +76,7 @@ def counts(done, cat: dict[str, dict]) -> dict:
 
 
 def people(rows: list[dict], my_name: str = "") -> list[dict] | None:
-    """공개한 사람들 + 칸별 완료 수. 닉네임이 같으면 나중 것만. None = 서버가 아직 v19 전"""
+    """사람들 + 칸별 완료 수. 닉네임이 같으면 나중 것만. None = 서버가 아직 v19 전"""
     lst = share.list_collections()
     if lst is None:
         return None
