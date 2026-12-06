@@ -47,6 +47,7 @@
       msg.textContent = r?.message || "통계를 불러오지 못했습니다.";
       return;
     }
+    $("#fsFounder").checked = !!S.founderOff;
     msg.hidden = !!S.linked;
     msg.textContent = S.linked ? "" : "게임 동기화를 한 번 하면 내 컬렉션도 친구 목록에 올라갑니다.";
     renderPeople();
@@ -161,6 +162,11 @@
   };
   $("#fsQ").oninput = () => S && renderItem();
   window.addEventListener("wf-founder", () => { S = null; if (!$("#view-stats").hidden) load(); });  // 파운더리 제외를 바꿈
+  $("#fsFounder").onchange = (e) => {  // 컬렉션의 같은 체크로 (설정 저장 → 컬렉션 다시 → wf-founder → 여기 다시)
+    const c = $("#founderChk");
+    c.checked = e.target.checked;
+    c.dispatchEvent(new Event("change"));
+  };
   document.addEventListener("wf:view", (e) => { if (e.detail === "stats") load(); });
   if (!$("#view-stats").hidden) load();  // 켤 때 이 탭이 열려 있었으면 (extra.js 가 먼저 setView 함)
   window.addEventListener("wf-synced", () => { if (!$("#view-stats").hidden) setTimeout(load, 4000); });  // 올린 뒤에 다시

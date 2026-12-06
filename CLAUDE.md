@@ -13,7 +13,7 @@
   PC와 같은 비밀번호(또는 게임 닉네임)로 연결해 컬렉션·체크·숙제·월드·커뮤니티·알림을 쓴다. 빌드 도구 없음(순수 HTML/JS/CSS).
 - **안드로이드 앱**: `android/` (휴대폰 웹앱을 감싼 WebView 앱, 버전은 따로 — 아래 '안드로이드 앱').
 - **디스코드 봇 '스토커'**: Edge Function `discord-build` (`/빌드`·`/다운로드`·`/월드`) — 아래 '디스코드 봇'.
-- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.26.1), Supabase 설정 **v20** (`supabase/setup.sql` 맨 위),
+- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.26.2), Supabase 설정 **v20** (`supabase/setup.sql` 맨 위),
   안드로이드 1.4.0.
 - UI·주석·커밋 설명은 한국어. 화면 문구는 "~입니다·~됩니다"(2.18.0부터, 사용자가 "~해요"는 AI 같다고 함), 부탁은 "~해 주세요"·"~하세요" 그대로.
   디스코드 봇 `/다운로드` 맨 아래 줄 "문제나 버그가 있으면 양윤석한테 카톡하셈"은 사용자가 정한 문구라 그대로. 컴퓨터를 잘 모르는 친구도 쓰게 선택지는 적게.
@@ -185,6 +185,8 @@ python tools\build_riven_attrs.py         :: data\riven_attrs.json (리벤 옵�
   `wf_put_collection`은 hidden 무시, `wf_list_collections`가 `user_data.snapshot`(PC·휴대폰이 동기화로 올린 게임 결과)도 읽어서 예전 버전 사람도 보임
   (열쇠마다 게임 동기화가 나중 것). 2.26.0 은 서버만 바뀌어도 모두 보임. '파운더리 제외' 체크(PC 컬렉션 도구 줄, 휴대폰 컬렉션 위, 기기마다 따로).
   댓글 버튼 '달기' → '작성'. SQL 은 pgserver 로 확인(이상한 snapshot 이 목록을 안 깨뜨림, user_data 직접 읽기 막힘).
+- 2.26.2 (설정 변경 없음): 친구 통계에도 '파운더리 제외' 체크 (PC 통계 탭 `#fsFounder`, 휴대폰 시트 `data-stfounder`) —
+  컬렉션 체크(`#founderChk`)에 change 를 보내서 같은 설정 하나만 씀.
 
 ## 디스코드 봇 (끝남, 봇 이름 '스토커')
 

@@ -451,7 +451,8 @@
   function renderStats() {
     if (!$("#sheet").dataset.stats) return;
     const head = `<div class="sh-row"><h2 id="sheetTitle">친구 통계</h2><button class="close" type="button" data-act="close" aria-label="닫기">×</button></div>
-      <p class="fine st-note">친구들의 마스터 완료만 비교합니다.${founderOff() ? " 파운더리 제외." : ""}</p>`;
+      <p class="fine st-note">친구들의 마스터 완료만 비교합니다.</p>
+      <label class="st-founder st-founder-sh"><input type="checkbox" data-stfounder ${founderOff() ? "checked" : ""}> 파운더리 제외</label>`;
     if (ST.err || !ST.list) {
       $("#sheetBody").innerHTML = `${head}<div class="empty">${esc(ST.err || "불러오는 중…")}</div>`;
       return;
@@ -2570,6 +2571,11 @@
     navigator.serviceWorker?.addEventListener("message", (e) => { if (e.data?.open) openTarget(e.data.open); });
     $("#lightbox").addEventListener("click", () => { $("#lightbox").hidden = true; });
     $("#sheet").addEventListener("input", (e) => { if (e.target.id === "stQ") { ST.q = e.target.value; renderStatsItem(); } });
+    $("#sheet").addEventListener("change", (e) => {  // 친구 통계 시트의 파운더리 제외 → 컬렉션 위 체크와 같게
+      if (!e.target.matches("[data-stfounder]")) return;
+      $("#founderChk").checked = e.target.checked;
+      $("#founderChk").dispatchEvent(new Event("change"));
+    });
     $("#founderChk").addEventListener("change", (e) => {  // 파운더리 제외 (이 휴대폰에만 저장)
       store.set("wfm.founder", e.target.checked);
       ST.cat = null;
