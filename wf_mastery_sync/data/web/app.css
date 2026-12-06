@@ -993,6 +993,7 @@ button.s-pol:hover { border-color: var(--accent); }
 .rp-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .rp-table td { vertical-align: top; padding: 6px 6px; border-top: 1px solid var(--border); }
 .rp-table td:last-child { text-align: right; white-space: nowrap; }
+.rp-table td.rp-act .btn { display: block; margin: 0 0 6px auto; }
 .rp-p { white-space: nowrap; }
 .rp-attrs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 2px; }
 .ra { font-size: 12.5px; padding: 1px 6px; border-radius: 6px; background: var(--ok-soft); color: var(--ok); }

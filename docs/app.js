@@ -842,6 +842,20 @@
     const val = u === "percent" ? `${sg}${v}%` : u === "multiply" ? `×${v}` : u === "seconds" ? `${sg}${v}초` : `${sg}${v}`;
     return `<span class="ra${a.pos ? "" : " neg"}">${esc(val)} ${esc(n)}</span>`;
   }
+  // 게임 채팅에 붙여 넣을 귓속말 (워프레임 마켓 [구매] 메시지 모양) — PC extra.js rvMsg 와 같게
+  //   무기 이름은 마켓 slug 에서 (리벤은 기본 무기 이름으로 붙음: gotva_prime 이 아니라 gotva → Gotva)
+  function rvMsg(r, x, weapon) {
+    const up = (w) => w.charAt(0).toUpperCase() + w.slice(1);
+    const wn = r.slug ? String(r.slug).split("_").filter(Boolean).map(up).join(" ") : weapon;
+    const what = `"${[wn, up(String(x.name || ""))].filter(Boolean).join(" ")}" riven`;
+    return `/w ${x.seller} Hi! I want to buy: ${what}${x.bid ? "" : ` for ${x.price} platinum`}. (warframe.market)`;
+  }
+  async function copyText(t) {
+    try { await navigator.clipboard.writeText(t); } catch {
+      const ta = document.createElement("textarea");
+      ta.value = t; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove();
+    }
+  }
   async function showRiven(btn) {
     const box = $("#rvPrices");
     if (!box) return;
@@ -866,11 +880,13 @@
       <div class="dbox"><div class="rp-sum"><span>접속 중 최저 ${p(r.min)}</span><span>중간값 ${p(r.median)}</span><span>0롤 최저 ${p(r.minUnrolled)}</span></div>
       ${(r.list || []).length ? r.list.map((x) => `<div class="rp-row">
         <div class="rp-top"><span>${p(x.price)}${x.bid ? ` <span class="fine">경매 시작가</span>` : ""}</span>
-          <a href="${esc(r.auctionUrl + x.id)}" target="_blank" rel="noopener">마켓 ↗</a></div>
+          <span class="rp-act">${x.seller ? `<button type="button" class="btn small" data-rv-msg="${esc(rvMsg(r, x, btn.dataset.riven))}">메세지 복사</button>` : ""}
+          <a href="${esc(r.auctionUrl + x.id)}" target="_blank" rel="noopener">마켓 ↗</a></span></div>
         <div class="rp-attrs">${(x.attrs || []).map(rvAttr).join("")}</div>
         <div class="fine">${esc(x.name)} · MR ${esc(x.mr ?? "?")} · 롤 ${num(x.rerolls)}${x.polarity ? ` · ${esc(RV_POL[x.polarity] || x.polarity)}` : ""} · ${esc(x.seller)} ${st[x.status] ? `<b class="ok">${st[x.status]}</b>` : "(접속 안 함)"}</div>
       </div>`).join("") : `<div class="fine">지금 올라온 리벤이 없습니다.</div>`}
       <div class="fine" style="padding:6px 2px 0">값은 즉시 구매가(없으면 경매 시작가)입니다. 0롤 = 한 번도 옵션을 안 바꾼 리벤. 사고팔기는 마켓에서 직접 합니다.
+        [메세지 복사]는 게임 채팅에 붙여 넣을 판매자 귓속말입니다.
         <a href="${esc(r.url)}" target="_blank" rel="noopener">전체 경매 ↗</a></div></div>`;
   }
   function showSheet(on) {
@@ -3001,6 +3017,8 @@
       if (pr) { showPrices(pr); return; }
       const rv = e.target.closest("[data-riven]");
       if (rv) { showRiven(rv); return; }
+      const rm = e.target.closest("[data-rv-msg]");
+      if (rm) { copyText(rm.dataset.rvMsg).then(() => toast("메세지를 복사했습니다. 게임 채팅에 붙여 넣으세요.", "ok")); return; }
       const pk = e.target.closest("[data-pair]");
       if (pk) { pk.disabled = true; setPair(pk.dataset.pair, true); return; }
       const up = e.target.closest("[data-unpair]");

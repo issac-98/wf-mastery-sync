@@ -433,6 +433,7 @@ textarea { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px sol
 .rp-sum { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-bottom: 6px; font-size: 13px; }
 .rp-row { padding: 8px 0; border-top: 1px solid var(--border); }
 .rp-top { display: flex; justify-content: space-between; align-items: center; }
+.rp-act { display: inline-flex; gap: 10px; align-items: center; }
 .rp-attrs { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 2px; }
 .ra { font-size: 12.5px; padding: 1px 6px; border-radius: 6px; background: var(--ok-soft); color: var(--ok); }
 .ra.neg { background: rgba(220, 80, 70, .14); color: var(--bad); }

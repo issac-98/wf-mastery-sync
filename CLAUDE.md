@@ -13,7 +13,7 @@
   PC와 같은 비밀번호(또는 게임 닉네임)로 연결해 컬렉션·체크·숙제·월드·커뮤니티·알림을 쓴다. 빌드 도구 없음(순수 HTML/JS/CSS).
 - **안드로이드 앱**: `android/` (휴대폰 웹앱을 감싼 WebView 앱, 버전은 따로 — 아래 '안드로이드 앱').
 - **디스코드 봇 '스토커'**: Edge Function `discord-build` (`/빌드`·`/다운로드`·`/월드`) — 아래 '디스코드 봇'.
-- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.26.4), Supabase 설정 **v20** (`supabase/setup.sql` 맨 위),
+- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.26.5), Supabase 설정 **v20** (`supabase/setup.sql` 맨 위),
   안드로이드 1.4.0.
 - UI·주석·커밋 설명은 한국어. 화면 문구는 "~입니다·~됩니다"(2.18.0부터, 사용자가 "~해요"는 AI 같다고 함), 부탁은 "~해 주세요"·"~하세요" 그대로.
   디스코드 봇 `/다운로드` 맨 아래 줄 "문제나 버그가 있으면 양윤석한테 카톡하셈"은 사용자가 정한 문구라 그대로. 컴퓨터를 잘 모르는 친구도 쓰게 선택지는 적게.
@@ -79,7 +79,7 @@ python tools\build_riven_attrs.py         :: data\riven_attrs.json (리벤 옵�
   - 월드 정리: PC `world.py` `parse()` ↔ Edge Function `world`
   - 마스터리 계산: `library._mastery`·`mastery.judge` ↔ 휴대폰 `mxJudge`, 프로필 정리 `profile.py` `parse()` ↔ Edge Function `profile`
   - 즐겨찾기 합치기: PC `favs.py` `merge·clean` ↔ 휴대폰 `docs/app.js` `favMerge·favClean`
-  - 리벤 시세: PC `market.py` `riven_slug·parse_auctions` ↔ Edge Function `market-price` `rivenSlug·parseAuctions`
+  - 리벤 시세: PC `market.py` `riven_slug·parse_auctions` ↔ Edge Function `market-price` `rivenSlug·parseAuctions` (구매 메세지 PC `extra.js` ↔ 휴대폰 `rvMsg`)
   - 워프레임 ↔ 익절 무기 빌드: PC `builds.js` `relatedOf`·'wf:detail' ↔ 휴대폰 `docs/app.js` `relatedOf`·`loadItemBuilds`
   - 같이 쓰는 빌드: PC `builds.js` `pairsHtml`·`pickSearch`·`setPair` (+ `share.pairs`·`set_pair`) ↔ 휴대폰 `docs/app.js` `loadPairs`·`pairsPostHtml`·`pickSearch`·`setPair`
   - 대댓글 묶기: PC `builds.js` `renderPost`의 `cmtHtml`·'reply' ↔ 휴대폰 `docs/app.js` `cmtsHtml`·`openReply`
@@ -196,6 +196,10 @@ python tools\build_riven_attrs.py         :: data\riven_attrs.json (리벤 옵�
     결과는 판정 창 아래 한 줄(`notice`, 다음 읽기에서 지움).
   - 줄마다 '현재 값 · 범위'(`riven.show_text`, PC 리벤 탭 `valText`·`rangeText` 와 같은 모양, 마이너스는 범위에도 -).
   - `riven.grade`: 좋은 옵션 1개 + 마이너스(한 줄 못 읽음)일 때 KeyError 로 판정 창이 멈추던 것 고침.
+- 2.26.5 (설정 변경 없음) 리벤 시세 줄마다 [메세지 복사](사용자가 이름을 '메세지'로 정함): 마켓 [구매]와 같은 모양
+  `/w <판매자> Hi! I want to buy: "<무기> <리벤 이름>" riven for <값> platinum. (warframe.market)` (경매 시작가뿐이면 값 없이).
+  무기 이름은 시세 결과의 `slug`에서(리벤은 기본 무기 이름 — gotva_prime 아니라 Gotva). PC `extra.js` `rvMsg` ↔ 휴대폰 `docs/app.js` `rvMsg`.
+  복사만 함 (보내기·거래는 사용자가 게임에서).
 
 ## 디스코드 봇 (끝남, 봇 이름 '스토커')
 
