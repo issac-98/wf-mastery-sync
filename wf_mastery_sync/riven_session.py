@@ -110,6 +110,8 @@ class RivenSession:
         self.last: dict | None = None
         self.overlay = None
         self.reading = False
+        self.reporter = None   # (글) -> (알림 글, 오류?) — 서버가 넣어 줌 (판정 창 [신고])
+        self.notice: tuple[str, bool] | None = None  # 판정 창 아래 한 줄 (신고 결과)
 
     # ------------------------------------------------------------------ 설정
     @staticmethod
@@ -191,6 +193,7 @@ class RivenSession:
             if self.reading:
                 return {"ok": False, "message": "이미 읽는 중입니다."}
             self.reading = True
+        self.notice = None
         self._push(status="화면 읽는 중…")
         try:
             mask = [self.overlay.geom] if self.overlay and self.overlay.geom else None
@@ -246,12 +249,39 @@ class RivenSession:
                 labels.append(f"접합 {sp['label']} ({' / '.join('+'.join(r) for r in sp['recipes'])})")
         last = self.last or {}
         p = {"weapon": ko_names().get(w, w) if w else "", "targetsText": ", ".join(labels), "pos": self.cfg.get("pos")}
+        if self.notice:
+            p["notice"], p["noticeError"] = self.notice
         if status:
             p["status"] = status
         elif last and not last.get("ok"):
             p.update(status=last.get("message"), error=True)
         p["groups"] = [] if status else (last.get("groups") or [])
         return p
+
+    def report_note(self) -> str:
+        """판정 창 [신고]의 글: 무기 + 마지막으로 읽은 옵션 줄 (읽은 화면 사진·기록 파일은 diag 가 붙임)"""
+        w = self.cfg["weapon"]
+        out = [f"리벤 읽기가 이상합니다 (판정 창에서 신고): {ko_names().get(w, w) if w else '무기 안 고름'}"]
+        last = self.last or {}
+        if not last:
+            out.append("아직 읽은 결과 없음")
+        elif not last.get("ok"):
+            out.append(f"읽기 결과: {last.get('message', '')}")
+        for i, g in enumerate(last.get("groups") or []):
+            out.append(f"[리벤 {i + 1}] " + " / ".join(str(ln.get("text", "")) for ln in g.get("lines") or []))
+        return "\n".join(out)[:1500]
+
+    def report(self) -> None:
+        """판정 창 [신고] → 커뮤니티 '버그 신고' (안 되면 신고용 파일)"""
+        if not self.reporter:
+            return
+        self.notice = ("버그 신고를 올리는 중…", False)
+        self._push()
+        try:
+            self.notice = self.reporter(self.report_note())
+        except Exception as e:  # noqa: BLE001 - 신고 실패가 판정 창을 멈추면 안 됨
+            self.notice = (f"신고하지 못했습니다: {e}", True)
+        self._push()
 
     def _push(self, status: str | None = None) -> None:
         if self.overlay and self.overlay.running:
@@ -262,7 +292,8 @@ class RivenSession:
         from .winutil import set_dpi_aware
         set_dpi_aware()
         if not (self.overlay and self.overlay.running):
-            self.overlay = Overlay(on_read=self.read_screen, on_close=self._closed, hotkeys=self.hotkeys)
+            self.overlay = Overlay(on_read=self.read_screen, on_close=self._closed, hotkeys=self.hotkeys,
+                                   on_report=self.report if self.reporter else None)
         self.overlay.start(self._payload())
         return self.state()
 

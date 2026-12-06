@@ -16,9 +16,12 @@ GRADE_COLOR = {"최상옵": "#f0c35c", "상옵": "#4cc286", "중옵": "#79a8ff",
 
 
 class Overlay:
-    def __init__(self, on_read, on_close=None, hotkeys=None):
+    def __init__(self, on_read, on_close=None, hotkeys=None, on_report=None):
         self.on_read = on_read          # F9 / [읽기] → 서버가 화면을 읽고 update() 로 결과를 보낸다
         self.on_close = on_close
+        self.on_report = on_report      # [신고] 두 번 → 버그 신고 (읽은 화면·기록, RivenSession.report)
+        self._armed = 0.0               # [신고]를 한 번 누른 시각 (4초 안에 한 번 더 누르면 올림)
+        self._report_btn = None
         self.hotkeys = hotkeys          # hotkey.HotkeyService (F9를 다른 기능과 나눠 씀)
         self._hk = None
         self.q: queue.Queue = queue.Queue()
@@ -89,6 +92,11 @@ class Overlay:
         tk.Button(head, text="읽기 (F9)", command=lambda: threading.Thread(target=self.on_read, daemon=True).start(),
                   bg="#e2b35a", fg="#1a1406", bd=0, font=self.f_small, padx=8, cursor="hand2",
                   activebackground="#f0c876").pack(side="right", padx=4, pady=3)
+        if self.on_report:  # 잘 안 읽혔을 때 바로 버그 신고 (실제로 읽는 화면이 여기라서)
+            self._report_btn = tk.Button(head, text="신고", command=self._report, bg="#2b313a", fg=DIM, bd=0,
+                                         font=self.f_small, padx=8, cursor="hand2",
+                                         activebackground="#3a414b", activeforeground=FG)
+            self._report_btn.pack(side="right", padx=(4, 0), pady=3)
         for w in (head, title):
             w.bind("<ButtonPress-1>", self._drag_start)
             w.bind("<B1-Motion>", self._drag_move)
@@ -106,6 +114,29 @@ class Overlay:
             del root, head, title
             import gc
             gc.collect()
+
+    def _report(self) -> None:
+        """[신고]: 한 번 누르면 '한 번 더 누르면 신고', 4초 안에 다시 누르면 올린다 (게임 중 잘못 누르는 것 막기)"""
+        b = self._report_btn
+        if time.time() - self._armed > 4:
+            self._armed = time.time()
+            b.configure(text="한 번 더 누르면 신고", bg="#7a3b3b", fg=FG)
+            self.root.after(4000, self._disarm)
+            return
+        self._armed = 0.0
+        b.configure(text="신고 중…", state="disabled", bg="#2b313a", fg=DIM)
+        threading.Thread(target=self._run_report, daemon=True).start()
+
+    def _run_report(self) -> None:
+        try:
+            self.on_report()
+        finally:
+            self.q.put(("report-done", None))
+
+    def _disarm(self) -> None:
+        if self._report_btn is not None and self._armed and time.time() - self._armed >= 3.9:
+            self._armed = 0.0
+            self._report_btn.configure(text="신고", bg="#2b313a", fg=DIM)
 
     def _drag_start(self, e) -> None:
         self._dx, self._dy = e.x_root - self.root.winfo_x(), e.y_root - self.root.winfo_y()
@@ -137,6 +168,10 @@ class Overlay:
                 if kind == "close":
                     self._close()
                     return
+                if kind == "report-done":
+                    if self._report_btn is not None:
+                        self._report_btn.configure(text="신고", state="normal", bg="#2b313a", fg=DIM)
+                    continue
                 self._render(payload)
         except queue.Empty:
             pass
@@ -184,6 +219,9 @@ class Overlay:
                 self._label(line, f"{mark}{sign} {r['label']}", fg=FG if not r["curse"] else "#f0a24a").pack(side="left")
                 self._label(line, f"  {'≈' if r.get('approx') else ''}{r['grade']}{'' if r.get('warn') else ' ' + str(r['pct'])}", fg=GRADE_COLOR.get(r["grade"], FG),
                             font=self.f_title).pack(side="right")
+                if r.get("show"):  # 현재 값 · 이 랭크에서 나올 수 있는 범위 (riven.show_text)
+                    cur, rng = r["show"]
+                    self._label(col, f"    현재 {cur} · 범위 {rng}", fg=DIM, font=self.f_small).pack(anchor="w")
             if g.get("note"):
                 self._label(col, g["note"], fg="#f0a24a", font=self.f_small, wraplength=200).pack(anchor="w", pady=(4, 0))
             if g.get("verdict"):
@@ -191,6 +229,10 @@ class Overlay:
                             wraplength=200).pack(anchor="w", pady=(4, 0))
         if not groups and not status:
             self._label(self.body, "리벤 순환 화면에서 F9를 누르면 옵션을 읽습니다.", fg=DIM, font=self.f_small).pack(anchor="w", pady=(6, 0))
+        notice = p.get("notice")
+        if notice:  # 신고 결과
+            self._label(self.body, notice, fg="#f07167" if p.get("noticeError") else "#4cc286", font=self.f_small,
+                        wraplength=300).pack(anchor="w", pady=(6, 0))
         self.root.update_idletasks()
         self._remember_geom()
 

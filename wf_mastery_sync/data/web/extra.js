@@ -490,6 +490,7 @@
         <li>게임 설정 → 화면 → 화면 모드를 <b>테두리 없는 창</b>으로</li>
         <li>아래 <b>판정 창 띄우기</b> (무기·목표는 이 화면에서 고른 대로)</li>
         <li>리벤 순환 화면에서 <kbd>F9</kbd> → 옵션을 읽어 등급을 띄웁니다</li>
+        <li>잘못 읽으면 판정 창의 <b>신고</b>를 두 번 → 읽은 화면·기록이 버그 신고에 올라갑니다</li>
       </ol>
       <div class="state-line ${ocrOk ? "ok" : "warn"}"><span class="dot"></span>${ocrOk ? "글자 인식 준비됨" : esc(s.ocr?.message || "확인 중…")}</div>
       ${s.overlay ? `<div class="state-line ${s.hotkey ? "ok" : "warn"}"><span class="dot"></span>${s.hotkey ? "판정 창 켜짐 · F9 단축키 사용 중" : "판정 창 켜짐 · F9 등록 실패 (창의 [읽기] 버튼을 쓰세요)"}</div>` : ""}

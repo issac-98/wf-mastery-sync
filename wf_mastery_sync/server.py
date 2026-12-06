@@ -53,6 +53,7 @@ class AppState:
         self.started = time.time()
         self.hotkeys = hotkey.HotkeyService()  # F9 (리벤 판정 창, 빌드 화면 읽기가 나눠 씀)
         self.riven = riven_session.RivenSession(self.hotkeys)
+        self.riven.reporter = self.overlay_report  # 판정 창 [신고]
         self.scan = modscan.BuildScan(self.hotkeys)
         self.cloud = cloudsync.get()  # 여러 PC 체크 맞추기 (계정 + 비밀번호일 때만)
         self.cloud.snapshot_provider = self.mastery_snapshot
@@ -170,6 +171,34 @@ class AppState:
         self.stats_kick(2)  # 친구 통계 (마스터 완료 목록)
         return {"ok": True, "first": before is None, "newly": [names.get(k, k) for k in newly],
                 "mastered": len(now_keys), "source": source}
+
+    # ------------------------------------------------------------------ 버그 신고 (메뉴·빌드·리벤 탭, 판정 창 [신고])
+    def diag_report(self, note: str, mode: str = "post") -> dict:
+        fail = world._cache.get("fail")
+        ws_state = {"ok": world._cache.get("ws") is not None, "error": net.describe(fail) if fail else None,
+                    "detail": f"{type(fail).__name__}: {fail}"[:300] if fail else None}
+        note = str(note or "")[:2000]
+        why = ""
+        if mode == "post" and share.enabled():  # 커뮤니티 '버그 신고'에 바로 올리기
+            try:
+                return {"ok": True, "posted": True, **diag.post(note, ws_state)}
+            except share.ShareError as e:
+                why = str(e)  # 못 올리면 파일로
+        try:
+            res = diag.make(note, ws_state)
+        except OSError as e:
+            return {"ok": False, "message": f"파일을 만들지 못했습니다: {e}"}
+        diag.reveal(res["path"])
+        return {"ok": True, "posted": False, "postError": why, **res}
+
+    def overlay_report(self, note: str) -> tuple[str, bool]:
+        """판정 창 [신고] → (창에 보일 한 줄, 오류?)"""
+        r = self.diag_report(note, "post")
+        if not r.get("ok"):
+            return r.get("message", "신고하지 못했습니다."), True
+        if r.get("posted"):
+            return f"커뮤니티 '버그 신고'에 올렸습니다 (사진 {r.get('images', 0)}장 · 기록 {r.get('files', 0)}개).", False
+        return f"신고용 파일을 만들었습니다: {r.get('name', '')} (탐색기를 보세요)", bool(r.get("postError"))
 
     # ------------------------------------------------------------------ 친구 컬렉션 통계 (stats.py, 설정 v19)
     def stats_kick(self, delay: float = 3.0, force: bool = False) -> None:
@@ -556,22 +585,7 @@ def make_handler(app: AppState, token: str):
                     rows = market.prices(names)
                     return self._json({"ok": True, "rows": rows})
                 if p == "/api/diag/report":  # 문제 신고용 파일 (zip) 만들기
-                    fail = world._cache.get("fail")
-                    ws_state = {"ok": world._cache.get("ws") is not None, "error": net.describe(fail) if fail else None,
-                                "detail": f"{type(fail).__name__}: {fail}"[:300] if fail else None}
-                    note = str(body.get("note", ""))[:2000]
-                    why = ""
-                    if body.get("mode", "post") == "post" and share.enabled():  # 커뮤니티 '버그 신고'에 바로 올리기
-                        try:
-                            return self._json({"ok": True, "posted": True, **diag.post(note, ws_state)})
-                        except share.ShareError as e:
-                            why = str(e)  # 못 올리면 파일로
-                    try:
-                        res = diag.make(note, ws_state)
-                    except OSError as e:
-                        return self._json({"ok": False, "message": f"파일을 만들지 못했습니다: {e}"})
-                    diag.reveal(res["path"])
-                    return self._json({"ok": True, "posted": False, "postError": why, **res})
+                    return self._json(app.diag_report(str(body.get("note", "")), body.get("mode", "post")))
                 if p == "/api/share/files-zip":  # 신고 글의 파일·사진을 zip 으로 받기
                     try:
                         res = diag.save_post_files(str(body.get("id", "")))

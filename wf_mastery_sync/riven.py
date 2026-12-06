@@ -124,6 +124,16 @@ def magnitude(tag: str, display: float) -> float:
     return abs(display - 1) if is_faction(tag) else abs(display)
 
 
+def show_text(tag: str, value: float, lo: float, hi: float, curse: bool, unit: str) -> tuple[str, str]:
+    """판정 창용 (현재 값, 이 랭크에서 나올 수 있는 범위) — PC 리벤 탭 extra.js valText·rangeText 와 같은 모양"""
+    if is_faction(tag):
+        a, b = (1 - hi, 1 - lo) if curse else (1 + lo, 1 + hi)
+        return f"x{value:.2f}", f"x{a:.2f}~x{b:.2f}"
+    s = "-" if value < 0 else ""
+    r1 = lambda x: f"{round(x, 1):g}"  # noqa: E731
+    return f"{'+' if value > 0 else ''}{value:g}{unit}", f"{s}{r1(lo)}~{s}{r1(hi)}{unit}"
+
+
 def grade(rtype: str, lines: list[dict], rank: int | None = None) -> dict:
     """lines: [{tag, value}] value는 화면 표시 그대로(+123.4, -45.6, 세력은 1.23 같은 배수).
     결과: 줄마다 좋은/마이너스, 가능 범위, 몇 %, 등급. rank=None이면 값으로 랭크를 추정."""
@@ -174,7 +184,7 @@ def grade(rtype: str, lines: list[dict], rank: int | None = None) -> dict:
                 best = (score, (hb, hc), rk)
     (fit, _, _, _), (hb, hc), rank = best
     missing = (hb, hc) != (nb, has_curse)
-    if missing and fit <= sum(1 for x in ratios(nb, has_curse, rank) if 0.895 <= x <= 1.105):
+    if missing and (nb, has_curse) in BUFF_MULT and fit <= sum(1 for x in ratios(nb, has_curse, rank) if 0.895 <= x <= 1.105):
         hb, hc, missing = nb, has_curse, False  # 더 잘 맞지 않으면 읽은 그대로
     for r in valid:
         r["expected"] = expected(r, hb, hc)
@@ -187,6 +197,7 @@ def grade(rtype: str, lines: list[dict], rank: int | None = None) -> dict:
         r["range"] = [round(lo, 2), round(hi, 2)]
         # 게임은 소수 첫째 자리까지만 보여 줘서, 범위가 좁은 작은 값은 등급이 대략적이다
         st = stats_for(rtype)[r["tag"]]
+        r["show"] = show_text(r["tag"], float(r["value"]), lo, hi, r["curse"], "%" if st["pct"] else "")
         r["approx"] = (hi - lo) < (0.02 if is_faction(r["tag"]) else 1.0) and not st["pct"] or (hi - lo) < 0.6
         pct = max(0.0, min(100.0, (q - 0.9) / 0.2 * 100))
         if not (0.895 <= q <= 1.105):

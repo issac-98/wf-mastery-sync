@@ -380,6 +380,63 @@ def test_riven_ocr_parse():
         res = s._interpret({"width": 1920, "height": 1080, "lines": lines})
         assert res["groups"][0]["goal"] and not res["groups"][1]["goal"]
         assert all(r["grade"] == "중옵" for r in res["groups"][0]["rows"])
+        # 판정 창 [신고]: 읽은 옵션 줄을 글에 넣어 reporter 로, 결과는 판정 창 아래 한 줄(notice)
+        s.last = res
+        note = s.report_note()
+        assert note.startswith("리벤 읽기가 이상합니다 (판정 창에서 신고)") and "[리벤 1]" in note and "[리벤 2]" in note
+        assert txt(left[0]) in note
+        sent = []
+        s.reporter = lambda n: (sent.append(n), ("커뮤니티 '버그 신고'에 올렸습니다", False))[1]
+        s.report()
+        assert sent == [note] and s._payload()["notice"].startswith("커뮤니티") and not s._payload()["noticeError"]
+        assert s._payload()["groups"]  # 신고해도 읽은 결과는 그대로 보임
+        s.reporter = lambda n: 1 / 0
+        s.report()
+        assert s._payload()["noticeError"]
+        s.notice = None
+        s.last = None
+        assert "아직 읽은 결과 없음" in s.report_note()
+
+
+def test_riven_show_text_and_one_buff():
+    """판정 창: 등급 옆에 현재 값·범위 (riven.show_text), 좋은 옵션 1개 + 마이너스(한 줄 못 읽음)도 판정 (예전엔 KeyError)"""
+    from wf_mastery_sync import riven
+    assert riven.show_text("WeaponCritChanceMod", 233.9, 200.48, 245.03, False, "%") == ("+233.9%", "200.5~245%")
+    assert riven.show_text("WeaponZoomFovMod", -35.6, 32.08, 39.21, True, "%") == ("-35.6%", "-32.1~-39.2%")
+    ft = next(t for t in riven.stats_for("melee") if "FactionDamage" in t)
+    assert riven.show_text(ft, 1.3, 0.27, 0.33, False, "") == ("x1.30", "x1.27~x1.33")
+    assert riven.show_text(ft, 0.7, 0.27, 0.33, True, "") == ("x0.70", "x0.67~x0.73")
+
+    def v(tag, curse=False, q=1.0):
+        m = (riven.CURSE_MULT[2] if curse else riven.BUFF_MULT[(2, True)]) * riven.base_max("rifle", tag) * riven.DISPO * q
+        return round(-m if curse else m, 1)
+    lines = [{"tag": "WeaponCritChanceMod", "value": v("WeaponCritChanceMod", q=1.05)},
+             {"tag": "WeaponFireIterationsMod", "value": v("WeaponFireIterationsMod", q=0.95)},
+             {"tag": "WeaponZoomFovMod", "value": v("WeaponZoomFovMod", curse=True)}]
+    g = riven.grade("rifle", lines, 8)
+    assert g["ok"] and all(len(r["show"]) == 2 for r in g["rows"])
+    cur, rng = g["rows"][0]["show"]
+    lo, hi = (float(x) for x in rng.rstrip("%").split("~"))
+    assert cur.endswith("%") and lo <= float(cur.strip("+%")) <= hi
+    g = riven.grade("rifle", [lines[0], lines[2]], None)
+    assert g["ok"] and g["missingLine"] and g["buffs"] == 2
+
+
+def test_overlay_report_without_community():
+    """판정 창 [신고]: 커뮤니티가 꺼져 있으면 신고용 파일로 (탐색기는 안 엶)"""
+    from wf_mastery_sync import diag, server
+    with TempAppData():
+        old = diag.reveal
+        diag.reveal = lambda p: None
+        os.environ["WFMS_SHARE_REST"] = ""  # 커뮤니티 꺼짐 (진짜 서버로 안 보냄)
+        try:
+            app = server.AppState()
+            assert app.riven.reporter == app.overlay_report
+            msg, err = app.overlay_report("리벤 읽기가 이상합니다 (판정 창에서 신고): 시험")
+            assert msg.startswith("신고용 파일을 만들었습니다") and not err
+        finally:
+            diag.reveal = old
+            os.environ.pop("WFMS_SHARE_REST", None)
 
 
 def test_chores():
