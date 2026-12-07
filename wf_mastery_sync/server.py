@@ -263,6 +263,13 @@ class AppState:
         out["mxp"] = mxp.calc(self.profile.xp, self.profile.missions, self.profile.skills)  # 마스터리 XP (휴대폰 mxpCalc)
         return out
 
+    def baro_alert_source(self) -> tuple:
+        """바로 키티어 알림의 '마스터 안 한 것' (alerts.baro_todo): (게임 기록 snapshot, u → 열쇠 표) — 휴대폰 mastery.json 과 같은 표"""
+        cat = self.catalog
+        if getattr(self, "_baro_ux", (None, None))[0] is not cat:
+            self._baro_ux = (cat, alerts.baro_index(library.mastery_index(cat, library.build(cat, None, {}))))
+        return self.mastery_snapshot(), self._baro_ux[1]
+
     def baro_marks(self, w: dict) -> dict:
         """바로 키티어 물건 중 컬렉션 항목에 내 마스터리 표시 (m: 'todo' 안 함 · 'prog' 랭크 중 · 'done' 완료, key·rank)
         — 휴대폰 docs/app.js baroMark 와 같은 규칙. 게임 동기화 전이면 표시 안 함 (모드·장식은 알 수 없어서 그대로)"""
@@ -841,6 +848,7 @@ def serve(open_window: bool = True, port: int = 0) -> None:
 
     app = AppState()
     app.cloud.start()
+    alerts.baro_source = app.baro_alert_source  # 바로 키티어 알림에 마스터 안 한 것 (테스트는 켜지 않음)
     app.notifier.start()
     stats.start()
     app.stats_kick(10)  # 켤 때 한 번 (이미 올린 것과 같으면 안 올림)

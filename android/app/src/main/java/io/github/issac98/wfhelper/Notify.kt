@@ -20,6 +20,7 @@ import java.time.ZoneOffset
  * 이미 휴대폰 알림을 띄운 것은 alerted 에 적어 두고 다시 안 띄운다 (읽음 처리는 웹 화면에서만).
  *
  * 월드·숙제 알림 (worldAlerts · choresDue) = PC alerts.py · 서버 supabase/functions/push/rules.js 와 같은 규칙.
+ * 바로 키티어 '마스터 안 한 것' (baroIndex · baroTodo) = 내 저장 공간의 게임 기록 snapshot + 사이트의 data/mastery.json (하루 기억).
  * 설정은 내 저장 공간의 alerts {at, arb, reward, baro, chores}.
  */
 object Notify {
@@ -305,7 +306,7 @@ object Notify {
     fun weekKey(now: Long): String = "W" + Instant.ofEpochMilli(weekStart(now)).atZone(ZoneOffset.UTC).toLocalDate().toString()
 
     /** 월드 정보 → 지금 알릴 것 (key 마다 한 번) */
-    fun worldAlerts(w: JSONObject?, p: Prefs, now: Long): List<Item> {
+    fun worldAlerts(w: JSONObject?, p: Prefs, now: Long, snap: JSONObject? = null, ux: Map<String, Pair<String, String>>? = null): List<Item> {
         if (w == null || now - toLong(w.opt("fetchedAt")) > STALE) return emptyList()
         val out = mutableListOf<Item>()
         val tiers = tiersOf(p.arb)
@@ -337,10 +338,62 @@ object Notify {
         val b = w.optJSONObject("baro")
         if (p.baro && b != null && toLong(b.opt("activation")) <= now && now < toLong(b.opt("expiry"))) {
             val n = b.optJSONArray("items")?.length() ?: 0
-            out += Item("world", "world", "바로 키티어 도착", "", 1, "",
-                b.optString("location") + (if (n > 0) " · 물건 ${n}개" else ""), 1, "baro:${toLong(b.opt("activation"))}")
+            val todo = if (snap != null && ux != null) baroTodo(b.optJSONArray("items"), snap, ux) else emptyList()
+            val k = todo.size
+            out += Item("world", "world", if (k > 0) "바로 키티어 도착 · 마스터 안 한 것 ${k}개" else "바로 키티어 도착", "", 1, "",
+                b.optString("location") + (if (n > 0) " · 물건 ${n}개" else "") +
+                    (if (k > 0) " · " + todo.take(3).joinToString(", ") + (if (k > 3) " 외 ${k - 3}개" else "") else ""),
+                1, "baro:${toLong(b.opt("activation"))}")
         }
         return out
+    }
+
+    // ---------------------------------------------------------------- 바로 키티어: 내가 마스터 안 한 물건 (rules.js baroIndex · baroTodo)
+    /** data/mastery.json ({열쇠: [[u…], …] | {b: […], p: […]}}) → {u: (열쇠, "b"|"p"|"")} (먼저 나온 것) */
+    fun baroIndex(mx: JSONObject): Map<String, Pair<String, String>> {
+        val out = LinkedHashMap<String, Pair<String, String>>()
+        fun add(spec: Any?, k: String, part: String) {
+            val us = (spec as? JSONArray)?.opt(0) as? JSONArray ?: return
+            for (i in 0 until us.length()) { val u = us.opt(i) as? String ?: continue; if (u !in out) out[u] = k to part }
+        }
+        for (k in mx.keys()) {
+            when (val v = mx.opt(k)) {
+                is JSONArray -> add(v, k, "")
+                is JSONObject -> for (part in listOf("b", "p")) add(v.opt(part), k, part)
+            }
+        }
+        return out
+    }
+
+    /** 바로 물건(u) 중 게임 기록(snapshot.items 코드)이 n(안 함)·p(랭크 중)인 것의 이름 (바로가 늘어놓은 순서) */
+    fun baroTodo(items: JSONArray?, snap: JSONObject, ux: Map<String, Pair<String, String>>): List<String> {
+        val its = snap.optJSONObject("items") ?: JSONObject()
+        val out = mutableListOf<String>()
+        if (items == null) return out
+        for (i in 0 until items.length()) {
+            val x = items.optJSONObject(i) ?: continue
+            val hit = ux[jsStr(x.opt("u"))] ?: continue
+            var v: Any? = if (its.has(hit.first)) its.opt(hit.first) else null
+            if (hit.second.isNotEmpty()) v = (v as? JSONArray)?.opt(if (hit.second == "p") 1 else 0)
+            val code = (v as? JSONArray)?.opt(0)
+            if (code == "n" || code == "p") out += jsStr(x.opt("name"))
+        }
+        return out
+    }
+
+    private fun jsStr(v: Any?): String = if (v == null || v == JSONObject.NULL) "" else v.toString()
+
+    /** 사이트의 data/mastery.json → baroIndex (파일로 하루 기억, 못 받으면 예전 것) */
+    private fun baroUx(ctx: Context, now: Long): Map<String, Pair<String, String>>? {
+        val f = java.io.File(ctx.filesDir, "mastery.json")
+        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (!f.exists() || now - prefs.getLong("mxAt", 0L) > 86400000L) try {
+            val txt = Net.get(Net.SITE + "data/mastery.json")
+            JSONObject(txt)  // 깨진 것은 저장하지 않음
+            f.writeText(txt)
+            prefs.edit().putLong("mxAt", now).apply()
+        } catch (e: Exception) { /* 예전 것 그대로 */ }
+        return try { baroIndex(JSONObject(f.readText())) } catch (e: Exception) { null }
     }
 
     private fun weeksBetween(a: String, b: String): Long = try {
@@ -421,7 +474,9 @@ object Notify {
                 val r = JSONObject(Net.get(api.base + "/functions/v1/world"))
                 if (toLong(r.opt("fetched_at")) > at) w = r.optJSONObject("data")
             } catch (e: Exception) { /* 예전 것 그대로 */ }
-            items += worldAlerts(w, p, now)
+            val snap = data?.optJSONObject("snapshot")
+            val ux = if (snap != null && (w?.optJSONObject("baro")?.optJSONArray("items")?.length() ?: 0) > 0) baroUx(ctx, now) else null
+            items += worldAlerts(w, p, now, snap, ux)
         }
         if (data != null) items += choresDue(data.optJSONObject("chores"), p, now)
         // 이미 띄운 것 빼기 (key 마다 한 번, 2주 지난 기록은 지움)

@@ -200,6 +200,30 @@ def link_ingredients(rows: list[dict]) -> None:
             parent["needs"] = needs
 
 
+def _spec(cat: Catalog, en: str):
+    """마스터리 계산에 필요한 것만. 카탈로그에 없으면 None (= PC 'unknown')"""
+    e = cat.find(en)
+    if e is None:
+        return None
+    return [sorted({u.lower() for u in e.unique_names}), e.max_rank, getattr(e, "xp_unit", 500) or 500, 1 if e.masterable else 0]
+
+
+def mastery_index(cat: Catalog, rows: list[dict]) -> dict:
+    """PC server.mastery_snapshot 이 만드는 것과 같은 줄들 (익절 무기 빼고) = 휴대폰 docs/data/mastery.json (tools/build_mobile.py)"""
+    out = {}
+    for r in rows:
+        if r["slot"] == "exalted":
+            continue
+        if r["slot"] == "warframe":
+            w = {"b": _spec(cat, r["en"])}
+            if r.get("prime") is not None:
+                w["p"] = _spec(cat, f"{r['en']} Prime")
+            out[r["key"]] = w
+        else:
+            out[r["key"]] = _spec(cat, r["en"])
+    return out
+
+
 def mastered_keys(rows: list[dict]) -> set[str]:
     keys = set()
     for r in rows:

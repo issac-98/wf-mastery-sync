@@ -56,30 +56,6 @@ def _acq(d: dict) -> dict:
     return out
 
 
-def _spec(cat: Catalog, en: str):
-    """마스터리 계산에 필요한 것만. 카탈로그에 없으면 None (= PC 'unknown')"""
-    e = cat.find(en)
-    if e is None:
-        return None
-    return [sorted({u.lower() for u in e.unique_names}), e.max_rank, getattr(e, "xp_unit", 500) or 500, 1 if e.masterable else 0]
-
-
-def mastery_index(cat: Catalog, rows: list[dict]) -> dict:
-    """PC server.mastery_snapshot 이 만드는 것과 같은 줄들 (익절 무기 빼고)"""
-    out = {}
-    for r in rows:
-        if r["slot"] == "exalted":
-            continue
-        if r["slot"] == "warframe":
-            w = {"b": _spec(cat, r["en"])}
-            if r.get("prime") is not None:
-                w["p"] = _spec(cat, f"{r['en']} Prime")
-            out[r["key"]] = w
-        else:
-            out[r["key"]] = _spec(cat, r["en"])
-    return out
-
-
 def main() -> None:
     cat = Catalog.load()
     rows = library.build(cat, None, {})
@@ -146,7 +122,7 @@ def main() -> None:
     world = json.loads((paths.DATA_DIR / "world.json").read_text(encoding="utf-8"))
     world["arbyTiers"] = json.loads((paths.DATA_DIR / "arby_tiers.json").read_text(encoding="utf-8"))["tiers"]
     (ROOT / "supabase" / "functions" / "world" / "names.json").write_text(json.dumps(world, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    files = (("items.json", {"items": items}), ("market.json", market), ("mastery.json", mastery_index(cat, rows)), ("changelog.json", {"items": changelog["items"]}), ("detail.json", detail), ("meta.json", meta), ("mods.json", mods),
+    files = (("items.json", {"items": items}), ("market.json", market), ("mastery.json", library.mastery_index(cat, rows)), ("changelog.json", {"items": changelog["items"]}), ("detail.json", detail), ("meta.json", meta), ("mods.json", mods),
              ("modset.json", modset),
              ("riven_attrs.json", json.loads((paths.DATA_DIR / "riven_attrs.json").read_text(encoding="utf-8"))["attrs"]),
              ("honoria.json", json.loads((paths.DATA_DIR / "honoria.json").read_text(encoding="utf-8"))),  # 아너리아 (tools/build_honoria.py)

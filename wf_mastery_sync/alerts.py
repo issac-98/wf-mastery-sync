@@ -3,7 +3,7 @@
 알리는 것 (설정에서 고름):
   - 중재: 고른 티어(S 또는 S·A)가 1시간 안에 시작하거나 진행 중일 때 한 번
   - 좋은 보상 얼럿: 포르마·오로킨 카탈리스트·리액터·엑실러스·니타인이 걸린 얼럿이 뜨면 한 번
-  - 바로 키티어가 도착하면 한 번
+  - 바로 키티어가 도착하면 한 번 (게임 기록이 있으면 그중 내가 마스터 안 한 것 수·이름도)
   - 주간 숙제 마감: 주간 초기화(월요일 UTC 0시 = 한국 오전 9시) 12시간 전부터, 남은 주간 숙제가 있으면 그 주에 한 번
 
 같은 규칙이 세 군데: PC 이 파일 ↔ 안드로이드 Notify.kt (worldAlerts·choresDue) ↔ 서버 supabase/functions/push/rules.js (아이폰 등 웹 푸시).
@@ -32,6 +32,7 @@ PULSES_PER_WEEK = 5
 PULSE_COST = {"netracell": 1, "deepArchimedea": 2, "temporalArchimedea": 2}
 _lock = threading.Lock()
 on_change: list = []          # 설정이 바뀌면 부를 함수들 (클라우드 맞추기)
+baro_source = None           # () -> (게임 기록 snapshot, baro_index) — 서버가 넣음 (없으면 바로 알림에 마스터 표시 안 함)
 
 
 def now_ms() -> int:
@@ -128,8 +129,8 @@ def week_key(now: int) -> str:
     return "W" + week_start(now).date().isoformat()  # chores.period("weekly") 와 같은 모양
 
 
-def world_alerts(w: dict | None, p: dict, now: int) -> list[dict]:
-    """월드 정보 → 지금 알릴 것 [{key, title, text}]"""
+def world_alerts(w: dict | None, p: dict, now: int, snap: dict | None = None, ux: dict | None = None) -> list[dict]:
+    """월드 정보 → 지금 알릴 것 [{key, title, text}] (snap·ux 가 있으면 바로 키티어에 마스터 안 한 것)"""
     p = clean(p)
     if not isinstance(w, dict) or now - _int(w.get("fetchedAt")) > STALE:
         return []
@@ -159,9 +160,61 @@ def world_alerts(w: dict | None, p: dict, now: int) -> list[dict]:
     b = w.get("baro")
     if p["baro"] and isinstance(b, dict) and _int(b.get("activation")) <= now < _int(b.get("expiry")):
         n = len(b.get("items") or [])
-        out.append({"key": f"baro:{_int(b.get('activation'))}", "title": "바로 키티어 도착",
-                    "text": f"{b.get('location', '')}{f' · 물건 {n}개' if n else ''}"})
+        todo = baro_todo(b.get("items"), snap, ux) if snap and ux else []
+        k = len(todo)
+        names = f" · {', '.join(todo[:3])}{f' 외 {k - 3}개' if k > 3 else ''}" if k else ""
+        out.append({"key": f"baro:{_int(b.get('activation'))}",
+                    "title": f"바로 키티어 도착 · 마스터 안 한 것 {k}개" if k else "바로 키티어 도착",
+                    "text": f"{b.get('location', '')}{f' · 물건 {n}개' if n else ''}{names}"})
     return out
+
+
+# ---------------------------------------------------------------- 바로 키티어: 내가 마스터 안 한 물건
+def baro_index(mx) -> dict:
+    """mastery_index(= 휴대폰 data/mastery.json: {열쇠: [[u…], 랭크, 단위, 마스터] | {b: […], p: […]}}) → {u: [열쇠, 'b'|'p'|'']} (먼저 나온 것)"""
+    out: dict[str, list] = {}
+
+    def add(spec, k, part):
+        for u in spec[0] if isinstance(spec, list) and spec and isinstance(spec[0], list) else []:
+            if isinstance(u, str):
+                out.setdefault(u, [k, part])
+    for k, v in (mx.items() if isinstance(mx, dict) else []):
+        if isinstance(v, list):
+            add(v, k, "")
+        else:
+            for part in ("b", "p"):
+                add(v.get(part) if isinstance(v, dict) else None, k, part)
+    return out
+
+
+def baro_todo(items, snap, ux) -> list[str]:
+    """바로 물건(u) 중 내 게임 기록(snapshot.items 코드)이 'n'(안 함)·'p'(랭크 중)인 것의 이름 (바로가 늘어놓은 순서)"""
+    it = snap.get("items") if isinstance(snap, dict) and isinstance(snap.get("items"), dict) else {}
+    ux = ux if isinstance(ux, dict) else {}
+    out = []
+    for x in items if isinstance(items, list) else []:
+        if not isinstance(x, dict):
+            continue
+        hit = ux.get(_js_str(x.get("u")))
+        if not hit:
+            continue
+        k, part = hit
+        v = it.get(k)
+        if part:
+            v = v[1 if part == "p" else 0] if isinstance(v, list) and len(v) > (1 if part == "p" else 0) else None
+        code = v[0] if isinstance(v, list) and v else None
+        if code in ("n", "p"):
+            out.append(_js_str(x.get("name")))
+    return out
+
+
+def _js_str(x) -> str:
+    """JS String(x ?? "") 와 같게 (None → '')"""
+    if x is None:
+        return ""
+    if isinstance(x, bool):
+        return "true" if x else "false"
+    return x if isinstance(x, str) else json.dumps(x, ensure_ascii=False)
 
 
 def _weeks_between(a: str, b: str) -> int:
@@ -248,4 +301,10 @@ def fresh(items: list[dict], now: int | None = None) -> list[dict]:
 def check(world_state: dict | None, chores_raw: dict | None, now: int | None = None) -> list[dict]:
     now = now or now_ms()
     p = prefs()
-    return fresh(world_alerts(world_state, p, now) + chores_due(chores_raw, p, now), now)
+    snap = ux = None
+    if baro_source and isinstance(world_state, dict) and (world_state.get("baro") or {}).get("items"):
+        try:
+            snap, ux = baro_source()
+        except Exception:  # noqa: BLE001 - 마스터 표시는 덤
+            snap = ux = None
+    return fresh(world_alerts(world_state, p, now, snap, ux) + chores_due(chores_raw, p, now), now)

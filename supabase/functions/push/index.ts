@@ -8,7 +8,7 @@
 //  - 배포: supabase functions deploy push --no-verify-jwt
 import postgres from "npm:postgres@3.4.5";
 import * as webpush from "jsr:@negrel/webpush@0.5.0";
-import { alClean, choresDue, communityItems, nClean, nFloor, tagNames, worldAlerts } from "./rules.js";
+import { alClean, baroIndex, choresDue, communityItems, nClean, nFloor, tagNames, worldAlerts } from "./rules.js";
 
 const sql = postgres(Deno.env.get("SUPABASE_DB_URL") || "", { prepare: false, max: 2, idle_timeout: 20 });
 const GAP = 4 * 60_000;            // 이보다 짧은 간격으로는 다시 안 돎
@@ -98,11 +98,23 @@ async function community(owner: string, st: ReturnType<typeof nClean>, now: numb
   }, st, now);
 }
 
-async function itemsFor(owner: string, data: any, w: any, now: number): Promise<Item[]> {
+// 바로 키티어 '마스터 안 한 것' — 이름 맞추기는 휴대폰과 같은 GitHub Pages 의 data/mastery.json (하루 기억)
+let UX: { at: number; ux: Record<string, [string, string]> | null } = { at: 0, ux: null };
+async function baroUx(now: number) {
+  if (!UX.ux || now - UX.at > 86400000) {
+    try {
+      const mx = await (await fetch(CONTACT + "data/mastery.json", { signal: AbortSignal.timeout(20_000) })).json();
+      UX = { at: now, ux: baroIndex(mx) };
+    } catch (e) { console.error("mastery.json", e); }
+  }
+  return UX.ux;
+}
+
+async function itemsFor(owner: string, data: any, w: any, now: number, ux: any): Promise<Item[]> {
   const d = data && typeof data === "object" ? data : {};
   const p = alClean(d.alerts);
   const out: Item[] = [
-    ...worldAlerts(w, p, now).map((x: any) => ({ ...x, at: 1, kind: "world", open: "world" })),
+    ...worldAlerts(w, p, now, d.snapshot && typeof d.snapshot === "object" ? d.snapshot : null, ux).map((x: any) => ({ ...x, at: 1, kind: "world", open: "world" })),
     ...choresDue(d.chores, p, now).map((x: any) => ({ ...x, at: 1, kind: "chores", open: "chores" })),
   ];
   const st = nClean(d.notify);
@@ -121,8 +133,9 @@ async function run(now: number) {
   const rows = await sql`select owner_key, data from public.user_data where owner_key = any(${sql.array(owners)})`;
   const dataOf = Object.fromEntries(rows.map((r) => [r.owner_key, r.data]));
   const w = await world();
+  const ux = w?.baro?.items?.length ? await baroUx(now) : null;
   const byOwner: Record<string, Item[]> = {};
-  for (const o of owners) byOwner[o] = await itemsFor(o, dataOf[o], w, now);
+  for (const o of owners) byOwner[o] = await itemsFor(o, dataOf[o], w, now, ux);
   const as = await appServer();
   let sentN = 0, gone = 0;
   for (const s of subs) {

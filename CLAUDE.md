@@ -13,8 +13,8 @@
   PC와 같은 비밀번호(또는 게임 닉네임)로 연결해 컬렉션·체크·숙제·월드·커뮤니티·알림을 쓴다. 빌드 도구 없음(순수 HTML/JS/CSS).
 - **안드로이드 앱**: `android/` (휴대폰 웹앱을 감싼 WebView 앱, 버전은 따로 — 아래 '안드로이드 앱').
 - **디스코드 봇 '스토커'**: Edge Function `discord-build` (`/빌드`·`/다운로드`·`/월드`) — 아래 '디스코드 봇'.
-- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.28.3), Supabase 설정 **v20** (`supabase/setup.sql` 맨 위),
-  안드로이드 1.4.0.
+- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.29.0), Supabase 설정 **v20** (`supabase/setup.sql` 맨 위),
+  안드로이드 1.5.0.
 - UI·주석·커밋 설명은 한국어. 화면 문구는 "~입니다·~됩니다"(2.18.0부터, 사용자가 "~해요"는 AI 같다고 함), 부탁은 "~해 주세요"·"~하세요" 그대로.
   디스코드 봇 `/다운로드` 맨 아래 줄 "문제나 버그가 있으면 양윤석한테 카톡하셈"은 사용자가 정한 문구라 그대로. 컴퓨터를 잘 모르는 친구도 쓰게 선택지는 적게.
 - 업데이트 소식: 새 버전마다 `wf_mastery_sync/data/changelog.json` 맨 위에 짧은 반말·명사형(예: "~추가", "~가능")으로 적고 `build_mobile.py`.
@@ -27,7 +27,7 @@ build_exe.bat
 
 :: 따로 할 때
 python -m pip install -r requirements.txt pyinstaller pytest
-python -m pytest -q tests                 :: 전부 통과해야 함 (지금 63개)
+python -m pytest -q tests                 :: 전부 통과해야 함 (지금 64개)
 python -m PyInstaller --noconfirm --clean wf-mastery-sync.spec
 python tools\make_release.py              :: release\wf-mastery-sync-v<버전>-windows.zip + SHA256SUMS.txt
 python tools\build_mobile.py              :: docs\data\*.json (휴대폰용 고정 데이터) — 버전 올릴 때마다
@@ -77,6 +77,7 @@ python tools\build_mxp.py <export-plus 폴더>      :: data\mxp.json (다음 MR�
     (사람 태그 `TAG_CH`·`tag_names`/`tagNames`·`tagged` 도 — 웹 푸시는 `push/index.ts`가 SQL로 같은 조건을 읽음)
   - 사람 태그 글쓰기·강조: PC `builds.js` ↔ 휴대폰 `docs/app.js` (`TAG_RE`·`withTags`·`tagInput`·`tagPick`, 고르기 목록 PC `share.tag_people` ↔ 휴대폰 `tagNameList`)
   - 월드·숙제 알림: PC `alerts.py` ↔ 안드로이드 `Notify.kt`(`worldAlerts`·`choresDue`) ↔ `push/rules.js`
+    (바로 키티어 '마스터 안 한 것' `baro_index`·`baro_todo` ↔ `baroIndex`·`baroTodo`, 표 = `library.mastery_index` = 휴대폰 `data/mastery.json`)
   - 빌드 칸 규칙: PC `builds.js` ↔ 휴대폰 `docs/app.js` '빌드 글쓰기'(`fits`·`toSlots`·`fromSlots`·`drain`, `PLAIN`·`normalKeys`)
   - 월드 정리: PC `world.py` `parse()` ↔ Edge Function `world`
   - 마스터리 계산: `library._mastery`·`mastery.judge` ↔ 휴대폰 `mxJudge`, 프로필 정리 `profile.py` `parse()` ↔ Edge Function `profile` (도전 과제 진행도 `challenges` ↔ `ch`)
@@ -266,6 +267,12 @@ python tools\build_mxp.py <export-plus 폴더>      :: data\mxp.json (다음 MR�
   (친구 통계 노드도 안 셈). 못 받으면 막대 자리에 'PC 업데이트하거나 [게임 기록 불러오기]' 안내.
 - 2.28.3 (설정 변경 없음): 다음 MR까지 [자세히] 순서 — 추천 세 분류(레벨만·쉽게 얻는 것·랭크 올리기 어려운 것)가 위,
   '노드 해금·인트린직'(행성별 노드 목록 포함)은 맨 아래 (사용자가 정함, PC `openMxp` ↔ 휴대폰 `renderMxp`).
+- 2.29.0 (설정 변경 없음, Edge Function `push` 다시 배포, 안드로이드 1.5.0) 바로 키티어 도착 알림에 마스터 안 한 것:
+  바로 물건 `u` → `mastery.json` 표(u → [열쇠, b|p|''], `baro_index`) → 내 게임 기록 snapshot.items 코드가 'n'·'p'인 것(`baro_todo`).
+  제목 '바로 키티어 도착 · 마스터 안 한 것 n개', 내용 끝에 이름 3개 + '외 n개'. 바로 알림은 예전처럼 늘 띄우고(모드·장식), 게임 기록이 없으면 예전 문구.
+  PC = `alerts.baro_source`(서버 `baro_alert_source`, `serve()`에서만 켬 — 테스트는 안 켬), 웹 푸시 = user_data.snapshot + Pages `data/mastery.json`(하루 기억),
+  안드로이드 = `wf_load_data`의 snapshot + 사이트 `data/mastery.json`(파일로 하루 기억). `mastery_index`는 `tools/build_mobile.py` → `library.py`로 옮김(파일 내용 같음).
+  화면의 바로 표시(`baro_marks`·`baroMark`)는 컬렉션 체크까지 보지만 알림은 게임 기록 코드만 봄. 확인: 무작위 400경우 PC·웹 푸시 같음, Kotlin 은 Actions 빌드로.
 
 ## 디스코드 봇 (끝남, 봇 이름 '스토커')
 
@@ -285,7 +292,7 @@ python tools\build_mxp.py <export-plus 폴더>      :: data\mxp.json (다음 MR�
   `ESC[200~`…를 붙여서 `token()`이 토큰 글자만 남김. **토큰을 PowerShell 프롬프트에 그대로 붙이면 화면에 남아 대화로 들어옴** → 그러면 Reset Token
   (2026-12-03에 한 번 그랬음). 'Enter 한 번만'이라고 안내.
 
-## 안드로이드 앱 (`android/`, 앱 버전은 PC와 따로: `android/app/build.gradle.kts`의 versionName, 지금 1.4.0)
+## 안드로이드 앱 (`android/`, 앱 버전은 PC와 따로: `android/app/build.gradle.kts`의 versionName, 지금 1.5.0)
 
 - **형태**: 휴대폰 웹앱(GitHub Pages)을 WebView로 감싼 앱 "WF 도우미" (`io.github.issac98.wfhelper`, 안드로이드 8.0+, targetSdk 34 —
   35로 올리면 안드로이드 15가 화면을 상태 표시줄 밑까지 늘려서 웹 위쪽이 가려짐). 우리 사이트만 열고 다른 링크는 브라우저로.
@@ -298,7 +305,7 @@ python tools\build_mxp.py <export-plus 폴더>      :: data\mxp.json (다음 MR�
   `wf-helper-android-<버전>.apk` → [설치] → 앱 안에서 받기(우리 저장소 releases/download 주소만, 크기 확인) → 처음엔 '이 출처 허용' 설정 →
   FileProvider(`${applicationId}.files`)로 설치 화면. `versionCode`는 `versionName`에서 계산(1.3.0 → 10300) — 덮어 설치하려면 올라가야 함.
   **1.2.0 이하 앱은 `releases/latest`만 보고 거기서 처음 찾은 APK 하나만 비교함** → 한 릴리스에 APK를 두 개 붙이지 말 것
-  (새 APK를 예전 릴리스에 붙이면 예전 APK는 지움). PC 릴리스와 같은 태그에 붙인다. 지금 v2.28.3 릴리스에 1.4.0 APK.
+  (새 APK를 예전 릴리스에 붙이면 예전 APK는 지움). PC 릴리스와 같은 태그에 붙인다. 지금 v2.28.3 릴리스에 1.4.0 APK (v2.29.0 초안에 1.5.0).
   **PC 릴리스를 새로 게시하면 APK도 새 릴리스로 옮기기** (받기 → `gh release upload <새 태그>` → `gh release delete-asset <예전 태그> <apk> --yes`) — 안 그러면 1.2.0 이하 앱에 업데이트 안내가 안 뜸.
 - **빌드**: `.github/workflows/android.yml` (android/ 를 바꿔 push 하면 자동, 또는 `gh workflow run android.yml -f release_tag=<태그>`로 릴리스에 첨부).
   서명 키 Secrets: `WFH_KEYSTORE_B64`·`WFH_KEYSTORE_PASSWORD`·`WFH_KEY_ALIAS`(wfhelper)·`WFH_KEY_PASSWORD`.

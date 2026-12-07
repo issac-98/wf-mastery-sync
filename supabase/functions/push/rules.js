@@ -33,7 +33,7 @@ export function weekStart(now) {
 export const weekKey = (now) => "W" + new Date(weekStart(now)).toISOString().slice(0, 10);
 
 // ---------------------------------------------------------------- 월드
-export function worldAlerts(w, p, now) {
+export function worldAlerts(w, p, now, snap = null, ux = null) {
   p = alClean(p);
   if (!w || typeof w !== "object" || now - int(w.fetchedAt) > STALE) return [];
   const out = [];
@@ -62,7 +62,38 @@ export function worldAlerts(w, p, now) {
   const b = w.baro;
   if (p.baro && b && typeof b === "object" && int(b.activation) <= now && now < int(b.expiry)) {
     const n = Array.isArray(b.items) ? b.items.length : 0;
-    out.push({ key: `baro:${int(b.activation)}`, title: "바로 키티어 도착", text: `${b.location ?? ""}${n ? ` · 물건 ${n}개` : ""}` });
+    const todo = snap && ux ? baroTodo(b.items, snap, ux) : [], k = todo.length;
+    out.push({ key: `baro:${int(b.activation)}`, title: k ? `바로 키티어 도착 · 마스터 안 한 것 ${k}개` : "바로 키티어 도착",
+      text: `${b.location ?? ""}${n ? ` · 물건 ${n}개` : ""}${k ? ` · ${todo.slice(0, 3).join(", ")}${k > 3 ? ` 외 ${k - 3}개` : ""}` : ""}` });
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- 바로 키티어: 내가 마스터 안 한 물건
+// mx = docs/data/mastery.json ({열쇠: [[u…], 랭크, 단위, 마스터] | {b: […], p: […]}}) → {u: [열쇠, "b"|"p"|""]} (먼저 나온 것)
+export function baroIndex(mx) {
+  const out = {};
+  const add = (spec, k, part) => {
+    for (const u of Array.isArray(spec) && Array.isArray(spec[0]) ? spec[0] : []) if (typeof u === "string" && !Object.hasOwn(out, u)) out[u] = [k, part];
+  };
+  for (const [k, v] of Object.entries(obj(mx))) {
+    if (Array.isArray(v)) add(v, k, "");
+    else for (const part of ["b", "p"]) add(obj(v)[part], k, part);
+  }
+  return out;
+}
+// 바로 물건(u) 중 내 게임 기록(snapshot.items 코드)이 'n'(안 함)·'p'(랭크 중)인 것의 이름 (바로가 늘어놓은 순서)
+export function baroTodo(items, snap, ux) {
+  const it = obj(obj(snap).items), out = [];
+  for (const x of Array.isArray(items) ? items : []) {
+    if (!x || typeof x !== "object") continue;
+    const u = String(x.u ?? "");
+    if (!Object.hasOwn(ux, u)) continue;
+    const [k, part] = ux[u];
+    let v = Object.hasOwn(it, k) ? it[k] : null;
+    if (part) v = Array.isArray(v) ? v[part === "p" ? 1 : 0] : null;
+    const code = Array.isArray(v) ? v[0] : null;
+    if (code === "n" || code === "p") out.push(String(x.name ?? ""));
   }
   return out;
 }

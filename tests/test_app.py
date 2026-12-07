@@ -3095,3 +3095,38 @@ def test_node_progress_and_stats():
     assert cat["node:SolNode103"] == {"name": "M Prime (수성)", "slot": "node"}
     c = stats.counts(["node:SolNode103", "steel:SolNode103"], cat)
     assert c["all"] == 0 and c["total"] == 0 and c["slots"]["node"] == [1, len(tags)] and c["slots"]["steel"] == [1, len(tags)]
+
+
+def test_baro_unmastered_alert():
+    """바로 키티어 알림에 내가 마스터 안 한 것 (alerts.baro_index·baro_todo = push/rules.js = Notify.kt)"""
+    import time as _t
+    from wf_mastery_sync import alerts, library
+    from wf_mastery_sync.catalog import Catalog
+    cat = Catalog.load()
+    mx = library.mastery_index(cat, library.build(cat, None, {}))
+    ux = alerts.baro_index(mx)
+    # PC 표 = 휴대폰 data/mastery.json 으로 만든 표
+    phone = json.loads((ROOT / "docs" / "data" / "mastery.json").read_text(encoding="utf-8"))
+    assert alerts.baro_index(phone) == ux and len(ux) > 700
+    u_of = {k: (v["b"][0][0] if isinstance(v, dict) else v[0][0]) for k, v in mx.items() if (v["b"] if isinstance(v, dict) else v)}
+    up = mx["loki"]["p"][0][0]
+    items = [{"name": "로키 프라임", "u": up}, {"name": "로키", "u": u_of["loki"]}, {"name": "브론코", "u": u_of["bronco"]},
+             {"name": "버스톤", "u": u_of["burston"]}, {"name": "보라", "u": u_of["boar"]}, {"name": "모드", "u": "/lotus/upgrades/x"},
+             {"name": "없음"}, "junk", {"name": "그람", "u": u_of["gram"]}]
+    snap = {"items": {"loki": [["m", 30], ["p", 12]], "bronco": ["n", 0], "burston": ["c", 30], "boar": ["x", 0], "gram": ["p", 5]}}
+    assert alerts.baro_todo(items, snap, ux) == ["로키 프라임", "브론코", "그람"]
+    assert alerts.baro_todo(items, {}, ux) == [] and alerts.baro_todo(None, snap, ux) == []
+    now = int(_t.time() * 1000)
+    w = {"fetchedAt": now, "baro": {"activation": now - 1, "expiry": now + 9, "location": "키티어 (지구)", "items": items}}
+    got = alerts.world_alerts(w, {"arb": "off", "reward": False}, now, snap, ux)
+    assert got == [{"key": f"baro:{now - 1}", "title": "바로 키티어 도착 · 마스터 안 한 것 3개", "text": "키티어 (지구) · 물건 9개 · 로키 프라임, 브론코, 그람"}]
+    four = {**snap, "items": {**snap["items"], "burston": ["n", 0]}}
+    assert alerts.world_alerts(w, {"arb": "off", "reward": False}, now, four, ux)[0]["text"].endswith("· 로키 프라임, 브론코, 버스톤 외 1개")
+    assert alerts.world_alerts(w, {"arb": "off", "reward": False}, now)[0]["title"] == "바로 키티어 도착"  # 게임 기록 없음 = 예전 그대로
+    # PC 알림 확인(check)은 서버가 넣은 baro_source 로
+    with TempAppData():
+        alerts.baro_source = lambda: (snap, ux)
+        try:
+            assert alerts.check(w, None, now)[0]["title"].endswith("마스터 안 한 것 3개")
+        finally:
+            alerts.baro_source = None
