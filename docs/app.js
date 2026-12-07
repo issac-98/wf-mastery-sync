@@ -24,7 +24,8 @@
   };
   const FIELDS = ["owned", "primeOwned", "helminth", "rank40"];
   const SLOT_KO = { warframe: "워프레임", primary: "주무기", secondary: "보조무기", melee: "근접무기", companion: "동반자",
-    companion_weapon: "동반자 무기", archwing: "아크윙", archweapon: "아크윙 총기", archmelee: "아크윙 근접", exalted: "익절 무기", honoria: "아너리아" };
+    companion_weapon: "동반자 무기", archwing: "아크윙", archweapon: "아크윙 총기", archmelee: "아크윙 근접", exalted: "익절 무기", honoria: "아너리아",
+    node: "노드 해금", steel: "강철의 길" };
   const GROUP_KO = { melee: "근접 모드", primary: "주무기 모드", secondary: "보조무기(권총) 모드", archgun: "아크건 모드" };
   const MAIN = new Set(["warframe", "primary", "secondary", "melee"]);
 
@@ -334,13 +335,16 @@
     return { at: Number(p.at) || Date.now(), name: p.name || "", mr: p.mr ?? null, items, src: "phone", ...(Object.keys(hon).length ? { hon } : {}), ...mxp };
   }
   // ------------------------------------------------------------------ 다음 MR까지 (PC mxp.py 와 같은 계산 — 한쪽을 바꾸면 다른 쪽도)
-  //  snapshot.mxp = {eq 장비, sc 스타 차트, sp 강철의 길, ir 인트린직, il 남은 인트린직 랭크, nl/sl 안 깬 노드} (PC 가 올리거나 휴대폰 게임 기록 불러오기)
-  //  자료 data/mxp.json (x: 장비 예외 [최대 랭크, 단위] / 0, n: 노드 [마스터리, 이름, 행성])
+  //  snapshot.mxp = {eq 장비, sc 노드 해금, sp 강철의 길, ir 인트린직, il 남은 인트린직 랭크, nl/sl 안 깬 노드, kd K-드라이브 덱 랭크}
+  //  (PC 가 올리거나 휴대폰 게임 기록 불러오기). 자료 data/mxp.json (x: 장비 예외 [최대 랭크, 단위] / 0, n: 노드 [마스터리, 이름, 행성],
+  //  k: K-드라이브 덱 [이름, 쉬움 단계, 얻는 법])
   let MXPD = null;
   const MXP_FRAME = ["/lotus/powersuits/", "/lotus/types/sentinels/", "/lotus/types/friendly/pets/",
     "/lotus/types/vehicles/hoverboard/", "/lotus/types/game/crewship/railjack/defaultharness"];
   const MXP_NO = ["/kavat/khorakavatpowersuit", "/kavat/khoraprimekavatpowersuit"];  // 베나리 (순서도 PC default_spec 과 같게)
-  const MXP_FRAME_SLOTS = ["warframe", "companion", "archwing"];
+  const MXP_FRAME_SLOTS = ["warframe", "companion", "archwing", "kdrive"];
+  const MXP_HARD = { archwing: "아크윙 미션에서만 경험치", archweapon: "아크윙 미션에서 경험치 (지상은 아크건 배치기)",
+    archmelee: "아크윙 미션에서만 경험치", kdrive: "K-드라이브 트릭·레이스로만 경험치" };  // PC mxp.HARD
   function mxpSpec(u) {
     if (u in MXPD.x) return MXPD.x[u];
     if (MXP_NO.some((p) => u.includes(p))) return 0;
@@ -350,11 +354,13 @@
   }
   function mxpCalc(xp, ms, sk) {
     let eq = 0, sc = 0, sp = 0;
+    const kd = {};
     for (const [u, v] of Object.entries(xp || {})) {
       const spec = mxpSpec(u);
       if (!spec || !v || v <= 0) continue;
-      const [mx, unit] = spec;
-      eq += Math.min(Math.floor(Math.sqrt(v / unit)), mx, 30) * unit / 5;
+      const [mx, unit] = spec, rank = Math.min(Math.floor(Math.sqrt(v / unit)), mx, 30);
+      eq += rank * unit / 5;
+      if (MXPD.k && u in MXPD.k) kd[u] = rank;
     }
     const nl = [], sl = [];
     for (const [tag, [exp]] of Object.entries(MXPD.n)) {
@@ -363,7 +369,19 @@
     }
     const ranks = Object.entries(sk || {}).filter(([k]) => k.startsWith("LPS_")).map(([, v]) => Math.min(Math.max(Math.trunc(Number(v) || 0), 0), 10));
     const sum = ranks.reduce((a, b) => a + b, 0);
-    return { eq, sc, sp, ir: sum * 1500, il: ranks.length ? ranks.length * 10 - sum : 0, nl, sl };
+    return { eq, sc, sp, ir: sum * 1500, il: ranks.length ? ranks.length * 10 - sum : 0, nl, sl, kd };
+  }
+  function mxpNodes(m) {  // 행성마다 노드 진행도 (PC mxp.node_view 와 같게)
+    if (!MXPD || !m || !Array.isArray(m.nl) || !Array.isArray(m.sl)) return [];
+    const nl = new Set(m.nl), sl = new Set(m.sl), by = new Map();
+    for (const [tag, [exp, name, planet]] of Object.entries(MXPD.n)) {
+      if (!by.has(planet)) by.set(planet, { planet, total: 0, done: 0, steel: 0, left: 0, sleft: 0, nodes: [] });
+      const g = by.get(planet), dn = !nl.has(tag), st = !sl.has(tag);
+      g.total++; g.done += dn; g.steel += st; g.left += dn ? 0 : exp; g.sleft += st ? 0 : exp;
+      g.nodes.push([name, dn, st]);
+    }
+    const order = MXPD.p || [], at = (p) => (order.includes(p) ? order.indexOf(p) : order.length);
+    return [...by.values()].sort((a, b) => at(a.planet) - at(b.planet));
   }
   const mxpTh = (n) => (n <= 30 ? 2500 * n * n : 2250000 + 147500 * (n - 30));
   function mxpAdj40(items) {  // '40 찍음' 체크한 랭크 40 무기 (PC mxp.adjust40)
@@ -391,15 +409,17 @@
       intr: { left: m.il || 0, xp: (m.il || 0) * 1500 } };
   }
   function mxpRec(myMr) {  // PC mxp.recommend 와 같은 순서
-    const lv = [], get = [], inv = { mastered: "m", progress: "p", none: "n", check40: "c", excluded: "x", unknown: "u" };
+    const lv = [], get = [], hard = [], inv = { mastered: "m", progress: "p", none: "n", check40: "c", excluded: "x", unknown: "u" };
     const add = (key, name, slot, m, mr, owned, ez) => {
       const code = inv[m?.status];
       if (code !== "p" && code !== "n") return;
       const per = MXP_FRAME_SLOTS.includes(slot) ? 200 : 100, cap = Math.min(m.mx || 30, 30), rank = m.rank || 0, gain = (cap - rank) * per;
       if (gain <= 0) return;
-      const row = { key, name, slot, gain, rank, cap };
-      if (code === "p" || owned) lv.push(row);
-      else if (ez && (!Number.isInteger(mr) || !Number.isInteger(myMr) || mr <= myMr)) get.push({ ...row, tier: ez[0], how: ez[1] });
+      const row = { key, name, slot, gain, rank, cap }, why = MXP_HARD[slot];
+      if (code === "p" || owned) { if (why) hard.push({ ...row, tier: 0, how: "", why }); else lv.push(row); }
+      else if (ez && (!Number.isInteger(mr) || !Number.isInteger(myMr) || mr <= myMr)) {
+        if (why) hard.push({ ...row, tier: ez[0], how: ez[1], why }); else get.push({ ...row, tier: ez[0], how: ez[1] });
+      }
     };
     for (const it of ITEMS) {
       if (it.s === "exalted" || isFounder(it)) continue;
@@ -409,10 +429,20 @@
         if (it.p) add(`${it.k}:prime`, `${it.ko} 프라임`, "warframe", part(it, "p"), null, !!f.primeOwned, it.p?.ez);
       } else add(it.k, it.ko, it.s, part(it, null), it.mr, !!f.owned, it.ez);
     }
+    // K-드라이브 덱 (컬렉션에 없음, PC mxp.kdrive_cands) — snapshot 에 kd 가 없으면(예전 기록) 안 넣음
+    const kd = S.data?.snapshot?.mxp?.kd;
+    if (kd && typeof kd === "object" && MXPD?.k) {
+      for (const [u, [name, tier, how]] of Object.entries(MXPD.k)) {
+        const rank = Math.trunc(Number(kd[u]) || 0);
+        add(`kdrive:${u.split("/").pop()}`, name, "kdrive", { status: rank >= 30 ? "mastered" : u in kd ? "progress" : "none", rank, mx: 30 },
+          null, false, tier ? [tier, how] : null);
+      }
+    }
     const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
     lv.sort((a, b) => (a.cap - a.rank) - (b.cap - b.rank) || b.gain - a.gain || cmp(a.key, b.key));
     get.sort((a, b) => a.tier - b.tier || b.gain - a.gain || cmp(a.key, b.key));
-    return { lv, get };
+    hard.sort((a, b) => a.tier - b.tier || (a.cap - a.rank) - (b.cap - b.rank) || b.gain - a.gain || cmp(a.key, b.key));
+    return { lv, get, hard };
   }
   const fmtN = (n) => Number(n || 0).toLocaleString("ko-KR");
   const mrLabel = (mr) => (mr > 30 ? `MR ${mr} (전설 ${mr - 30})` : `MR ${mr}`);
@@ -438,33 +468,33 @@
     const snap = S.data.snapshot, p = m.parts, rec = mxpRec(m.mr);
     let acc = 0, cnt = 0;
     for (const x of [...rec.lv, ...rec.get]) { if (acc >= m.need) break; acc += x.gain; cnt++; }
-    const groups = (tags) => {
-      const by = new Map();
-      for (const t of tags || []) {
-        const n = MXPD.n[t];
-        if (!n) continue;
-        const g = by.get(n[2]) || { planet: n[2], xp: 0, nodes: [] };
-        g.xp += n[0]; g.nodes.push(n[1]); by.set(n[2], g);
-      }
-      return [...by.values()].map((g) => `<details class="mxp-g"><summary>${esc(g.planet || "기타")} ${g.nodes.length}곳 <span class="mxp-gain">+${fmtN(g.xp)}</span></summary>
-        <div class="fine">${g.nodes.map(esc).join(" · ")}</div></details>`).join("");
-    };
-    const item = (x, extra) => `<button type="button" class="mxp-it" data-goto="${esc(x.key.replace(/:prime$/, ""))}"><span>${esc(x.name)} <span class="mxp-gain">+${fmtN(x.gain)}</span></span><span class="fine">${extra}</span></button>`;
+    const planets = mxpNodes(snap.mxp);
+    const nd = planets.reduce((a, g) => a + g.done, 0), sd = planets.reduce((a, g) => a + g.steel, 0), nt = planets.reduce((a, g) => a + g.total, 0);
+    const nodes = planets.map((g) => `<details class="mxp-g"><summary>${esc(g.planet || "기타")} · 노드 <b>${g.done}/${g.total}</b> · 강철의 길 <b>${g.steel}/${g.total}</b>${
+      g.left + g.sleft ? ` <span class="mxp-gain">+${fmtN(g.left + g.sleft)}</span>` : ""}</summary>
+      <div class="mxp-nodes">${g.nodes.map(([n, d, s]) => `<span class="mxp-node ${d ? "on" : ""}">${esc(n)}<i class="${s ? "on" : ""}">강</i></span>`).join("")}</div></details>`).join("");
+    const item = (x, extra) => x.key.startsWith("kdrive:")  // K-드라이브는 컬렉션에 없음
+      ? `<div class="mxp-it"><span>${esc(x.name)} <span class="mxp-gain">+${fmtN(x.gain)}</span></span><span class="fine">${extra}</span></div>`
+      : `<button type="button" class="mxp-it" data-goto="${esc(x.key.replace(/:prime$/, ""))}"><span>${esc(x.name)} <span class="mxp-gain">+${fmtN(x.gain)}</span></span><span class="fine">${extra}</span></button>`;
     $("#sheetBody").innerHTML = `${head}
       <p class="mxp-sum"><b>${mrLabel(m.mr)}</b> · 마스터리 XP ${fmtN(m.total)}<br>
         ${m.need > 0 ? `다음 ${mrLabel(m.mr + 1)}(${fmtN(m.next)})까지 <b class="acc">${fmtN(m.need)}</b>` : "다음 랭크 시험을 볼 수 있습니다"}</p>
-      <p class="fine">장비 ${fmtN(p.eq)} · 스타 차트 ${fmtN(p.sc)} · 강철의 길 ${fmtN(p.sp)} · 인트린직 ${fmtN(p.ir)}</p>
+      <p class="fine">장비 ${fmtN(p.eq)} · 노드 해금 ${fmtN(p.sc)} · 강철의 길 ${fmtN(p.sp)} · 인트린직 ${fmtN(p.ir)}</p>
       ${m.need > 0 && cnt && acc >= m.need ? `<p class="mxp-hint">아래 '레벨만 올리면 되는 것'부터 차례로 <b>${cnt}개</b>를 마스터하면 다음 랭크에 닿습니다.</p>` : ""}
-      ${m.nodes.left || m.steel.left || m.intr.left ? `<h3>스타 차트·인트린직</h3>
-        ${m.nodes.left ? `<p>안 깬 노드 ${m.nodes.left}곳 <span class="mxp-gain">+${fmtN(m.nodes.xp)}</span></p>${groups(snap.mxp.nl)}` : ""}
-        ${m.steel.left ? `<p>강철의 길 안 깬 노드 ${m.steel.left}곳 <span class="mxp-gain">+${fmtN(m.steel.xp)}</span></p>${groups(snap.mxp.sl)}` : ""}
-        ${m.intr.left ? `<p>인트린직 남은 랭크 ${m.intr.left}개 <span class="mxp-gain">+${fmtN(m.intr.xp)}</span> (랭크당 1,500)</p>` : ""}` : ""}
+      <h3>노드 해금·인트린직</h3>
+      ${nt ? `<p>노드 해금 <b>${nd}/${nt}</b>${m.nodes.left ? ` · 안 깬 ${m.nodes.left}곳 <span class="mxp-gain">+${fmtN(m.nodes.xp)}</span>` : " · 모두 깼습니다"}</p>
+        <p>강철의 길 <b>${sd}/${nt}</b>${m.steel.left ? ` · 안 깬 ${m.steel.left}곳 <span class="mxp-gain">+${fmtN(m.steel.xp)}</span>` : " · 모두 깼습니다"}</p>` : ""}
+      ${m.intr.left ? `<p>인트린직 남은 랭크 ${m.intr.left}개 <span class="mxp-gain">+${fmtN(m.intr.xp)}</span> (랭크당 1,500)</p>` : ""}
+      ${nt ? `<p class="fine">행성을 누르면 노드마다 봅니다. 초록 = 깬 노드, 초록 '강' = 강철의 길도 깸</p>${nodes}` : ""}
       <h3>레벨만 올리면 되는 것 · ${rec.lv.length}개</h3>
       <p class="fine">경험치가 있거나 '보유' 체크한 것 (팔았으면 다시 구해야 합니다)</p>
       <div class="mxp-list">${rec.lv.slice(0, 40).map((x) => item(x, `랭크 ${x.rank} / ${x.cap}`)).join("") || `<div class="fine">없습니다.</div>`}</div>
       <h3>쉽게 얻는 것 · ${rec.get.length}개</h3>
-      <p class="fine">크레딧 설계도 → 도장 연구 → 상점·퀘스트 → 파밍 → 렐릭 순, 내 MR로 쓸 수 있는 것만</p>
+      <p class="fine">크레딧 설계도 → 도장 연구 → 상점·퀘스트 → 파밍 → 성유물 순, 내 MR로 쓸 수 있는 것만</p>
       <div class="mxp-list">${rec.get.slice(0, 60).map((x) => item(x, esc(x.how))).join("") || `<div class="fine">없습니다.</div>`}</div>
+      <h3>얻기 쉽지만 랭크 올리기 어려운 것 · ${rec.hard.length}개</h3>
+      <p class="fine">아크윙·아크윙 총기·아크윙 근접·K-드라이브 (가진 것 먼저)</p>
+      <div class="mxp-list">${rec.hard.slice(0, 60).map((x) => item(x, `${x.how ? esc(x.how) : `랭크 ${x.rank} / ${x.cap}`} · ${esc(x.why)}`)).join("") || `<div class="fine">없습니다.</div>`}</div>
       <p class="fine" style="margin-top:14px">추정치입니다. 공식 프로필의 장비 경험치·노드 완료·인트린직으로 계산합니다. 랭크 40 장비는 '40 찍음'으로 체크한 것만 40으로 세고,
         킷건·자우·앰프는 도금한 뒤 올린 랭크만 마스터리가 됩니다.</p>`;
   }
@@ -527,7 +557,16 @@
   //  서버가 user_data 의 게임 동기화 결과로 예전 버전 사람도 보여 줌).
   //  같은 닉네임이 열쇠 두 개로 올라왔으면 게임 동기화가 나중인 것만 (PC 와 열쇠가 다를 수 있음)
   //  아너리아(2.27.0)는 'honoria:<id>' 열쇠로 같은 완료 목록에 (예전 버전은 모르는 열쇠라 안 셈). 전체(all·total)는 마스터 완료만
-  const ST_SLOTS = ["warframe", "primary", "secondary", "melee", "companion", "companion_weapon", "archwing", "archweapon", "archmelee", "honoria"];
+  //  노드(2.28.1)는 'node:<태그>'·'steel:<태그>' (PC mxp.node_keys ↔ stNodeKeys), 전체 %·비교 '전체'에서 뺌 (ST_EXTRA)
+  const ST_SLOTS = ["warframe", "primary", "secondary", "melee", "companion", "companion_weapon", "archwing", "archweapon", "archmelee", "honoria", "node", "steel"];
+  const ST_EXTRA = ["honoria", "node", "steel"];
+  function stNodeKeys() {  // 깬 노드 (snapshot.mxp 의 안 깬 노드 nl·sl 로)
+    const m = S.data?.snapshot?.mxp;
+    if (!MXPD || !m || !Array.isArray(m.nl) || !Array.isArray(m.sl)) return [];
+    const nl = new Set(m.nl), sl = new Set(m.sl), out = [];
+    for (const t of Object.keys(MXPD.n)) { if (!nl.has(t)) out.push(`node:${t}`); if (!sl.has(t)) out.push(`steel:${t}`); }
+    return out;
+  }
   const ST = { list: null, err: "", pick: "", slot: "all", q: "", timer: 0, cat: null };
   function stCatalog() {  // 마스터할 수 있는 것 → {열쇠: [이름, slot]} (워프레임 프라임은 '<열쇠> prime')
     if (ST.cat) return ST.cat;
@@ -540,6 +579,10 @@
       } else if (!it.x) out[it.k] = [it.ko, it.s];
     }
     for (const h of HON) if (!isFounder(h)) out[h.k] = [h.ko, "honoria"];
+    for (const [t, [, name, planet]] of Object.entries(MXPD?.n || {})) {
+      const nm = planet === "교차점" ? name : `${name} (${planet})`;
+      out[`node:${t}`] = [nm, "node"]; out[`steel:${t}`] = [nm, "steel"];
+    }
     return (ST.cat = out);
   }
   function stMine() {  // 내 마스터 완료 목록 (PC library.mastered_keys)
@@ -552,6 +595,7 @@
       } else if (part(it, null)?.status === "mastered") out.push(it.k);
     }
     for (const h of HON) if (honDone(h)) out.push(h.k);
+    out.push(...stNodeKeys());
     return out.filter((k) => cat[k]).sort();
   }
   function stUpload() {  // 올리는 목록: '파운더리 제외'와 상관없이 (PC 도 rows() 그대로 올림)
@@ -569,6 +613,7 @@
       } else if (part(it, null)?.status === "mastered") out.push(it.k);
     }
     for (const h of HON) if (honDone(h)) { keep.add(h.k); out.push(h.k); }
+    for (const k of stNodeKeys()) { keep.add(k); out.push(k); }
     return out.filter((k) => keep.has(k)).sort();
   }
   function stCount(done) {  // → {all, total, slots: {slot: [완료, 전체]}}
@@ -576,7 +621,7 @@
     for (const v of Object.values(cat)) slots[v[1]][1]++;
     const have = new Set(done.filter((k) => cat[k]));
     for (const k of have) slots[cat[k][1]][0]++;
-    const mx = (ks) => ks.filter((k) => cat[k][1] !== "honoria").length;
+    const mx = (ks) => ks.filter((k) => !ST_EXTRA.includes(cat[k][1])).length;
     return { all: mx([...have]), total: mx(Object.keys(cat)), slots };
   }
   function collKick(ms = 3000) {
@@ -636,7 +681,7 @@
   function renderStats() {
     if (!$("#sheet").dataset.stats) return;
     const head = `<div class="sh-row"><h2 id="sheetTitle">친구 통계</h2><button class="close" type="button" data-act="close" aria-label="닫기">×</button></div>
-      <p class="fine st-note">친구들의 마스터 완료와 아너리아를 비교합니다 (전체 %는 마스터 완료만).</p>
+      <p class="fine st-note">친구들의 마스터 완료·아너리아·노드 해금을 비교합니다 (전체 %는 마스터 완료만).</p>
       <label class="st-founder st-founder-sh"><input type="checkbox" data-stfounder ${founderOff() ? "checked" : ""}> 파운더리 제외</label>`;
     if (ST.err || !ST.list) {
       $("#sheetBody").innerHTML = `${head}<div class="empty">${esc(ST.err || "불러오는 중…")}</div>`;
@@ -655,7 +700,7 @@
     let cmp = "";
     const f = fr.find((p) => p.name.toLowerCase() === ST.pick);
     if (f) {
-      const cat = stCatalog(), inSlot = (k) => cat[k] && (ST.slot === "all" ? cat[k][1] !== "honoria" : cat[k][1] === ST.slot);
+      const cat = stCatalog(), inSlot = (k) => cat[k] && (ST.slot === "all" ? !ST_EXTRA.includes(cat[k][1]) : cat[k][1] === ST.slot);
       const mine = new Set(stMine().filter(inSlot)), theirs = new Set(f.done.filter(inSlot));
       const onlyThem = stSort([...theirs].filter((k) => !mine.has(k))), onlyMe = stSort([...mine].filter((k) => !theirs.has(k)));
       const total = Object.keys(cat).filter(inSlot).length;

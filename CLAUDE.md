@@ -13,7 +13,7 @@
   PC와 같은 비밀번호(또는 게임 닉네임)로 연결해 컬렉션·체크·숙제·월드·커뮤니티·알림을 쓴다. 빌드 도구 없음(순수 HTML/JS/CSS).
 - **안드로이드 앱**: `android/` (휴대폰 웹앱을 감싼 WebView 앱, 버전은 따로 — 아래 '안드로이드 앱').
 - **디스코드 봇 '스토커'**: Edge Function `discord-build` (`/빌드`·`/다운로드`·`/월드`) — 아래 '디스코드 봇'.
-- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.28.0), Supabase 설정 **v20** (`supabase/setup.sql` 맨 위),
+- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.28.1), Supabase 설정 **v20** (`supabase/setup.sql` 맨 위),
   안드로이드 1.4.0.
 - UI·주석·커밋 설명은 한국어. 화면 문구는 "~입니다·~됩니다"(2.18.0부터, 사용자가 "~해요"는 AI 같다고 함), 부탁은 "~해 주세요"·"~하세요" 그대로.
   디스코드 봇 `/다운로드` 맨 아래 줄 "문제나 버그가 있으면 양윤석한테 카톡하셈"은 사용자가 정한 문구라 그대로. 컴퓨터를 잘 모르는 친구도 쓰게 선택지는 적게.
@@ -27,7 +27,7 @@ build_exe.bat
 
 :: 따로 할 때
 python -m pip install -r requirements.txt pyinstaller pytest
-python -m pytest -q tests                 :: 전부 통과해야 함 (지금 60개)
+python -m pytest -q tests                 :: 전부 통과해야 함 (지금 63개)
 python -m PyInstaller --noconfirm --clean wf-mastery-sync.spec
 python tools\make_release.py              :: release\wf-mastery-sync-v<버전>-windows.zip + SHA256SUMS.txt
 python tools\build_mobile.py              :: docs\data\*.json (휴대폰용 고정 데이터) — 버전 올릴 때마다
@@ -35,7 +35,7 @@ python tools\build_exalted.py <export-plus 폴더> <WFCD json 폴더>  :: data\e
 python tools\build_market.py              :: data\market.json (마켓 영문 이름 → slug) — 새 프라임 나오면, 그다음 build_mobile
 python tools\build_riven_attrs.py         :: data\riven_attrs.json (리벤 옵션 한국어 이름·단위) — 마켓에 새 옵션이 생기면
 python tools\build_honoria.py <export-plus 폴더>  :: data\honoria.json (아너리아) — 새 아너리아가 나오면 (목표 숫자·얻는 법은 위키 보고 NEED·HOW에), 그다음 build_mobile
-python tools\build_mxp.py <export-plus 폴더>      :: data\mxp.json (다음 MR까지: 노드 마스터리·장비 예외) — 새 노드·장비가 나오면, 그다음 build_mobile
+python tools\build_mxp.py <export-plus 폴더>      :: data\mxp.json (다음 MR까지: 노드 마스터리·행성 순서·장비 예외·K-드라이브 덱) — 새 노드·장비가 나오면, 그다음 build_mobile
 ```
 
 - 이 PC: 파이썬 3.12를 사용자 계정에 설치(winget, 2026-12-02), 가상환경 `.venv` (`.venv\Scripts\python.exe`). Node·JDK·안드로이드 SDK 없음.
@@ -81,7 +81,7 @@ python tools\build_mxp.py <export-plus 폴더>      :: data\mxp.json (다음 MR�
   - 월드 정리: PC `world.py` `parse()` ↔ Edge Function `world`
   - 마스터리 계산: `library._mastery`·`mastery.judge` ↔ 휴대폰 `mxJudge`, 프로필 정리 `profile.py` `parse()` ↔ Edge Function `profile` (도전 과제 진행도 `challenges` ↔ `ch`)
   - 아너리아 자동 체크: PC `honoria.auto`·`rows`·`progress` ↔ 휴대폰 `honAuto`·`honProg`·`snapFromProfile`의 `hon` (무작위 400경우 같음)
-  - 다음 MR까지: PC `mxp.py` `default_spec`·`calc`·`adjust40`·`summary`·`recommend` ↔ 휴대폰 `mxpSpec`·`mxpCalc`·`mxpAdj40`·`mxpSummary`·`mxpRec`
+  - 다음 MR까지: PC `mxp.py` `default_spec`·`calc`·`adjust40`·`summary`·`recommend`·`HARD`·`kdrive_cands`·`node_view` ↔ 휴대폰 `mxpSpec`·`mxpCalc`·`mxpAdj40`·`mxpSummary`·`mxpRec`·`MXP_HARD`·`mxpNodes`
     (`ease`는 PC만 — 휴대폰은 `build_mobile`이 items.json `ez`로 넣음), 프로필 `missions`·`skills`·`sy:` ↔ Edge Function `profile` `ms`·`sk`·`ch`
   - 바로 키티어 마스터 표시: PC `server.baro_marks` ↔ 휴대폰 `baroMark` (물건 `u` = 월드 정리 PC `world.py` ↔ Edge Function `world`)
   - 즐겨찾기 합치기: PC `favs.py` `merge·clean` ↔ 휴대폰 `docs/app.js` `favMerge·favClean`
@@ -93,6 +93,7 @@ python tools\build_mxp.py <export-plus 폴더>      :: data\mxp.json (다음 MR�
   - 리벤 추천 옵션: PC `builds.js` ↔ 휴대폰 `docs/app.js` (`RV_MAX`·`RV_FIRST`·`rivenType`·`rvTidy`·`rvChoices`·`rvNext`·`rvEditHtml`·`rvViewHtml`), 저장 정리 `share._clean_riven`
   - 친구 통계(마스터 완료 목록·칸별 수·닉네임 중복은 나중 것만): PC `stats.py` `catalog`·`counts`·`people`·`upload` ↔ 휴대폰 `docs/app.js` `stCatalog`·`stMine`·`stUpload`·`stCount`·`stPeople`·`collUpload`
     ↔ SQL `wf_list_collections`(user_data snapshot → 완료 목록: 코드 'm', 'c' + `collection.<열쇠>.rank40`)
+    (깬 노드 `node:`·`steel:` = PC `mxp.node_keys` ↔ 휴대폰 `stNodeKeys`, 전체 %에서 빼는 칸 `stats.EXTRA` ↔ `ST_EXTRA`)
   - 파운더리 제외(엑스칼리버 프라임·라토 프라임·스카나 프라임): PC `library.FOUNDER`·`hide_founder`(설정 `founderOff`) ↔ 휴대폰 `FOUNDER`·`isFounder`·`part(…, raw)`(`wfm.founder`).
     화면·비교 목록에서만 빼고, 올리는 완료 목록·휴대폰용 snapshot 은 그대로
   - 빌드·커뮤니티 탭 나누기: PC `builds.js` `setMode`(`feed.mode`, 서버 `board=-build` → `neq.build`) ↔ 휴대폰 `docs/app.js` `setMode`·`curTab`(`C.mode`, 칩 `data-m`)
@@ -244,6 +245,20 @@ python tools\build_mxp.py <export-plus 폴더>      :: data\mxp.json (다음 MR�
   - 아너리아: 신디케이트 6개(랭크 5)·나이트웨이브 쇼크웨이브(`RadioLegionIntermission16Syndicate` 랭크 29, `NW_RANK`) 자동 체크 —
     프로필 `Affiliations`의 Title 을 진행도 `sy:<태그>`로 ch 에 넣음(음수는 0), honoria.json 은 ch=['sy:…'], need=랭크 (규칙은 그대로).
     지금 랭크만 보이므로 예전에 5였다가 떨어진 것은 직접 체크.
+
+- 2.28.1 (설정 변경 없음):
+  - 노드 진행도: '다음 MR까지' [자세히]에 행성마다 '노드 n/m · 강철의 길 n/m'(`mxp.node_view`, 펼치면 노드마다 초록 = 깸, '강' 초록 = 강철의 길도).
+    행성 순서 = `mxp.json` `p`(build_mxp `PLANET_ORDER`, 스타 차트 진행 순, 맨 뒤 교차점). 노드 이름은 게임 한국어도 대부분 영어 그대로.
+    친구 통계 칸 '노드 해금'·'강철의 길' = 완료 목록에 `node:<태그>`·`steel:<태그>`(snapshot.mxp 의 nl·sl 로, SQL 그대로 — 3000개 안,
+    지금 약 1,330개). 전체 %·비교 '전체'는 마스터 완료만(`stats.EXTRA`). 예전 버전·user_data 로만 보이는 사람은 노드 0.
+    확인: 무작위 400경우 진행도·노드 열쇠 같음, 같은 기록으로 PC·휴대폰이 올리는 완료 목록 1,079개 같음.
+  - 다음 MR까지 추천에 '얻기 쉽지만 랭크 올리기 어려운 것'(`rec.hard`): 칸이 `mxp.HARD`(아크윙·아크윙 총기·아크윙 근접·K-드라이브)인 것은
+    lv·get 에서 빼서 따로 (가진 것 tier 0 먼저, 그다음 쉬움 단계), 줄마다 `why`. K-드라이브 덱 5개는 컬렉션에 없어서 `mxp.json` `k`
+    ({덱 내부 이름: [이름, 단계, 얻는 법]}, 벤트키드 상점 = ExportSyndicates, 피버스파인은 위키: 캠비온 퇴적지 K-드라이브 레이스) +
+    snapshot `mxp.kd`({덱: 랭크}, 경험치 있는 것만) → `kdrive_cands`. `kd`가 없는 예전 기록이면 K-드라이브 추천 안 함. 키는 `kdrive:<덱>`(상세 없음).
+    확인: 무작위 400경우 계산 같음(K-드라이브 340경우), 같은 snapshot 으로 PC·휴대폰 목록 같음.
+  - 게임 표기: 'Relic' = **성유물** (렐릭 아님) — `acquisition.py`·내장 `weapons_catalog.json`·화면. 예전에 업데이트해 둔 목록은
+    `Catalog.load`가 읽을 때 바꿈, `mxp.ease`는 두 말 다 알아봄. 마스터리의 스타 차트 → '노드 해금'.
 
 ## 디스코드 봇 (끝남, 봇 이름 '스토커')
 

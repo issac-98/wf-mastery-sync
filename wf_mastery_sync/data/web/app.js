@@ -134,27 +134,36 @@
     const r = await api("/api/mxp");
     const m = r?.mxp;
     if (!m) { $("#mxpBody").innerHTML = `<p class="muted">게임 동기화를 하면 볼 수 있습니다.</p>`; return; }
-    const p = m.parts, rec = m.rec || { lv: [], get: [] };
+    const p = m.parts, rec = { lv: [], get: [], hard: [], ...(m.rec || {}) };
     // 위에서부터 몇 개면 다음 랭크인지 (레벨만 올리면 되는 것 → 쉽게 얻는 것 순)
     let acc = 0, cnt = 0;
     for (const x of [...rec.lv, ...rec.get]) { if (acc >= m.need) break; acc += x.gain; cnt++; }
-    const item = (x, extra) => `<li><button type="button" class="linklike" data-mxp-key="${esc(x.key.replace(/:prime$/, ""))}">${esc(x.name)}</button>
+    const item = (x, extra) => `<li>${x.key.startsWith("kdrive:") ? `<span>${esc(x.name)}</span>`  // K-드라이브는 컬렉션에 없음
+        : `<button type="button" class="linklike" data-mxp-key="${esc(x.key.replace(/:prime$/, ""))}">${esc(x.name)}</button>`}
         <span class="mxp-gain">+${fmtN(x.gain)}</span>${extra}</li>`;
-    const nodes = (groups) => groups.map((g) => `<details><summary>${esc(g.planet || "기타")} ${g.nodes.length}곳 <span class="mxp-gain">+${fmtN(g.xp)}</span></summary>
-        <div class="mxp-nodes">${g.nodes.map(esc).join(" · ")}</div></details>`).join("");
+    // 행성별 노드 진행도 (mxp.node_view): 초록 = 깬 노드, '강' 초록 = 강철의 길도 깸
+    const planets = m.planets || [];
+    const nd = planets.reduce((a, g) => a + g.done, 0), sd = planets.reduce((a, g) => a + g.steel, 0), nt = planets.reduce((a, g) => a + g.total, 0);
+    const nodes = planets.map((g) => `<details><summary>${esc(g.planet || "기타")} · 노드 <b>${g.done}/${g.total}</b> · 강철의 길 <b>${g.steel}/${g.total}</b>${
+        g.left + g.sleft ? ` <span class="mxp-gain">+${fmtN(g.left + g.sleft)}</span>` : ""}</summary>
+        <div class="mxp-nodes">${g.nodes.map(([n, d, s]) => `<span class="mxp-node ${d ? "on" : ""}">${esc(n)}<i class="${s ? "on" : ""}" title="강철의 길">강</i></span>`).join("")}</div></details>`).join("");
     $("#mxpBody").innerHTML = `
       <div class="mxp-sum"><b>${mrLabel(m.mr)}</b> · 마스터리 XP ${fmtN(m.total)} ·
         ${m.need > 0 ? `다음 ${mrLabel(m.mr + 1)}(${fmtN(m.next)})까지 <b>${fmtN(m.need)}</b>` : "다음 랭크 시험을 볼 수 있습니다"}</div>
-      <div class="mxp-parts">장비 ${fmtN(p.eq)} · 스타 차트 ${fmtN(p.sc)} · 강철의 길 ${fmtN(p.sp)} · 인트린직 ${fmtN(p.ir)}</div>
+      <div class="mxp-parts">장비 ${fmtN(p.eq)} · 노드 해금 ${fmtN(p.sc)} · 강철의 길 ${fmtN(p.sp)} · 인트린직 ${fmtN(p.ir)}</div>
       ${m.need > 0 && cnt && acc >= m.need ? `<p class="mxp-hint">아래 '레벨만 올리면 되는 것'부터 차례로 <b>${cnt}개</b>를 마스터하면 다음 랭크에 닿습니다.</p>` : ""}
-      ${m.nodes.left || m.steel.left || m.intr.left ? `<h3>스타 차트·인트린직</h3>
-        ${m.nodes.left ? `<p>안 깬 노드 ${m.nodes.left}곳 <span class="mxp-gain">+${fmtN(m.nodes.xp)}</span> (처음 완료하면 마스터리, 교차점은 1,000)</p>${nodes(m.nl)}` : ""}
-        ${m.steel.left ? `<p>강철의 길 안 깬 노드 ${m.steel.left}곳 <span class="mxp-gain">+${fmtN(m.steel.xp)}</span></p>${nodes(m.sl)}` : ""}
-        ${m.intr.left ? `<p>인트린직(레일잭·드리프터) 남은 랭크 ${m.intr.left}개 <span class="mxp-gain">+${fmtN(m.intr.xp)}</span> (랭크당 1,500)</p>` : ""}` : ""}
+      <h3>노드 해금·인트린직</h3>
+      ${nt ? `<p>노드 해금 <b>${nd}/${nt}</b>${m.nodes.left ? ` · 안 깬 노드 ${m.nodes.left}곳 <span class="mxp-gain">+${fmtN(m.nodes.xp)}</span> (처음 완료하면 마스터리, 교차점은 1,000)` : " · 모두 깼습니다"}</p>
+        <p>강철의 길 <b>${sd}/${nt}</b>${m.steel.left ? ` · 안 깬 노드 ${m.steel.left}곳 <span class="mxp-gain">+${fmtN(m.steel.xp)}</span>` : " · 모두 깼습니다"}</p>` : ""}
+      ${m.intr.left ? `<p>인트린직(레일잭·드리프터) 남은 랭크 ${m.intr.left}개 <span class="mxp-gain">+${fmtN(m.intr.xp)}</span> (랭크당 1,500)</p>` : ""}
+      ${nt ? `<p class="muted small mxp-legend">행성을 누르면 노드마다 봅니다. <span class="mxp-node on">깬 노드<i class="on">강</i></span> = 강철의 길까지 깸 ·
+        <span class="mxp-node on">깬 노드<i>강</i></span> = 일반만 · <span class="mxp-node">안 깬 노드<i>강</i></span></p>${nodes}` : ""}
       <h3>레벨만 올리면 되는 것 <small>${rec.lv.length}개 · 경험치가 있거나 '보유' 체크한 것 (팔았으면 다시 구해야 합니다)</small></h3>
       <ul class="mxp-list">${rec.lv.slice(0, 40).map((x) => item(x, `<span class="muted">랭크 ${x.rank} / ${x.cap}</span>`)).join("") || `<li class="muted">없습니다.</li>`}</ul>
-      <h3>쉽게 얻는 것 <small>${rec.get.length}개 · 크레딧 설계도 → 도장 연구 → 상점·퀘스트 → 파밍 → 렐릭 순, 내 MR로 쓸 수 있는 것만</small></h3>
+      <h3>쉽게 얻는 것 <small>${rec.get.length}개 · 크레딧 설계도 → 도장 연구 → 상점·퀘스트 → 파밍 → 성유물 순, 내 MR로 쓸 수 있는 것만</small></h3>
       <ul class="mxp-list">${rec.get.slice(0, 60).map((x) => item(x, `<span class="muted">${esc(x.how)}</span>`)).join("") || `<li class="muted">없습니다.</li>`}</ul>
+      <h3>얻기 쉽지만 랭크 올리기 어려운 것 <small>${rec.hard.length}개 · 아크윙·아크윙 총기·아크윙 근접·K-드라이브 (가진 것 먼저)</small></h3>
+      <ul class="mxp-list">${rec.hard.slice(0, 60).map((x) => item(x, `<span class="muted">${x.how ? esc(x.how) : `랭크 ${x.rank} / ${x.cap}`} · ${esc(x.why)}</span>`)).join("") || `<li class="muted">없습니다.</li>`}</ul>
       <p class="muted small">추정치입니다. 공식 프로필의 장비 경험치·노드 완료·인트린직으로 계산합니다. 랭크 40 장비는 '40 찍음'으로 체크한 것만 40으로 세고,
         킷건·자우·앰프는 도금한 뒤 올린 랭크만 마스터리가 됩니다.</p>`;
     $$("#mxpBody [data-mxp-key]").forEach((b) => (b.onclick = () => { hideModals(); openDetail(b.dataset.mxpKey); }));
@@ -411,7 +420,7 @@
     const hidden = live.length ? vault : vault.slice(6);
     return `<table class="src"><tbody>${shown.map(row).join("")}</tbody>
       ${hidden.length ? `<tbody hidden>${hidden.map(row).join("")}</tbody>` : ""}</table>
-      ${hidden.length ? `<button type="button" class="more">볼트된 렐릭 ${hidden.length}개 더 보기</button>` : ""}`;
+      ${hidden.length ? `<button type="button" class="more">볼트된 성유물 ${hidden.length}개 더 보기</button>` : ""}`;
   }
 
   // 제작 재료 (설계도 하나로 만드는 데 드는 부품·자원·크레딧)

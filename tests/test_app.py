@@ -745,7 +745,7 @@ def test_collection_stats():
             assert names == ["Yundol", "friend"] and v["people"][0]["me"]
             fr = v["people"][1]
             assert fr["mr"] == 31 and fr["all"] == 2 and fr["slots"]["warframe"][0] == 1 and fr["slots"]["primary"][0] == 1
-            assert fr["total"] == sum(1 for x in v["items"].values() if x["slot"] != "honoria")  # 전체 = 마스터 완료만
+            assert fr["total"] == sum(1 for x in v["items"].values() if x["slot"] not in stats.EXTRA)  # 전체 = 마스터 완료만
             assert v["items"]["excalibur prime"]["slot"] == "warframe"
             assert "rhino" in v["mine"] and "exalted blade" not in v["items"]  # 익절 무기는 숙련도가 없어서 뺌
             # v20: 2.26.0 이 공개를 껐던 사람(hidden)도 다시 올라감 + 예전 버전(user_data 의 동기화 결과만)도 보임
@@ -2388,7 +2388,7 @@ def test_companions_and_archwing():
     how = lambda n: " / ".join(CAT.how_to_get(n)["how"])  # noqa: E731
     assert how("Akaten").startswith("헤크 하운드를 조립하면")  # 하운드 무기는 모델마다
     assert how("Laser Rifle").startswith("웜을 만들면") and how("Multron").startswith("옥실러스를 만들면")
-    assert "보이드 렐릭" in how("Deconstructor Prime") and how("Deconstructor Prime").startswith("헬리오스 프라임을")
+    assert "보이드 성유물" in how("Deconstructor Prime") and how("Deconstructor Prime").startswith("헬리오스 프라임을")
     assert "레그스" not in how("Vulcax") and "솔라리스 연합" in how("Vulcax")  # MOA 무기에 MOA 조립 설명 안 붙임
     assert "쿠브로 굴" in how("Sunika Kubrow") and "오로킨 폐함선" in how("Smeeta Kavat") and "항원" in how("Pharaoh Predasite")
     assert "퀘스트 '아크윙'" in how("Odonata") and "클랜 도장" in how("Amesha")
@@ -2961,7 +2961,7 @@ def test_mastery_xp_baro_and_syndicate_honoria():
     assert mxp.ease(["마켓에서 설계도 구매: 15,000 크레딧", "또는 마켓에서 완제품 구매: 150 플래티넘"]) == [1, "마켓에서 설계도 구매: 15,000 크레딧"]
     assert mxp.ease(["클랜 도장 화학 연구실에서 연구한 뒤 설계"])[0] == 2
     assert mxp.ease(["이벤트 상점 (이벤트 기간에만): 설계도", "오스트론 평판 상점: 설계도 (등급 이상)"]) == [3, "오스트론 평판 상점"]
-    assert mxp.ease(["프라임(볼트됨): 지금은 렐릭이 미션에서 안 나옵니다."]) is None
+    assert mxp.ease(["프라임(볼트됨): 지금은 성유물이 미션에서 안 나옵니다."]) is None
 
     kuva, braton, rhino = uid("Kuva Bramma"), uid("Braton"), uid("Rhino")
     amp = "/Lotus/Weapons/Sentients/OperatorAmplifiers/Set1/Barrel/SentAmpSet1BarrelPartA"
@@ -3002,7 +3002,7 @@ def test_mastery_xp_baro_and_syndicate_honoria():
         assert get["skana"]["tier"] == 1 and get["skana"]["gain"] == 3000 and get["excalibur"]["gain"] == 6000
         assert "lex" not in get  # 렉스는 MR 3 필요 (지금 MR 2)
         assert all(g["tier"] <= h["tier"] for g, h in zip(full["rec"]["get"], full["rec"]["get"][1:]))
-        assert any(g["planet"] == "교차점" for g in full["sl"])
+        assert full["planets"][0]["planet"] == "수성" and full["planets"][-1]["planet"] == "교차점"
         store.set_flag("skana", "owned", True)  # 보유 체크 → 레벨만 올리면 되는 것
         assert "skana" in {x["key"] for x in app.mxp_info(full=True)["rec"]["lv"]}
         # 신디케이트 랭크 5 · 나이트웨이브 쇼크웨이브 랭크 29 → 아너리아 자동
@@ -3022,3 +3022,76 @@ def test_mastery_xp_baro_and_syndicate_honoria():
         assert marks[:3] == [("todo", "lex", "렉스"), ("prog", "braton", "브래튼"), ("done", "rhino", "라이노")] and marks[3][0] is None
         assert "m" not in w["baro"]["items"][0]  # 원래 월드는 그대로
     assert honoria.load()  # 자료가 있음
+
+
+def test_mastery_hard_to_level():
+    """2.28.1: 얻기 쉽지만 랭크 올리기 어려운 것 (아크윙·아크윙 총기·아크윙 근접·K-드라이브) 따로 추천"""
+    from wf_mastery_sync import mxp, server
+    deck = "/lotus/types/vehicles/hoverboard/hoverboardparts/partcomponents/hoverboardcorpusa/hoverboardcorpusadeck"
+    assert mxp.data()["k"][deck][0] == "플랫벨리" and len(mxp.data()["k"]) == 5
+    m = mxp.calc({deck: 1000 * 100, "/lotus/weapons/x": 500}, {}, {})
+    assert m["kd"] == {deck: 10} and m["eq"] == 2000 + 100
+    assert mxp.kdrive_cands({"eq": 0}) == []  # 예전 기록 (kd 없음)
+    kc = {c["key"]: c for c in mxp.kdrive_cands(m)}
+    assert kc["kdrive:hoverboardcorpusadeck"]["code"] == "p" and kc["kdrive:hoverboardsolarisadeck"]["code"] == "n"
+    cands = [{"key": "knux", "name": "넉스", "slot": "archmelee", "code": "n", "rank": 0, "max": 30, "mr": 7, "ez": [4, "파밍"]},
+             {"key": "itzal", "name": "이잘", "slot": "archwing", "code": "p", "rank": 20, "max": 30},
+             {"key": "braton", "name": "브래튼", "slot": "primary", "code": "n", "rank": 0, "max": 30, "ez": [1, "마켓"]}] + list(kc.values())
+    rec = mxp.recommend(cands, 7)
+    hard = [(h["key"], h["tier"], h["gain"]) for h in rec["hard"]]
+    assert hard[:2] == [("itzal", 0, 2000), ("kdrive:hoverboardcorpusadeck", 0, 4000)]
+    assert ("kdrive:hoverboardsolarisadeck", 3, 6000) in hard and ("knux", 4, 3000) in hard
+    assert [g["key"] for g in rec["get"]] == ["braton"] and rec["lv"] == []
+    assert all(h["why"] for h in rec["hard"])
+    assert "knux" not in {h["key"] for h in mxp.recommend(cands, 6)["hard"]}  # MR 모자람
+    # PC 화면 자료: 프로필 → K-드라이브도 추천에
+    body = {"DisplayName": "Yundol", "PlayerLevel": 7,
+            "LoadOutInventory": {"XPInfo": [{"ItemType": "/Lotus/Types/Vehicles/Hoverboard/HoverboardParts/PartComponents/"
+                                                         "HoverboardCorpusA/HoverboardCorpusADeck", "XP": 1000 * 100}]},
+            "ChallengeProgress": [], "Missions": [], "PlayerSkills": {}}
+    p = prof.parse(json.dumps({"Results": [body]}))
+    with TempAppData() as d:
+        _synced(d, "Yundol", 7)
+        app = server.AppState()
+        app.apply_profile(p, "server")
+        full = app.mxp_info(full=True)
+        keys = {h["key"] for h in full["rec"]["hard"]}
+        assert "kdrive:hoverboardcorpusadeck" in keys and "kdrive:hoverboardsolarisadeck" in keys
+        assert not keys & {x["key"] for x in full["rec"]["lv"] + full["rec"]["get"]}
+        assert {x["slot"] for x in full["rec"]["lv"] + full["rec"]["get"]}.isdisjoint(mxp.HARD)
+
+
+def test_user_catalog_relic_word():
+    """2.28.1: 예전에 업데이트해 둔 무기 목록의 '렐릭'도 게임 표기 '성유물'로 읽음"""
+    from wf_mastery_sync import paths
+    from wf_mastery_sync.catalog import Catalog
+    data = json.loads(paths.BUNDLED_CATALOG.read_text(encoding="utf-8"))
+    data["generatedAt"] = "9999-01-01"
+    data["acquisition"] = json.loads(json.dumps(data["acquisition"], ensure_ascii=False).replace("성유물", "렐릭"))
+    with TempAppData():
+        paths.user_catalog().parent.mkdir(parents=True, exist_ok=True)
+        paths.user_catalog().write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        cat = Catalog.load()
+        assert cat.source == "업데이트한 목록"
+        how = " ".join((cat.how_to_get("Braton Prime") or {}).get("how") or [])
+        assert "성유물" in how and "렐릭" not in how
+
+
+def test_node_progress_and_stats():
+    """2.28.1: 행성별 노드 진행도 (mxp.node_view) + 친구 통계에 깬 노드 'node:<태그>'·'steel:<태그>'"""
+    from wf_mastery_sync import mxp, stats
+    tags = list(mxp.data()["n"])
+    m = mxp.calc({}, {"SolNode103": 1, "SolNode108": 0}, {})  # 수성 M Prime 은 강철의 길까지, Tolstoj 는 일반만
+    assert mxp.node_keys(m) == {"node:SolNode103", "steel:SolNode103", "node:SolNode108"}
+    assert mxp.node_keys({"eq": 1}) == set() and mxp.node_view(None) == []
+    pv = mxp.node_view(m)
+    assert pv[0]["planet"] == "수성" and pv[-1]["planet"] == "교차점"
+    assert sum(g["total"] for g in pv) == len(tags) and sum(g["left"] for g in pv) + sum(
+        mxp.data()["n"][t][0] for t in ("SolNode103", "SolNode108")) == 27_569
+    mer = pv[0]
+    done = [x for x in mer["nodes"] if x[1]]
+    assert sorted(done) == [["M Prime", True, True], ["Tolstoj", True, False]] and (mer["done"], mer["steel"]) == (2, 1)
+    cat = stats.catalog([], [])
+    assert cat["node:SolNode103"] == {"name": "M Prime (수성)", "slot": "node"}
+    c = stats.counts(["node:SolNode103", "steel:SolNode103"], cat)
+    assert c["all"] == 0 and c["total"] == 0 and c["slots"]["node"] == [1, len(tags)] and c["slots"]["steel"] == [1, len(tags)]

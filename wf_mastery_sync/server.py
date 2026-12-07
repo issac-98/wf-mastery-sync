@@ -213,7 +213,8 @@ class AppState:
             try:
                 with self.lock:
                     rows, hon = self.rows(), self.hon_rows(False)
-                stats.upload(rows, library.mastered_keys(rows) | honoria.done_keys(hon), force=force, hon=hon)
+                    nodes = mxp.node_keys((self.mastery_snapshot() or {}).get("mxp"))  # 깬 노드 (2.28.1)
+                stats.upload(rows, library.mastered_keys(rows) | honoria.done_keys(hon) | nodes, force=force, hon=hon)
             except Exception as e:  # noqa: BLE001 - 통계 올리기는 덤
                 _log_error(e)
         stats.kick(run, delay)
@@ -223,6 +224,7 @@ class AppState:
             return {"ok": False, "message": "커뮤니티가 설정돼 있지 않습니다."}
         with self.lock:
             rows, hon = self.view_rows(), self.hon_rows()  # '파운더리 제외'면 비교 목록에서도 뺌
+            nodes = mxp.node_keys((self.mastery_snapshot() or {}).get("mxp"))
         me = share.author_info() or {}
         try:
             ppl = stats.people(rows, me.get("name", ""), hon)
@@ -231,7 +233,7 @@ class AppState:
         if ppl is None:
             return {"ok": False, "old": True, "message": "만든 사람이 새 setup.sql을 실행해야 친구 통계를 볼 수 있습니다."}
         cat = stats.catalog(rows, hon)
-        mine = sorted((library.mastered_keys(rows) | honoria.done_keys(hon)) & set(cat))
+        mine = sorted((library.mastered_keys(rows) | honoria.done_keys(hon) | nodes) & set(cat))
         return {"ok": True, "linked": bool(me), "people": ppl, "slots": stats.SLOTS, "items": cat, "mine": mine,
                 "founderOff": bool(settings.load().get("founderOff"))}
 
@@ -288,7 +290,7 @@ class AppState:
         return {**w, "baro": {**b, "items": items}}
 
     def mxp_info(self, full: bool = False) -> dict | None:
-        """마스터리 XP 합계·다음 MR까지 (mxp.py). full 이면 안 깬 노드·쉽게 채울 수 있는 것 추천까지"""
+        """마스터리 XP 합계·다음 MR까지 (mxp.py). full 이면 행성별 노드 진행도·쉽게 채울 수 있는 것 추천까지"""
         snap = self.mastery_snapshot()
         if not snap or not isinstance(snap.get("mr"), int):
             return None
@@ -298,18 +300,6 @@ class AppState:
         out = mxp.summary(snap["mxp"], snap["mr"], mxp.adjust40(snap["items"], flags, max_of))
         if not full or not out:
             return out
-        nodes = mxp.data()["n"]
-
-        def group(tags: list[str]) -> list[dict]:
-            by: dict[str, dict] = {}
-            for t in tags:
-                if t in nodes:
-                    exp, name, planet = nodes[t]
-                    g = by.setdefault(planet, {"planet": planet, "xp": 0, "nodes": []})
-                    g["xp"] += exp
-                    g["nodes"].append(name)
-            return list(by.values())
-
         code = self.STATUS_CODE
         cands = []
         for r in rows:
@@ -327,7 +317,8 @@ class AppState:
                 cands.append({"key": r["key"], "name": r.get("ko") or r["en"], "slot": r["slot"], "code": code.get(r.get("status"), "u"),
                               "rank": r.get("rank"), "max": r.get("maxRank"), "mr": r.get("mr"), "owned": bool(r.get("owned")),
                               "ez": mxp.ease((self.catalog.how_to_get(r["en"]) or {}).get("how"))})
-        return {**out, "rec": mxp.recommend(cands, snap["mr"]), "nl": group(snap["mxp"]["nl"]), "sl": group(snap["mxp"]["sl"])}
+        cands += mxp.kdrive_cands(snap["mxp"])  # K-드라이브 덱 (컬렉션에 없음)
+        return {**out, "rec": mxp.recommend(cands, snap["mr"]), "planets": mxp.node_view(snap["mxp"])}
 
     def sync(self) -> dict:
         if not self.account_id:

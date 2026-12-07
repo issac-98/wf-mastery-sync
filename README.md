@@ -40,7 +40,7 @@ exe 실행 → 내 PC(127.0.0.1)에만 열리는 작은 웹 서버 + Edge '앱 �
 |---|---|---|
 | 목록·한글명·분류·등급·워프레임 설명 | 직접 만든 엑셀 체크리스트 2개 (`tools/build_items.py`로 변환) | `data/items.json` |
 | 내부 ID·최대 랭크·프라임/볼트·위키·그림 | [WFCD/warframe-items](https://github.com/WFCD/warframe-items) | `data/weapons_catalog.json` |
-| 얻는 법 (부품별 미션·적·렐릭·상점, 확률) | [WFCD/warframe-drop-data](https://github.com/WFCD/warframe-drop-data) (공식 드롭 테이블 정리본) | 같은 파일의 `acquisition` |
+| 얻는 법 (부품별 미션·적·성유물·상점, 확률) | [WFCD/warframe-drop-data](https://github.com/WFCD/warframe-drop-data) (공식 드롭 테이블 정리본) | 같은 파일의 `acquisition` |
 | 마스터리 | 계정 공개 프로필 `LoadOutInventory.XPInfo` | `%APPDATA%\wf-mastery-sync\cache` |
 | 내 체크 (보유·프라임·헬민스·랭크40 확인) | 사용자가 클릭 | `%APPDATA%\wf-mastery-sync\collection.json` |
 
@@ -49,7 +49,7 @@ exe 실행 → 내 PC(127.0.0.1)에만 열리는 작은 웹 서버 + Edge '앱 �
   (실제 계정에서 많이 쓴 무기는 수천만~1억 이상). 그래서 30랭크(45만)까지만 정확히 알 수 있고, 31~40랭크는 알 수 없습니다.
   45만 이상이면 "30랭크 이상 · 40?"(확인 필요)로 두고, 카드의 **"40 찍음"** 한 번으로 완료 처리합니다.
   (장착 중인 무기 4개만 `LoadOutInventory.LongGuns/Pistols/Melee`에 포르마 횟수 `Polarized`가 있지만, 전체 무기에는 없습니다.)
-- 얻는 법 요약 규칙: 프라임은 렐릭(지금 미션에서 나오는 렐릭이면 "지금 나옴", 아니면 볼트), 클랜 연구(`ClanTech` 설계도) → 연구실 이름, 마켓 설계도 가격, 신디케이트·퀘스트·적 드롭, 쿠바/테넷/코다/프리즈마/레이스/반달/덱스 규칙, 일부 직접 적은 예외. 그 밖은 "위키 확인".
+- 얻는 법 요약 규칙: 프라임은 성유물(지금 미션에서 나오는 성유물이면 "지금 나옴", 아니면 볼트), 클랜 연구(`ClanTech` 설계도) → 연구실 이름, 마켓 설계도 가격, 신디케이트·퀘스트·적 드롭, 쿠바/테넷/코다/프리즈마/레이스/반달/덱스 규칙, 일부 직접 적은 예외. 그 밖은 "위키 확인".
 - 목록을 만든 뒤 새로 나온 무기·워프레임은 WFCD 출시일로 찾아 영문명으로 자동 추가됩니다(분류 "신규").
 
 ## 계정 ID 찾기

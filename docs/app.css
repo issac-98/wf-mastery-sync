@@ -523,6 +523,12 @@ button.rv-chip { cursor: pointer; }
 .mxp-gain { color: var(--ok); font-weight: 600; font-size: 12.5px; white-space: nowrap; }
 .mxp-g { margin: 2px 0 4px 8px; font-size: 13.5px; }
 .mxp-g summary { cursor: pointer; padding: 3px 0; }
+.mxp-nodes { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px 0 8px 8px; }
+.mxp-node { display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; border-radius: 6px; font-size: 12.5px;
+  color: var(--muted); border: 1px solid var(--border); }
+.mxp-node.on { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
+.mxp-node i { font-style: normal; font-size: 10.5px; padding: 0 3px; border-radius: 4px; color: var(--muted); border: 1px solid var(--border); }
+.mxp-node i.on { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
 .mxp-list { display: grid; gap: 2px; }
 .mxp-it { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; text-align: left; padding: 7px 4px;
   border: 0; border-bottom: 1px solid var(--border); background: none; color: var(--text); font-size: 14px; }

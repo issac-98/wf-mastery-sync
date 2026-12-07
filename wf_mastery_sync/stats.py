@@ -12,13 +12,15 @@ import json
 import threading
 import time
 
-from . import paths, share
+from . import mxp, paths, share
 
 # 통계 칸 (컬렉션 slot 순서, 익절 무기는 숙련도가 없어서 뺌). 아너리아(2.27.0)는 'honoria:<id>' 열쇠로 같은 완료 목록에 —
 #  예전 버전은 모르는 열쇠라 안 셈. 전체(all·total)는 마스터 완료만
 SLOTS = [("warframe", "워프레임"), ("primary", "주무기"), ("secondary", "보조무기"), ("melee", "근접무기"),
          ("companion", "동반자"), ("companion_weapon", "동반자 무기"), ("archwing", "아크윙"), ("archweapon", "아크윙 총기"), ("archmelee", "아크윙 근접"),
-         ("honoria", "아너리아")]
+         ("honoria", "아너리아"), ("node", "노드 해금"), ("steel", "강철의 길")]
+# 마스터 완료가 아닌 칸 (전체 %·비교 '전체'에서 뺌). 노드(2.28.1)는 'node:<태그>'·'steel:<태그>' (mxp.node_keys)
+EXTRA = {"honoria", "node", "steel"}
 _lock = threading.Lock()
 _timer: threading.Timer | None = None
 _running = False  # 프로그램이 켜졌을 때만 (테스트에서 AppState 를 만들어도 뒤에서 올리지 않게)
@@ -49,7 +51,7 @@ def _save(d: dict) -> None:
 
 
 def catalog(rows: list[dict], hon: list[dict] | None = None) -> dict[str, dict]:
-    """마스터할 수 있는 것 → {열쇠: {name, slot}} (워프레임 프라임은 '<열쇠> prime') + 아너리아 (honoria.rows)"""
+    """마스터할 수 있는 것 → {열쇠: {name, slot}} (워프레임 프라임은 '<열쇠> prime') + 아너리아 (honoria.rows) + 노드 (mxp.json n)"""
     out = {}
     ok = lambda m: m and m.get("status") not in ("excluded", "unknown")  # noqa: E731
     for r in rows:
@@ -66,6 +68,10 @@ def catalog(rows: list[dict], hon: list[dict] | None = None) -> dict[str, dict]:
     for h in hon or []:
         if not h.get("founder"):
             out[h["key"]] = {"name": h["ko"], "slot": "honoria"}
+    for tag, (_exp, name, planet) in mxp.data()["n"].items():
+        nm = name if planet == "교차점" else f"{name} ({planet})"
+        out["node:" + tag] = {"name": nm, "slot": "node"}
+        out["steel:" + tag] = {"name": nm, "slot": "steel"}
     return out
 
 
@@ -77,7 +83,7 @@ def counts(done, cat: dict[str, dict]) -> dict:
     have = set(done) & set(cat)
     for k in have:
         per[cat[k]["slot"]][0] += 1
-    mx = lambda ks: sum(1 for k in ks if cat[k]["slot"] != "honoria")  # noqa: E731
+    mx = lambda ks: sum(1 for k in ks if cat[k]["slot"] not in EXTRA)  # noqa: E731
     return {"all": mx(have), "total": mx(cat), "slots": per}
 
 

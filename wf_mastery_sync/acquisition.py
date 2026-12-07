@@ -2,7 +2,7 @@
 
 재료
 - WFCD warframe-items: 마켓 설계도 가격(bpCost), 플래티넘 가격(marketCost), 프라임/볼트 여부, 위키 주소
-- WFCD warframe-drop-data(all.slim.json): 공식 드롭 테이블 — 부품별 미션·적·렐릭·상점과 확률
+- WFCD warframe-drop-data(all.slim.json): 공식 드롭 테이블 — 부품별 미션·적·성유물·상점과 확률
 - data/acq_extra.json (tools/build_acq_data.py, 게임 데이터 추출본):
   드롭 테이블에 없는 상점·평판 상점·퀘스트 보상, 그리고 미션·행성·노드·적·신디케이트의 공식 한국어 이름
 
@@ -114,7 +114,7 @@ _VOIDSTORM = re.compile(r"^Void Storm \((.+)\)$")
 
 
 def _relic_ko(tier: str, code: str) -> str:
-    return f"{RELIC_TIERS.get(tier, tier)} {code} 렐릭"
+    return f"{RELIC_TIERS.get(tier, tier)} {code} 성유물"
 
 
 def _region(name: str) -> str:
@@ -241,7 +241,7 @@ def _index_drops(drops: list[dict]):
     by_item: dict[str, list[dict]] = defaultdict(list)
     for e in drops:
         by_item[e["item"]].append(e)
-    # 지금 미션에서 나오는 렐릭 (= 볼트되지 않은 렐릭)
+    # 지금 미션에서 나오는 성유물 (= 볼트되지 않은 성유물)
     available = set()
     for e in drops:
         m = _RELIC.match(e["item"])
@@ -345,7 +345,7 @@ def _default_weapon(unique: str) -> list[str]:
     if d["kind"] == "hound":
         return [f"{o}{josa(o, '을/를')} 조립하면 그 하운드의 무기로 함께 받습니다. 하운드 부품은 파르보스 시스터즈를 처치(또는 개종)하면 나옵니다."]
     if d["kind"] == "prime":
-        return [f"{o}{josa(o, '을/를')} 만들면 기본 무기로 함께 받습니다. {o} 부품은 보이드 렐릭에서 나옵니다."]
+        return [f"{o}{josa(o, '을/를')} 만들면 기본 무기로 함께 받습니다. {o} 부품은 보이드 성유물에서 나옵니다."]
     return [f"{o}{josa(o, '을/를')} 만들면 기본 무기로 함께 받습니다."]
 
 
@@ -459,9 +459,9 @@ def build(items: list[dict], drops: list[dict]) -> dict[str, dict]:
         relic_srcs = [s for p in parts for s in p["sources"] if s["kind"] == "relic"]
         if is_prime and relic_srcs:
             if any(s["available"] for s in relic_srcs):
-                how.append("프라임: 보이드 렐릭을 열어서 부품을 모읍니다. 지금 미션에서 나오는 렐릭이 있습니다.")
+                how.append("프라임: 보이드 성유물을 열어서 부품을 모읍니다. 지금 미션에서 나오는 성유물이 있습니다.")
             else:
-                how.append("프라임(볼트됨): 지금은 렐릭이 미션에서 안 나옵니다. 거래(플래티넘)나 프라임 리서전스(바르지아)로 구하세요.")
+                how.append("프라임(볼트됨): 지금은 성유물이 미션에서 안 나옵니다. 거래(플래티넘)나 프라임 리서전스(바르지아)로 구하세요.")
         bp, plat = it.get("bpCost"), it.get("marketCost")
         market = extra()["market"]
         if market:  # 게임 데이터: 마켓에서 파는 설계도 가격 (0 이면 마켓에서 안 팜). WFCD bpCost 는 도장 복제 비용이 섞여 있다
