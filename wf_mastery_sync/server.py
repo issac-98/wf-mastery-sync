@@ -351,11 +351,11 @@ class AppState:
                     if part and part.get("exists"):
                         cands.append({"key": key, "name": nm, "slot": "warframe", "code": code.get(part["status"], "u"),
                                       "rank": part.get("rank"), "max": part.get("maxRank"), "mr": None, "owned": bool(owned),
-                                      "ez": mxp.ease((self.catalog.how_to_get(en) or {}).get("how"))})
+                                      "ez": mxp.ease(self.catalog.how_to_get(en) or {}, r["key"])})
             else:
                 cands.append({"key": r["key"], "name": r.get("ko") or r["en"], "slot": r["slot"], "code": code.get(r.get("status"), "u"),
                               "rank": r.get("rank"), "max": r.get("maxRank"), "mr": r.get("mr"), "owned": bool(r.get("owned")),
-                              "ez": mxp.ease((self.catalog.how_to_get(r["en"]) or {}).get("how"))})
+                              "ez": mxp.ease(self.catalog.how_to_get(r["en"]) or {}, r["key"])})
         cands += mxp.kdrive_cands(snap["mxp"])  # K-드라이브 덱 (컬렉션에 없음)
         return {**out, "rec": mxp.recommend(cands, snap["mr"]), "planets": mxp.node_view(snap["mxp"])}
 

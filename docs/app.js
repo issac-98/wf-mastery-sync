@@ -510,8 +510,8 @@
       <h3>레벨만 올리면 되는 것 · ${rec.lv.length}개</h3>
       <p class="fine">경험치가 있거나 '보유' 체크한 것 (팔았으면 다시 구해야 합니다)</p>
       <div class="mxp-list">${rec.lv.slice(0, 40).map((x) => item(x, `랭크 ${x.rank} / ${x.cap}`)).join("") || `<div class="fine">없습니다.</div>`}</div>
-      <h3>쉽게 얻는 것 · ${rec.get.length}개</h3>
-      <p class="fine">크레딧 설계도 → 도장 연구 → 상점·퀘스트 → 파밍 → 성유물 순, 내 MR로 쓸 수 있는 것만</p>
+      <h3>새로 얻을 것 (쉬운 순) · ${rec.get.length}개</h3>
+      <p class="fine">설계도와 부품 중 가장 얻기 어려운 것 기준 · 크레딧 설계도 → 도장 연구 → 보스 암살·퀘스트·평판 상점 → 오래 걸림(현상금·로테이션 C·성유물·확률 10~20%) → 어려움(확률 10% 아래·기간 한정), 내 MR로 쓸 수 있는 것만</p>
       <div class="mxp-list">${rec.get.slice(0, 60).map((x) => item(x, esc(x.how))).join("") || `<div class="fine">없습니다.</div>`}</div>
       <h3>얻기 쉽지만 랭크 올리기 어려운 것 · ${rec.hard.length}개</h3>
       <p class="fine">아크윙·아크윙 총기·아크윙 근접·K-드라이브 (가진 것 먼저)</p>

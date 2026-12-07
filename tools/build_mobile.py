@@ -102,7 +102,7 @@ def main() -> None:
             items.append(it)
             detail[r["key"]] = {k: _acq(v) for k, v in library.detail(cat, r).items()}
             continue
-        ez = lambda en: mxp.ease((cat.how_to_get(en) or {}).get("how"))  # noqa: E731 - 쉽게 얻는 것 (PC mxp.recommend)
+        ez = lambda en: mxp.ease(cat.how_to_get(en) or {}, r["key"])  # noqa: E731 - 쉬운 순 (PC mxp.recommend, 부품까지 봄)
         if r["slot"] == "warframe":
             it["b"] = {"mx": r["base"]["maxRank"], "ex": 1 if r["base"]["exists"] else 0, "img": r["base"].get("image")}
             if ez(r["en"]):

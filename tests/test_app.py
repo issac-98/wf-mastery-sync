@@ -2964,6 +2964,32 @@ def test_mastery_xp_baro_and_syndicate_honoria():
     assert mxp.ease(["클랜 도장 화학 연구실에서 연구한 뒤 설계"])[0] == 2
     assert mxp.ease(["이벤트 상점 (이벤트 기간에만): 설계도", "오스트론 평판 상점: 설계도 (등급 이상)"]) == [3, "오스트론 평판 상점"]
     assert mxp.ease(["프라임(볼트됨): 지금은 성유물이 미션에서 안 나옵니다."]) is None
+    # 부품까지: 설계도가 쉬워도 가장 어려운 부품이 단계 (2.30.1)
+    def src(where, chance, kind="mission", **kw):
+        return {"where": where, "chance": chance, "kind": kind, **kw}
+    mk = ["마켓에서 설계도 구매: 35,000 크레딧"]
+    boss = {"how": mk, "parts": [{"name": n, "sources": [src("금성/Fossa (암살), 로테이션 C", 38.72, "enemy")]}
+                                 for n in ("섀시 설계도", "뉴로옵틱스 설계도", "시스템 설계도")]}
+    assert mxp.ease(boss, "rhino") == [3, "부품: 금성/Fossa (암살)"]  # 보스는 로테이션 C 라도 한 판
+    rare = {"how": mk, "parts": [{"name": "섀시 설계도", "sources": [src("화성/War (암살)", 38.0, "enemy")]},
+                                 {"name": "시스템 설계도", "sources": [src("생츄어리 맹습, 로테이션 C", 9.09)]},
+                                 {"name": "턱", "sources": [src("하이에나 처치", 0.06, "enemy")]}]}  # 워프레임에 잘못 붙은 부품은 안 봄
+    assert mxp.ease(rare, "x") == [5, "어려움 · 시스템: 생츄어리 맹습, 로테이션 C 9.09%"]
+    bounty = {"how": mk, "parts": [{"name": "섀시 설계도", "sources": [src("데이모스 현상금, 로테이션 A", 25.0, "bounty")]}]}
+    assert mxp.ease(bounty, "x")[0] == 4
+    alt = {"how": mk, "parts": [{"name": "섀시 설계도", "sources": [src("이벤트 미션", 50.0)]},
+                                {"name": "섀시", "sources": [src("엔트라티 · 아버지 상점 (동료 등급)", 100.0, "shop")]}]}
+    assert mxp.ease(alt, "x") == [3, "섀시: 엔트라티 · 아버지 상점 (동료 등급)"]  # 설계도든 완성품이든 쉬운 쪽
+    gone = {"how": mk, "parts": [{"name": "섀시 설계도", "sources": [src("x", 10.0, "relic", available=False)]}]}
+    assert mxp.ease(gone, "x") is None
+    relic = {"how": [], "parts": [{"name": "설계도", "sources": [src("x", 11.0, "relic", available=True)]},
+                                  {"name": "총열", "sources": [src("y", 25.3, "relic", available=True)]}]}
+    assert mxp.ease(relic, "x") == [4, "오래 걸림 · 부품: 성유물 (지금 나오는 것)"]
+    assert mxp.ease({"how": [], "parts": [{"name": "설계도", "sources": [src("데몰리셔 처치", 2.5, "enemy")]}]}, "x") \
+        == [5, "어려움 · 설계도: 데몰리셔 처치 2.5%"]
+    assert mxp.ease({"how": ["부품 파밍: Cephalon Simaris 처치"], "parts": [{"name": "설계도", "sources": [src("Cephalon Simaris 처치", 100.0, "enemy")]}]}, "x") \
+        == [3, "설계도: 세팔론 시마리스 상점"]
+    assert mxp.ease({"how": mk, "parts": []}, "grendel") == [4, "오래 걸림 · 부품: 중재 명예 상점 (비투스 정수)"]
 
     kuva, braton, rhino = uid("Kuva Bramma"), uid("Braton"), uid("Rhino")
     amp = "/Lotus/Weapons/Sentients/OperatorAmplifiers/Set1/Barrel/SentAmpSet1BarrelPartA"

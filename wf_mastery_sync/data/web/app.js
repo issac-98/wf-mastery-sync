@@ -135,7 +135,7 @@
     const m = r?.mxp;
     if (!m) { $("#mxpBody").innerHTML = `<p class="muted">게임 동기화를 하면 볼 수 있습니다.</p>`; return; }
     const p = m.parts, rec = { lv: [], get: [], hard: [], ...(m.rec || {}) };
-    // 위에서부터 몇 개면 다음 랭크인지 (레벨만 올리면 되는 것 → 쉽게 얻는 것 순)
+    // 위에서부터 몇 개면 다음 랭크인지 (레벨만 올리면 되는 것 → 새로 얻을 것 순)
     let acc = 0, cnt = 0;
     for (const x of [...rec.lv, ...rec.get]) { if (acc >= m.need) break; acc += x.gain; cnt++; }
     const item = (x, extra) => `<li>${x.key.startsWith("kdrive:") ? `<span>${esc(x.name)}</span>`  // K-드라이브는 컬렉션에 없음
@@ -154,7 +154,7 @@
       ${m.need > 0 && cnt && acc >= m.need ? `<p class="mxp-hint">아래 '레벨만 올리면 되는 것'부터 차례로 <b>${cnt}개</b>를 마스터하면 다음 랭크에 닿습니다.</p>` : ""}
       <h3>레벨만 올리면 되는 것 <small>${rec.lv.length}개 · 경험치가 있거나 '보유' 체크한 것 (팔았으면 다시 구해야 합니다)</small></h3>
       <ul class="mxp-list">${rec.lv.slice(0, 40).map((x) => item(x, `<span class="muted">랭크 ${x.rank} / ${x.cap}</span>`)).join("") || `<li class="muted">없습니다.</li>`}</ul>
-      <h3>쉽게 얻는 것 <small>${rec.get.length}개 · 크레딧 설계도 → 도장 연구 → 상점·퀘스트 → 파밍 → 성유물 순, 내 MR로 쓸 수 있는 것만</small></h3>
+      <h3>새로 얻을 것 (쉬운 순) <small>${rec.get.length}개 · 설계도와 부품 중 가장 얻기 어려운 것 기준 · 크레딧 설계도 → 도장 연구 → 보스 암살·퀘스트·평판 상점 → 오래 걸림(현상금·로테이션 C·성유물·확률 10~20%) → 어려움(확률 10% 아래·기간 한정), 내 MR로 쓸 수 있는 것만</small></h3>
       <ul class="mxp-list">${rec.get.slice(0, 60).map((x) => item(x, `<span class="muted">${esc(x.how)}</span>`)).join("") || `<li class="muted">없습니다.</li>`}</ul>
       <h3>얻기 쉽지만 랭크 올리기 어려운 것 <small>${rec.hard.length}개 · 아크윙·아크윙 총기·아크윙 근접·K-드라이브 (가진 것 먼저)</small></h3>
       <ul class="mxp-list">${rec.hard.slice(0, 60).map((x) => item(x, `<span class="muted">${x.how ? esc(x.how) : `랭크 ${x.rank} / ${x.cap}`} · ${esc(x.why)}</span>`)).join("") || `<li class="muted">없습니다.</li>`}</ul>

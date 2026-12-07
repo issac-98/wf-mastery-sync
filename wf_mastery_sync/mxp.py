@@ -176,16 +176,20 @@ def label(mr: int) -> str:
     return f"전설 {mr - 30}" if mr > 30 else f"MR {mr}"
 
 
-# ---------------------------------------------------------------- 쉽게 얻는 것
+# ---------------------------------------------------------------- 새로 얻을 것 (쉬운 순)
 
 _SHOP = re.compile(r"^([^:]*상점)[^:]*:")
 _HARD = ("이벤트", "항상 있지는 않습니다", "주마다", "바로 키티어", "나이트웨이브", "침공")
 
 
-def ease(how: list[str] | None):
-    """얻는 법 문장(acquisition how) → [쉬움 단계, 짧은 설명] (1 크레딧 설계도 · 2 도장 연구 · 3 상점·퀘스트 · 4 부품 파밍 · 5 성유물),
-    어려운 것(볼트된 성유물·이벤트·바로 키티어·리치 등)은 None. build_mobile.py 가 휴대폰 items.json 의 ez 로 넣음."""
-    lines = [h for h in (how or []) if isinstance(h, str) and not h.startswith("또는 마켓에서 완제품")]
+# 부품 자료가 게임 드롭표에 없는 것 (2026-12 위키): 열쇠 → (단계, 설명)
+PART_FIX = {"grendel": (4, "부품: 중재 명예 상점 (비투스 정수)")}
+_TOUGH = ("레일잭", "보이드 폭풍", "중재", "강철의 길")  # 같은 확률이라도 더 오래 걸리는 곳
+TIER_WORD = {1: "", 2: "", 3: "", 4: "오래 걸림 · ", 5: "어려움 · "}
+
+
+def _bp_ease(lines: list[str]):
+    """설계도(또는 완제품)를 받는 법만 → [단계, 설명] | None (1 크레딧 · 2 도장 · 3 상점·퀘스트)"""
     for h in lines:
         if h.startswith(("마켓에서 설계도 구매", "마켓에서 크레딧으로")):
             return [1, h.split(" (")[0] if h.startswith("마켓에서 설계도") else "마켓에서 크레딧으로 구매"]
@@ -200,19 +204,147 @@ def ease(how: list[str] | None):
             return [3, m.group(1).strip()]
         if h.startswith("퀘스트 '") and "보상" in h:
             return [3, h.split(" 보상")[0] + " 보상"]
-    for h in lines:
-        if h.startswith("부품 파밍:"):
-            where = h.split(":", 1)[1].strip().split(", ")
-            return [4, "파밍: " + ", ".join(where[:2])]
-    for h in lines:
-        if h.startswith("프라임:") and ("지금 미션에서 나오는 성유물" in h or "지금 미션에서 나오는 렐릭" in h):  # 렐릭 = 2.28.0 까지 표기
-            return [5, "성유물 (지금 나오는 것)"]
     return None
+
+
+def src_level(s: dict):
+    """부품 하나를 얻는 곳 하나 → 쉬움 단계 3~5 | None (못 얻음)
+    3: 보스 암살·한 판에 20% 넘게(로테이션 A·B)·퀘스트·평판 상점  4: 현상금·로테이션 C·10~20%·지금 나오는 성유물  5: 10% 아래
+    레일잭·보이드 폭풍·중재·강철의 길은 한 단계 더"""
+    kind, w = s.get("kind"), str(s.get("where") or "")
+    c = s.get("chance") or 0
+    if "이벤트" in w:
+        return None
+    if kind == "relic":
+        return 4 if s.get("available") else None
+    if kind in ("quest", "tribute", "shop") or "Cephalon Simaris" in w:  # 드롭표의 '시마리스 처치' = 시마리스 상점
+        return 3
+    m = re.search(r"로테이션 ([ABC])", w)
+    rot = m.group(1) if m else ""
+    boss = "암살" in w or "(보스)" in w
+    if c >= 20 and (boss or (rot != "C" and kind != "bounty")):
+        lv = 3
+    elif c >= 10:
+        lv = 4
+    else:
+        lv = 5
+    if kind == "bounty" or (rot == "C" and not boss):  # 보스 암살은 드롭표에 로테이션 C 로 적힌 것도 한 판
+        lv = max(lv, 4)
+    if any(x in w for x in _TOUGH):
+        lv = min(5, lv + 1)
+    return lv
+
+
+def _piece(p: dict):
+    """부품 하나 → (단계, 가장 쉬운 곳) | None"""
+    best = None
+    for s in p.get("sources") or []:
+        lv = src_level(s)
+        if lv is not None and (best is None or lv < best[0] or (lv == best[0] and (s.get("chance") or 0) > (best[1].get("chance") or 0))):
+            best = (lv, s)
+    return best
+
+
+def _where(s: dict) -> str:
+    """얻는 곳 짧게 (확률은 따로)"""
+    if s.get("kind") == "relic":
+        return "성유물 (지금 나오는 것)"
+    w = str(s.get("where") or "")
+    if "Cephalon Simaris" in w:
+        return "세팔론 시마리스 상점"
+    if w.startswith("퀘스트 '") and " 보상" in w:
+        w = w.split(" 보상")[0] + " 보상"
+    if "암살" in w:  # 보스는 한 판이라 로테이션이 뜻이 없음
+        w = re.sub(r", 로테이션 \w$", "", w)
+    return w
+
+
+_FRAME_PART = {"섀시", "뉴로옵틱스", "시스템", "형상", ""}
+
+
+def _base(name: str) -> str:
+    """부품 이름 → 같은 부품끼리 묶는 이름 ('섀시 설계도'·'섀시' = 섀시, '설계도' = '')"""
+    return name.replace("설계도", "").strip()
+
+
+def _limited(s: dict, lines: list[str]) -> bool:
+    """상점이 주마다 받는 재화로만 사거나 늘 열려 있지 않은 곳인지 (예: 칼의 주둔지 치퍼 상점 — 몇 주 걸림)"""
+    shop = str(s.get("where") or "").split(" (")[0].split(" · ")[0]
+    return bool(shop) and any(shop in h and any(w in h for w in _HARD) for h in lines)
+
+
+def ease(acq, key: str = ""):
+    """얻는 법 → [쉬움 단계 1~5, 짧은 설명] | None (볼트된 성유물·이벤트·바로 키티어 등 지금 못 얻는 것).
+    acq = Catalog.how_to_get() 결과 {how, parts} — 설계도와 부품마다 가장 쉬운 곳을 보고, 그중 가장 어려운 것이 단계.
+      1 크레딧 설계도 (부품 없음) · 2 도장 연구 · 3 쉬운 파밍(보스 암살 등)·퀘스트·평판 상점 · 4 오래 걸림(현상금·로테이션 C·성유물) · 5 어려움(확률 10% 아래)
+    (예전처럼 how 문장 목록만 주면 문장만 봄 — 이때는 1~4만) build_mobile.py 가 휴대폰 items.json 의 ez 로 넣음."""
+    if isinstance(acq, dict):
+        how, parts = acq.get("how"), acq.get("parts") or []
+    else:
+        how, parts = acq, None
+    lines = [h for h in (how or []) if isinstance(h, str) and not h.startswith("또는 마켓에서 완제품")]
+    if parts is None:  # 문장만 (예전 방식)
+        got = _bp_ease(lines)
+        if got:
+            return got
+        for h in lines:
+            if h.startswith("부품 파밍:"):
+                where = h.split(":", 1)[1].strip().split(", ")
+                return [4, "파밍: " + ", ".join(where[:2])]
+        for h in lines:
+            if h.startswith("프라임:") and ("지금 미션에서 나오는 성유물" in h or "지금 미션에서 나오는 렐릭" in h):
+                return [4, "성유물 (지금 나오는 것)"]
+        return None
+    bp = _bp_ease(lines)
+    groups: dict[str, list] = {}  # 같은 부품(설계도로 받든 완성품으로 받든) → 가장 쉬운 곳
+    for p in parts:
+        groups.setdefault(_base(str(p.get("name") or "")), []).append(p)
+    if any(k in groups for k in ("섀시", "뉴로옵틱스", "시스템")):  # 워프레임: 드롭표 이름이 겹쳐 잘못 붙은 것(예: 프로스트 '턱') 빼기
+        groups = {k: v for k, v in groups.items() if k.split()[-1:] in ([], ["섀시"], ["뉴로옵틱스"], ["시스템"], ["형상"])}
+    pieces = []  # (단계, 부품 이름, 곳)
+    bp_piece = None
+    for name, ps in groups.items():
+        cands = [g for g in (_piece(p) for p in ps) if g]
+        got = min(cands, key=lambda g: (g[0], -(g[1].get("chance") or 0))) if cands else None
+        if name == "":
+            bp_piece = got
+            continue
+        if got is None:
+            return None  # 이 부품을 지금 얻을 곳이 없음
+        if got[1].get("kind") == "shop" and _limited(got[1], lines):
+            got = (5, got[1])
+        pieces.append((got[0], name, got[1]))
+    if bp_piece and (bp is None or bp_piece[0] < bp[0]):
+        c = bp_piece[1].get("chance")
+        bp = [bp_piece[0], "설계도: " + _where(bp_piece[1]) + (f" {c:g}%" if bp_piece[0] >= 4 and isinstance(c, (int, float)) and c < 99 else "")]
+    if bp is None:
+        return None
+    if key in PART_FIX and not parts:  # 프라임은 같은 열쇠라도 부품 자료(성유물)가 있음
+        lv, why = PART_FIX[key]
+        pieces.append((lv, "부품", {"where": why.split(": ", 1)[1], "kind": "fix"}))
+    elif not parts and any("부품" in h and any(w in h for w in _HARD) for h in lines):
+        return None  # 부품을 나이트웨이브·이벤트에서만 (예: 보반)
+    if any("구울 퍼지' 현상금 기간" in h for h in lines):  # 구울 퍼지는 몇 주에 한 번 며칠만
+        return [5, TIER_WORD[5] + "시터스 구울 퍼지 현상금 (기간에만)"]
+    hard = max((x[0] for x in pieces), default=0)
+    tier = max(bp[0], hard)
+    if tier == bp[0] and bp[0] > hard:
+        return [tier, TIER_WORD[tier] + bp[1]]
+    worst = [x for x in pieces if x[0] == hard]
+    places = list(dict.fromkeys(_where(x[2]) for x in worst))
+    low = min((x[2].get("chance") for x in worst if isinstance(x[2].get("chance"), (int, float)) and x[2].get("kind") != "relic"), default=None)
+    pct = f" {low:g}%" if hard >= 4 and low is not None and low < 99 else ""  # 오래 걸리는 것만 확률 (가장 낮은 부품)
+    if len(places) == 1:
+        who = "부품" if len(worst) > 1 or worst[0][1] == "부품" or bp[0] == hard else worst[0][1]  # 설계도도 같은 단계면 '부품'으로 묶음
+        text = f"{who}: {places[0]}{pct}"
+    else:
+        text = f"부품: {places[0]} 등{pct}"
+    return [tier, TIER_WORD[tier] + text]
 
 
 def recommend(cands: list[dict], my_mr) -> dict:
     """cands: [{key, name, slot, code(m·p·n·c·x·u), rank, max, mr, owned, ez}] (워프레임은 기본·프라임 따로)
-    → lv: 레벨만 올리면 되는 것 (경험치가 있거나 보유) · get: 쉽게 얻는 것 (단계 순)
+    → lv: 레벨만 올리면 되는 것 (경험치가 있거나 보유) · get: 새로 얻을 것 (쉬운 단계 순)
       · hard: 그중 랭크 올리기 어려운 것(HARD: 아크윙·아크윙 총기·아크윙 근접·K-드라이브)만 따로 (가진 것 먼저, 그다음 단계 순)"""
     lv, get, hard = [], [], []
     for c in cands:
