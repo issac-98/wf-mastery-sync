@@ -507,11 +507,6 @@
         ${m.need > 0 ? `다음 ${mrLabel(m.mr + 1)}(${fmtN(m.next)})까지 <b class="acc">${fmtN(m.need)}</b>` : "다음 랭크 시험을 볼 수 있습니다"}</p>
       <p class="fine">장비 ${fmtN(p.eq)} · 노드 해금 ${fmtN(p.sc)} · 강철의 길 ${fmtN(p.sp)} · 인트린직 ${fmtN(p.ir)}</p>
       ${m.need > 0 && cnt && acc >= m.need ? `<p class="mxp-hint">아래 '레벨만 올리면 되는 것'부터 차례로 <b>${cnt}개</b>를 마스터하면 다음 랭크에 닿습니다.</p>` : ""}
-      <h3>노드 해금·인트린직</h3>
-      ${nt ? `<p>노드 해금 <b>${nd}/${nt}</b>${m.nodes.left ? ` · 안 깬 ${m.nodes.left}곳 <span class="mxp-gain">+${fmtN(m.nodes.xp)}</span>` : " · 모두 깼습니다"}</p>
-        <p>강철의 길 <b>${sd}/${nt}</b>${m.steel.left ? ` · 안 깬 ${m.steel.left}곳 <span class="mxp-gain">+${fmtN(m.steel.xp)}</span>` : " · 모두 깼습니다"}</p>` : ""}
-      ${m.intr.left ? `<p>인트린직 남은 랭크 ${m.intr.left}개 <span class="mxp-gain">+${fmtN(m.intr.xp)}</span> (랭크당 1,500)</p>` : ""}
-      ${nt ? `<p class="fine">행성을 누르면 노드마다 봅니다. 초록 = 깬 노드, 초록 '강' = 강철의 길도 깸</p>${nodes}` : ""}
       <h3>레벨만 올리면 되는 것 · ${rec.lv.length}개</h3>
       <p class="fine">경험치가 있거나 '보유' 체크한 것 (팔았으면 다시 구해야 합니다)</p>
       <div class="mxp-list">${rec.lv.slice(0, 40).map((x) => item(x, `랭크 ${x.rank} / ${x.cap}`)).join("") || `<div class="fine">없습니다.</div>`}</div>
@@ -521,6 +516,11 @@
       <h3>얻기 쉽지만 랭크 올리기 어려운 것 · ${rec.hard.length}개</h3>
       <p class="fine">아크윙·아크윙 총기·아크윙 근접·K-드라이브 (가진 것 먼저)</p>
       <div class="mxp-list">${rec.hard.slice(0, 60).map((x) => item(x, `${x.how ? esc(x.how) : `랭크 ${x.rank} / ${x.cap}`} · ${esc(x.why)}`)).join("") || `<div class="fine">없습니다.</div>`}</div>
+      <h3>노드 해금·인트린직</h3>
+      ${nt ? `<p>노드 해금 <b>${nd}/${nt}</b>${m.nodes.left ? ` · 안 깬 ${m.nodes.left}곳 <span class="mxp-gain">+${fmtN(m.nodes.xp)}</span>` : " · 모두 깼습니다"}</p>
+        <p>강철의 길 <b>${sd}/${nt}</b>${m.steel.left ? ` · 안 깬 ${m.steel.left}곳 <span class="mxp-gain">+${fmtN(m.steel.xp)}</span>` : " · 모두 깼습니다"}</p>` : ""}
+      ${m.intr.left ? `<p>인트린직 남은 랭크 ${m.intr.left}개 <span class="mxp-gain">+${fmtN(m.intr.xp)}</span> (랭크당 1,500)</p>` : ""}
+      ${nt ? `<p class="fine">행성을 누르면 노드마다 봅니다. 초록 = 깬 노드, 초록 '강' = 강철의 길도 깸</p>${nodes}` : ""}
       <p class="fine" style="margin-top:14px">추정치입니다. 공식 프로필의 장비 경험치·노드 완료·인트린직으로 계산합니다. 랭크 40 장비는 '40 찍음'으로 체크한 것만 40으로 세고,
         킷건·자우·앰프는 도금한 뒤 올린 랭크만 마스터리가 됩니다.</p>`;
   }
