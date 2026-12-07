@@ -13,7 +13,7 @@
   PC와 같은 비밀번호(또는 게임 닉네임)로 연결해 컬렉션·체크·숙제·월드·커뮤니티·알림을 쓴다. 빌드 도구 없음(순수 HTML/JS/CSS).
 - **안드로이드 앱**: `android/` (휴대폰 웹앱을 감싼 WebView 앱, 버전은 따로 — 아래 '안드로이드 앱').
 - **디스코드 봇 '스토커'**: Edge Function `discord-build` (`/빌드`·`/다운로드`·`/월드`) — 아래 '디스코드 봇'.
-- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.30.0), Supabase 설정 **v20** (`supabase/setup.sql` 맨 위),
+- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.30.1), Supabase 설정 **v20** (`supabase/setup.sql` 맨 위),
   안드로이드 1.6.0.
 - UI·주석·커밋 설명은 한국어. 화면 문구는 "~입니다·~됩니다"(2.18.0부터, 사용자가 "~해요"는 AI 같다고 함), 부탁은 "~해 주세요"·"~하세요" 그대로.
   디스코드 봇 `/다운로드` 맨 아래 줄 "문제나 버그가 있으면 양윤석한테 카톡하셈"은 사용자가 정한 문구라 그대로. 컴퓨터를 잘 모르는 친구도 쓰게 선택지는 적게.
@@ -294,7 +294,7 @@ python tools\build_relics.py <WFCD all json 폴더> <export-plus 폴더>  :: dat
     확인: 가짜 화면 600개 다 맞음, 실제 윈도우 OCR 로 그린 화면 80개 중 78개(1600×900~3440×1440, 놓친 2개는 그림 글꼴의 '힐트'를 OCR 이 못 읽음).
     **실제 게임 화면으로는 아직 확인 안 함** — 친구 신고로 고쳐 갈 것. EE.log 로 자동 읽기는 안 함(트리거 줄을 확인 못 함).
 
-- 2.30.1 (아직 안 냄, 설정 변경 없음) 다음 MR까지 '새로 얻을 것 (쉬운 순)' 단계를 부품까지 보고 다시 정함 (사용자: 설계도만 보고 워프레임이 다 쉬움으로 들어감):
+- 2.30.1 (설정 변경 없음) 다음 MR까지 '새로 얻을 것 (쉬운 순)' 단계를 부품까지 보고 다시 정함 (사용자: 설계도만 보고 워프레임이 다 쉬움으로 들어감):
   `mxp.ease(how_to_get 결과 dict, 열쇠)` — 설계도와 부품마다 가장 쉬운 곳(`src_level`), 그중 가장 어려운 것이 단계.
   1 크레딧 설계도(부품 없음) · 2 도장 · 3 보스 암살·한 판 20% 넘게(로테이션 A·B)·퀘스트·평판 상점 · 4 '오래 걸림' 현상금·로테이션 C·10~20%·지금 나오는 성유물 ·
   5 '어려움' 10% 아래·주마다 재화만 받는 상점(`_limited`, 예: 치퍼 상점)·구울 퍼지 기간만. 레일잭·보이드 폭풍·중재·강철의 길은 한 단계 더(`_TOUGH`),
@@ -335,7 +335,7 @@ python tools\build_relics.py <WFCD all json 폴더> <export-plus 폴더>  :: dat
   `wf-helper-android-<버전>.apk` → [설치] → 앱 안에서 받기(우리 저장소 releases/download 주소만, 크기 확인) → 처음엔 '이 출처 허용' 설정 →
   FileProvider(`${applicationId}.files`)로 설치 화면. `versionCode`는 `versionName`에서 계산(1.3.0 → 10300) — 덮어 설치하려면 올라가야 함.
   **1.2.0 이하 앱은 `releases/latest`만 보고 거기서 처음 찾은 APK 하나만 비교함** → 한 릴리스에 APK를 두 개 붙이지 말 것
-  (새 APK를 예전 릴리스에 붙이면 예전 APK는 지움). PC 릴리스와 같은 태그에 붙인다. 지금 v2.30.0 릴리스에 1.6.0 APK.
+  (새 APK를 예전 릴리스에 붙이면 예전 APK는 지움). PC 릴리스와 같은 태그에 붙인다. 지금 v2.30.1 릴리스에 1.6.0 APK.
   **PC 릴리스를 새로 게시하면 APK도 새 릴리스로 옮기기** (받기 → `gh release upload <새 태그>` → `gh release delete-asset <예전 태그> <apk> --yes`) — 안 그러면 1.2.0 이하 앱에 업데이트 안내가 안 뜸.
 - **빌드**: `.github/workflows/android.yml` (android/ 를 바꿔 push 하면 자동, 또는 `gh workflow run android.yml -f release_tag=<태그>`로 릴리스에 첨부).
   서명 키 Secrets: `WFH_KEYSTORE_B64`·`WFH_KEYSTORE_PASSWORD`·`WFH_KEY_ALIAS`(wfhelper)·`WFH_KEY_PASSWORD`.
