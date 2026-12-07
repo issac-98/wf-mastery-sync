@@ -7,6 +7,7 @@
         docs/data/mods.json   (커뮤니티 빌드 글 보기용: 모드·아케인 한국어 이름, 극성, 샤드)
         docs/data/modset.json (빌드 글쓰기용: PC 편집 화면과 같은 모드 목록 — 종류·칸·소모량·전용 무기, 리벤 포함)
         docs/data/market.json (워프레임 마켓 주소: 영문 이름 → slug, tools/build_market.py 가 만든 것 그대로)
+        docs/data/mxp.json    (다음 MR까지: data/mxp.json 그대로, tools/build_mxp.py — 휴대폰 docs/app.js mxpCalc)
         docs/data/mastery.json (휴대폰이 공식 프로필로 직접 마스터리를 계산할 때: key → [게임 내부 이름들, 최대 랭크, 경험치 단위, 대상 여부],
                                워프레임은 {b: 기본, p: 프라임}. 계산 규칙은 PC library._mastery · mastery.judge 와 같게 — docs/app.js snapFromProfile)
         supabase/functions/world/names.json (월드 이름 번역 = data/world.json + 내장 중재 티어 arbyTiers.
@@ -23,7 +24,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from wf_mastery_sync import __version__, chores, library, paths, share  # noqa: E402
+from wf_mastery_sync import __version__, chores, library, mxp, paths, share  # noqa: E402
 from wf_mastery_sync.catalog import Catalog  # noqa: E402
 
 OUT = ROOT / "docs" / "data"
@@ -105,13 +106,20 @@ def main() -> None:
             items.append(it)
             detail[r["key"]] = {k: _acq(v) for k, v in library.detail(cat, r).items()}
             continue
+        ez = lambda en: mxp.ease((cat.how_to_get(en) or {}).get("how"))  # noqa: E731 - 쉽게 얻는 것 (PC mxp.recommend)
         if r["slot"] == "warframe":
             it["b"] = {"mx": r["base"]["maxRank"], "ex": 1 if r["base"]["exists"] else 0, "img": r["base"].get("image")}
+            if ez(r["en"]):
+                it["b"]["ez"] = ez(r["en"])
             if r.get("prime"):
                 it["p"] = {"mx": r["prime"]["maxRank"], "ex": 1 if r["prime"]["exists"] else 0, "img": r["prime"].get("image")}
+                if ez(f"{r['en']} Prime"):
+                    it["p"]["ez"] = ez(f"{r['en']} Prime")
         else:
             it["mx"] = r.get("maxRank")
             it["img"] = r.get("image")
+            if ez(r["en"]):
+                it["ez"] = ez(r["en"])
             if r.get("status") in ("excluded", "unknown"):
                 it["x"] = r["status"]
             if r.get("vaulted"):
@@ -141,7 +149,8 @@ def main() -> None:
     files = (("items.json", {"items": items}), ("market.json", market), ("mastery.json", mastery_index(cat, rows)), ("changelog.json", {"items": changelog["items"]}), ("detail.json", detail), ("meta.json", meta), ("mods.json", mods),
              ("modset.json", modset),
              ("riven_attrs.json", json.loads((paths.DATA_DIR / "riven_attrs.json").read_text(encoding="utf-8"))["attrs"]),
-             ("honoria.json", json.loads((paths.DATA_DIR / "honoria.json").read_text(encoding="utf-8"))))  # 아너리아 (tools/build_honoria.py)
+             ("honoria.json", json.loads((paths.DATA_DIR / "honoria.json").read_text(encoding="utf-8"))),  # 아너리아 (tools/build_honoria.py)
+             ("mxp.json", json.loads((paths.DATA_DIR / "mxp.json").read_text(encoding="utf-8"))))  # 아너리아 (tools/build_honoria.py)
     for name, obj in files:
         (OUT / name).write_text(json.dumps(obj, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print({n: (OUT / n).stat().st_size // 1024 for n, _ in files}, "KB,", len(items), "items")

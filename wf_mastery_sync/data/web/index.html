@@ -63,6 +63,7 @@
 <main class="view" id="view-collection">
   <div class="banner" id="banner" hidden></div>
 
+  <section class="mxp-bar" id="mxpBar" hidden aria-label="다음 MR까지"></section>
   <section class="stats" id="stats" aria-label="진행 현황"></section>
 
   <section class="toolbar">
@@ -278,6 +279,15 @@
 </div>
 
 <!-- 브라우저로 받기 -->
+<!-- 다음 MR까지 (mxp.py) -->
+<div class="modal" id="mxpModal" hidden role="dialog" aria-modal="true" aria-labelledby="mxpTitle">
+  <div class="modal-card wide">
+    <h2 id="mxpTitle">다음 MR까지</h2>
+    <div id="mxpBody"></div>
+    <div class="modal-actions"><button class="btn ghost" type="button" data-close>닫기</button></div>
+  </div>
+</div>
+
 <div class="modal" id="newsModal" hidden role="dialog" aria-modal="true" aria-labelledby="newsTitle">
   <div class="modal-card news-card">
     <h2 id="newsTitle">업데이트 소식</h2>

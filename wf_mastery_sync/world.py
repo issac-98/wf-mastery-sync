@@ -319,8 +319,10 @@ def parse(ws: dict, arb_rows: list[tuple[int, str]] | None = None, now: float | 
         baro = {
             "active": active, "activation": act, "expiry": exp,
             "location": node(t.get("Node", ""))["name"],
+            # u = 게임 내부 이름(소문자, StoreItems 뺀 것) — 컬렉션과 맞춰 '마스터 안 함' 표시 (PC server baro_marks, 휴대폰 baroMark)
             "items": [{"name": item_name(i.get("ItemType", "")), "ducats": i.get("PrimePrice"),
-                       "credits": i.get("RegularPrice")} for i in (t.get("Manifest") or [])] if active else [],
+                       "credits": i.get("RegularPrice"), "u": str(i.get("ItemType", "")).lower().replace("/storeitems/", "/")}
+                      for i in (t.get("Manifest") or [])] if active else [],
         }
         break
 

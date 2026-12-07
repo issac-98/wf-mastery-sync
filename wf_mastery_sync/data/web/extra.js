@@ -187,9 +187,14 @@
       body = `<div class="big-line">${until(b.activation)} 뒤 도착 <span class="tag">${esc(b.location)}</span></div>
         <div class="fine">도착: ${esc(clock(b.activation))}</div>`;
     } else {
+      // 컬렉션에 있는 것은 내 마스터리 표시 (서버 baro_marks — 마스터 안 한 것을 먼저 알려 줌)
+      const todo = b.items.filter((i) => i.m === "todo" || i.m === "prog");
+      const mark = (i) => (i.m === "todo" ? ` <span class="pill prog">마스터 안 함</span>` : i.m === "prog" ? ` <span class="pill prog">랭크 ${i.rank ?? 0}</span>`
+        : i.m === "done" ? ` <span class="pill done">✔ 마스터</span>` : "");
       body = `<div class="big-line">지금 와 있습니다 · <b>${esc(b.location)}</b></div>
+        ${b.items.some((i) => i.m) ? `<div class="baro-todo">${todo.length ? `마스터 안 한 것 <b>${todo.length}개</b>: ${todo.map((i) => esc(i.name)).join(", ")}` : "컬렉션에 있는 물건은 모두 마스터했습니다."}</div>` : ""}
         <table class="baro"><thead><tr><th>물건</th><th>두캇</th><th>크레딧</th></tr></thead><tbody>
-        ${b.items.map((i) => `<tr><td>${esc(i.name)}</td><td>${i.ducats ?? ""}</td><td>${i.credits ? Number(i.credits).toLocaleString("ko-KR") : ""}</td></tr>`).join("")}
+        ${b.items.map((i) => `<tr class="${i.m === "todo" || i.m === "prog" ? "baro-want" : ""}"><td>${esc(i.name)}${mark(i)}</td><td>${i.ducats ?? ""}</td><td>${i.credits ? Number(i.credits).toLocaleString("ko-KR") : ""}</td></tr>`).join("")}
         </tbody></table>`;
     }
     $("#baroPanel").innerHTML = panel("바로 키티어", b?.active ? `떠나기까지 ${until(b.expiry)}` : "", body);

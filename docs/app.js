@@ -329,7 +329,165 @@
     }
     const names = new Set(HON.flatMap((h) => h.ch || []));  // 아너리아에 쓰는 도전 과제 진행도만 (PC honoria.progress)
     const hon = Object.fromEntries(Object.entries(p.ch || {}).filter(([k, v]) => names.has(k) && typeof v === "number").map(([k, v]) => [k, Math.trunc(v)]));
-    return { at: Number(p.at) || Date.now(), name: p.name || "", mr: p.mr ?? null, items, src: "phone", ...(Object.keys(hon).length ? { hon } : {}) };
+    // 마스터리 XP (예전 Edge Function 이면 ms 가 없어서 안 넣음 — 노드를 다 안 깬 것으로 보이지 않게)
+    const mxp = MXPD && p.ms && typeof p.ms === "object" ? { mxp: mxpCalc(p.xp, p.ms, p.sk) } : {};
+    return { at: Number(p.at) || Date.now(), name: p.name || "", mr: p.mr ?? null, items, src: "phone", ...(Object.keys(hon).length ? { hon } : {}), ...mxp };
+  }
+  // ------------------------------------------------------------------ 다음 MR까지 (PC mxp.py 와 같은 계산 — 한쪽을 바꾸면 다른 쪽도)
+  //  snapshot.mxp = {eq 장비, sc 스타 차트, sp 강철의 길, ir 인트린직, il 남은 인트린직 랭크, nl/sl 안 깬 노드} (PC 가 올리거나 휴대폰 게임 기록 불러오기)
+  //  자료 data/mxp.json (x: 장비 예외 [최대 랭크, 단위] / 0, n: 노드 [마스터리, 이름, 행성])
+  let MXPD = null;
+  const MXP_FRAME = ["/lotus/powersuits/", "/lotus/types/sentinels/", "/lotus/types/friendly/pets/",
+    "/lotus/types/vehicles/hoverboard/", "/lotus/types/game/crewship/railjack/defaultharness"];
+  const MXP_NO = ["/kavat/khorakavatpowersuit", "/kavat/khoraprimekavatpowersuit"];  // 베나리 (순서도 PC default_spec 과 같게)
+  const MXP_FRAME_SLOTS = ["warframe", "companion", "archwing"];
+  function mxpSpec(u) {
+    if (u in MXPD.x) return MXPD.x[u];
+    if (MXP_NO.some((p) => u.includes(p))) return 0;
+    if (MXP_FRAME.some((p) => u.startsWith(p))) return [30, 1000];
+    if (u.startsWith("/lotus/types/game/crewship/")) return 0;
+    return [30, 500];
+  }
+  function mxpCalc(xp, ms, sk) {
+    let eq = 0, sc = 0, sp = 0;
+    for (const [u, v] of Object.entries(xp || {})) {
+      const spec = mxpSpec(u);
+      if (!spec || !v || v <= 0) continue;
+      const [mx, unit] = spec;
+      eq += Math.min(Math.floor(Math.sqrt(v / unit)), mx, 30) * unit / 5;
+    }
+    const nl = [], sl = [];
+    for (const [tag, [exp]] of Object.entries(MXPD.n)) {
+      if (tag in (ms || {})) { sc += exp; if (ms[tag] === 1) sp += exp; else sl.push(tag); }
+      else { nl.push(tag); sl.push(tag); }
+    }
+    const ranks = Object.entries(sk || {}).filter(([k]) => k.startsWith("LPS_")).map(([, v]) => Math.min(Math.max(Math.trunc(Number(v) || 0), 0), 10));
+    const sum = ranks.reduce((a, b) => a + b, 0);
+    return { eq, sc, sp, ir: sum * 1500, il: ranks.length ? ranks.length * 10 - sum : 0, nl, sl };
+  }
+  const mxpTh = (n) => (n <= 30 ? 2500 * n * n : 2250000 + 147500 * (n - 30));
+  function mxpAdj40(items) {  // '40 찍음' 체크한 랭크 40 무기 (PC mxp.adjust40)
+    let add = 0;
+    for (const [k, f] of Object.entries(S.data?.collection || {})) {
+      const it = BYKEY[k];
+      if (!f?.rank40 || !it || it.s === "warframe" || it.s === "exalted" || it.mx !== 40) continue;
+      const r = items?.[k];
+      const rank = Array.isArray(r) && Number.isInteger(r[1]) ? r[1] : 0;
+      add += (40 - Math.min(rank, 30)) * 100;
+    }
+    return add;
+  }
+  function mxpSummary() {
+    const snap = S.data?.snapshot, m = snap?.mxp;
+    if (!m || !Number.isInteger(snap.mr)) return null;
+    const adj = mxpAdj40(snap.items);
+    const total = (m.eq || 0) + (m.sc || 0) + (m.sp || 0) + (m.ir || 0) + adj;
+    const cur = mxpTh(snap.mr), next = mxpTh(snap.mr + 1);
+    const nx = (tags) => (tags || []).reduce((a, t) => a + (MXPD?.n[t]?.[0] || 0), 0);
+    return { mr: snap.mr, total, cur, next, need: Math.max(0, next - total),
+      pct: next > cur ? Math.max(0, Math.min(100, Math.round(((total - cur) * 100) / (next - cur)))) : 100,
+      parts: { eq: (m.eq || 0) + adj, sc: m.sc || 0, sp: m.sp || 0, ir: m.ir || 0 },
+      nodes: { left: (m.nl || []).length, xp: nx(m.nl) }, steel: { left: (m.sl || []).length, xp: nx(m.sl) },
+      intr: { left: m.il || 0, xp: (m.il || 0) * 1500 } };
+  }
+  function mxpRec(myMr) {  // PC mxp.recommend 와 같은 순서
+    const lv = [], get = [], inv = { mastered: "m", progress: "p", none: "n", check40: "c", excluded: "x", unknown: "u" };
+    const add = (key, name, slot, m, mr, owned, ez) => {
+      const code = inv[m?.status];
+      if (code !== "p" && code !== "n") return;
+      const per = MXP_FRAME_SLOTS.includes(slot) ? 200 : 100, cap = Math.min(m.mx || 30, 30), rank = m.rank || 0, gain = (cap - rank) * per;
+      if (gain <= 0) return;
+      const row = { key, name, slot, gain, rank, cap };
+      if (code === "p" || owned) lv.push(row);
+      else if (ez && (!Number.isInteger(mr) || !Number.isInteger(myMr) || mr <= myMr)) get.push({ ...row, tier: ez[0], how: ez[1] });
+    };
+    for (const it of ITEMS) {
+      if (it.s === "exalted" || isFounder(it)) continue;
+      const f = flagsOf(it.k);
+      if (it.s === "warframe") {
+        add(it.k, it.ko, "warframe", part(it, "b"), null, !!f.owned, it.b?.ez);
+        if (it.p) add(`${it.k}:prime`, `${it.ko} 프라임`, "warframe", part(it, "p"), null, !!f.primeOwned, it.p?.ez);
+      } else add(it.k, it.ko, it.s, part(it, null), it.mr, !!f.owned, it.ez);
+    }
+    const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+    lv.sort((a, b) => (a.cap - a.rank) - (b.cap - b.rank) || b.gain - a.gain || cmp(a.key, b.key));
+    get.sort((a, b) => a.tier - b.tier || b.gain - a.gain || cmp(a.key, b.key));
+    return { lv, get };
+  }
+  const fmtN = (n) => Number(n || 0).toLocaleString("ko-KR");
+  const mrLabel = (mr) => (mr > 30 ? `MR ${mr} (전설 ${mr - 30})` : `MR ${mr}`);
+  function mxpBar() {
+    const m = MXPD && mxpSummary();
+    if (!m) return "";
+    return `<button type="button" class="mxp-bar" data-act="mxp">
+      <span><b>${mrLabel(m.mr)}</b> · ${m.need > 0 ? `다음까지 <b class="acc">${fmtN(m.need)}</b>` : "다음 랭크 시험 가능"}</span><span class="fine">자세히 ›</span>
+      <div class="bar ${m.need > 0 ? "" : "ok"}"><i style="width:${m.need > 0 ? m.pct : 100}%"></i></div></button>`;
+  }
+  function openMxp() {
+    const sh = $("#sheet");
+    delete sh.dataset.post; delete sh.dataset.key; delete sh.dataset.tab; delete sh.dataset.notify; delete sh.dataset.stats;
+    sh.dataset.mxp = "1";
+    renderMxp();
+    showSheet(true);
+  }
+  function renderMxp() {
+    if (!$("#sheet").dataset.mxp) return;
+    const head = `<div class="sh-row"><h2 id="sheetTitle">다음 MR까지</h2><button class="close" type="button" data-act="close" aria-label="닫기">×</button></div>`;
+    const m = MXPD && mxpSummary();
+    if (!m) { $("#sheetBody").innerHTML = `${head}<div class="empty">내 정보에서 [게임 기록 불러오기]를 하면 볼 수 있습니다.</div>`; return; }
+    const snap = S.data.snapshot, p = m.parts, rec = mxpRec(m.mr);
+    let acc = 0, cnt = 0;
+    for (const x of [...rec.lv, ...rec.get]) { if (acc >= m.need) break; acc += x.gain; cnt++; }
+    const groups = (tags) => {
+      const by = new Map();
+      for (const t of tags || []) {
+        const n = MXPD.n[t];
+        if (!n) continue;
+        const g = by.get(n[2]) || { planet: n[2], xp: 0, nodes: [] };
+        g.xp += n[0]; g.nodes.push(n[1]); by.set(n[2], g);
+      }
+      return [...by.values()].map((g) => `<details class="mxp-g"><summary>${esc(g.planet || "기타")} ${g.nodes.length}곳 <span class="mxp-gain">+${fmtN(g.xp)}</span></summary>
+        <div class="fine">${g.nodes.map(esc).join(" · ")}</div></details>`).join("");
+    };
+    const item = (x, extra) => `<button type="button" class="mxp-it" data-goto="${esc(x.key.replace(/:prime$/, ""))}"><span>${esc(x.name)} <span class="mxp-gain">+${fmtN(x.gain)}</span></span><span class="fine">${extra}</span></button>`;
+    $("#sheetBody").innerHTML = `${head}
+      <p class="mxp-sum"><b>${mrLabel(m.mr)}</b> · 마스터리 XP ${fmtN(m.total)}<br>
+        ${m.need > 0 ? `다음 ${mrLabel(m.mr + 1)}(${fmtN(m.next)})까지 <b class="acc">${fmtN(m.need)}</b>` : "다음 랭크 시험을 볼 수 있습니다"}</p>
+      <p class="fine">장비 ${fmtN(p.eq)} · 스타 차트 ${fmtN(p.sc)} · 강철의 길 ${fmtN(p.sp)} · 인트린직 ${fmtN(p.ir)}</p>
+      ${m.need > 0 && cnt && acc >= m.need ? `<p class="mxp-hint">아래 '레벨만 올리면 되는 것'부터 차례로 <b>${cnt}개</b>를 마스터하면 다음 랭크에 닿습니다.</p>` : ""}
+      ${m.nodes.left || m.steel.left || m.intr.left ? `<h3>스타 차트·인트린직</h3>
+        ${m.nodes.left ? `<p>안 깬 노드 ${m.nodes.left}곳 <span class="mxp-gain">+${fmtN(m.nodes.xp)}</span></p>${groups(snap.mxp.nl)}` : ""}
+        ${m.steel.left ? `<p>강철의 길 안 깬 노드 ${m.steel.left}곳 <span class="mxp-gain">+${fmtN(m.steel.xp)}</span></p>${groups(snap.mxp.sl)}` : ""}
+        ${m.intr.left ? `<p>인트린직 남은 랭크 ${m.intr.left}개 <span class="mxp-gain">+${fmtN(m.intr.xp)}</span> (랭크당 1,500)</p>` : ""}` : ""}
+      <h3>레벨만 올리면 되는 것 · ${rec.lv.length}개</h3>
+      <p class="fine">경험치가 있거나 '보유' 체크한 것 (팔았으면 다시 구해야 합니다)</p>
+      <div class="mxp-list">${rec.lv.slice(0, 40).map((x) => item(x, `랭크 ${x.rank} / ${x.cap}`)).join("") || `<div class="fine">없습니다.</div>`}</div>
+      <h3>쉽게 얻는 것 · ${rec.get.length}개</h3>
+      <p class="fine">크레딧 설계도 → 도장 연구 → 상점·퀘스트 → 파밍 → 렐릭 순, 내 MR로 쓸 수 있는 것만</p>
+      <div class="mxp-list">${rec.get.slice(0, 60).map((x) => item(x, esc(x.how))).join("") || `<div class="fine">없습니다.</div>`}</div>
+      <p class="fine" style="margin-top:14px">추정치입니다. 공식 프로필의 장비 경험치·노드 완료·인트린직으로 계산합니다. 랭크 40 장비는 '40 찍음'으로 체크한 것만 40으로 세고,
+        킷건·자우·앰프는 도금한 뒤 올린 랭크만 마스터리가 됩니다.</p>`;
+  }
+  // 바로 키티어 물건 → 내 마스터리 (PC server.baro_marks 와 같은 규칙, 이름 맞추기는 data/mastery.json)
+  let BARO_U = null;
+  function baroMark(u) {
+    if (!u || !S.data?.snapshot) return {};
+    if (!MX) {  // 처음 한 번 받아 오고 다시 그림
+      if (!BARO_U) { BARO_U = {}; fetch("data/mastery.json").then((x) => x.json()).then((mx) => { MX = MX || mx; BARO_U = null; renderWorld(); }).catch(() => {}); }
+      return {};
+    }
+    if (!BARO_U || !Object.keys(BARO_U).length) {
+      BARO_U = {};
+      for (const [k, v] of Object.entries(MX)) {
+        if (v && !Array.isArray(v)) { for (const w of ["b", "p"]) for (const n of v[w]?.[0] || []) BARO_U[n] = [k, w]; }
+        else for (const n of v?.[0] || []) BARO_U[n] = [k, null];
+      }
+    }
+    const hit = BARO_U[u], it = hit && BYKEY[hit[0]];
+    if (!it || it.s === "exalted" || isFounder(it)) return {};
+    const m = part(it, hit[1]);
+    if (!m || !["mastered", "progress", "none", "check40"].includes(m.status)) return {};
+    return { name: hit[1] === "p" ? `${it.ko} 프라임` : it.ko, key: it.k, m: m.status === "mastered" || m.status === "check40" ? "done" : m.status === "progress" ? "prog" : "todo", rank: m.rank };
   }
   async function gameSync(manual) {
     if (!LOGIN || GAME.busy || !S.data) return;
@@ -593,6 +751,7 @@
   // ------------------------------------------------------------------ 화면: 컬렉션
   const norm = (s) => String(s || "").toLowerCase().replace(/[\s·\-_'"().]/g, "");
   function renderCollection() {
+    $("#mxpBox").innerHTML = S.data.snapshot ? mxpBar() : "";
     $("#slots").innerHTML = [...META.slots, ...(HON.length ? ["honoria"] : [])].map((s) => {
       const sm = summary(s);
       const p = sm.total ? Math.round((sm.done / sm.total) * 100) : 0;
@@ -935,7 +1094,7 @@
     $("#sheet").hidden = !on;
     $("#sheetBack").hidden = !on;
     document.body.style.overflow = on ? "hidden" : "";
-    if (!on) { delete $("#sheet").dataset.tab; delete $("#sheet").dataset.post; delete $("#sheet").dataset.notify; delete $("#sheet").dataset.stats; C.cur = null; }
+    if (!on) { delete $("#sheet").dataset.tab; delete $("#sheet").dataset.post; delete $("#sheet").dataset.notify; delete $("#sheet").dataset.stats; delete $("#sheet").dataset.mxp; C.cur = null; }
   }
 
   // ------------------------------------------------------------------ 숙제 (PC chores.py 와 같은 규칙)
@@ -1166,8 +1325,13 @@
         baHtml = `<div class="big">${until(b.activation)} 뒤 도착 <span class="tag">${esc(b.location)}</span></div><div class="fine">도착: ${esc(clock(b.activation))}</div>`;
       } else {
         baSub = `떠나기까지 ${until(b.expiry)}`;
+        const items = (b.items || []).map((i) => ({ ...i, ...baroMark(i.u) }));
+        const todo = items.filter((i) => i.m === "todo" || i.m === "prog");
+        const mark = (i) => (i.m === "todo" ? ` <span class="pill prog">마스터 안 함</span>` : i.m === "prog" ? ` <span class="pill prog">랭크 ${i.rank ?? 0}</span>`
+          : i.m === "done" ? ` <span class="pill done">✔</span>` : "");
         baHtml = `<div class="big">지금 와 있습니다 · <b>${esc(b.location)}</b></div>
-          <table class="src baro"><tbody>${(b.items || []).map((i) => `<tr><td>${esc(i.name)}</td><td class="p">${i.ducats ?? ""}${i.ducats ? " 두캇" : ""}${i.credits ? ` · ${num(i.credits)}` : ""}</td></tr>`).join("")}</tbody></table>`;
+          ${items.some((i) => i.m) ? `<div class="baro-todo">${todo.length ? `마스터 안 한 것 <b>${todo.length}개</b>: ${todo.map((i) => esc(i.name)).join(", ")}` : "컬렉션에 있는 물건은 모두 마스터했습니다."}</div>` : ""}
+          <table class="src baro"><tbody>${items.map((i) => `<tr class="${i.m === "todo" || i.m === "prog" ? "baro-want" : ""}"><td>${esc(i.name)}${mark(i)}</td><td class="p">${i.ducats ?? ""}${i.ducats ? " 두캇" : ""}${i.credits ? ` · ${num(i.credits)}` : ""}</td></tr>`).join("")}</tbody></table>`;
       }
     }
     el.innerHTML = head
@@ -3041,6 +3205,7 @@
         }
         if (act === "news") { openNews(); return; }
         if (act === "stats") { openStats(); return; }
+        if (act === "mxp") { openMxp(); return; }
         if (act === "write-close") { closeWriter(); return; }
         if (act === "more") { ui.limit += 120; renderCollection(); }
         if (act === "close") showSheet(false);
@@ -3072,7 +3237,7 @@
       const op = e.target.closest("[data-open-post]");
       if (op) { openPost(op.dataset.openPost); return; }
       const go = e.target.closest("[data-goto]");
-      if (go) { $("#sheet").dataset.key = go.dataset.goto; delete $("#sheet").dataset.tab; openDetail(go.dataset.goto); return; }
+      if (go) { $("#sheet").dataset.key = go.dataset.goto; delete $("#sheet").dataset.tab; delete $("#sheet").dataset.mxp; openDetail(go.dataset.goto); return; }
       const ch = e.target.closest("[data-chore]");
       if (ch) { bumpChore(ch.dataset.chore, Number(ch.dataset.d)); renderChores(); return; }
       const pu = e.target.closest("[data-pulse]");
@@ -3111,6 +3276,7 @@
       ITEMS = items.items;
       BYKEY = Object.fromEntries(ITEMS.map((it) => [it.k, it]));
       // 아너리아 (없거나 못 받아도 나머지는 그대로)
+      MXPD = await fetch("data/mxp.json").then((r) => r.json()).catch(() => null);  // 다음 MR까지 (없으면 안 보임)
       HON = ((await fetch("data/honoria.json").then((r) => r.json()).catch(() => null))?.items || [])
         .map((h) => ({ s: "honoria", k: `honoria:${h.id}`, ko: h.ko, en: h.en, c: h.group, how: h.how, ch: h.ch, need: h.need, mr: h.mr, fd: !!h.founder }));
     } catch {

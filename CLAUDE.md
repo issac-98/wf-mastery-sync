@@ -13,7 +13,7 @@
   PC와 같은 비밀번호(또는 게임 닉네임)로 연결해 컬렉션·체크·숙제·월드·커뮤니티·알림을 쓴다. 빌드 도구 없음(순수 HTML/JS/CSS).
 - **안드로이드 앱**: `android/` (휴대폰 웹앱을 감싼 WebView 앱, 버전은 따로 — 아래 '안드로이드 앱').
 - **디스코드 봇 '스토커'**: Edge Function `discord-build` (`/빌드`·`/다운로드`·`/월드`) — 아래 '디스코드 봇'.
-- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.27.2), Supabase 설정 **v20** (`supabase/setup.sql` 맨 위),
+- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.28.0), Supabase 설정 **v20** (`supabase/setup.sql` 맨 위),
   안드로이드 1.4.0.
 - UI·주석·커밋 설명은 한국어. 화면 문구는 "~입니다·~됩니다"(2.18.0부터, 사용자가 "~해요"는 AI 같다고 함), 부탁은 "~해 주세요"·"~하세요" 그대로.
   디스코드 봇 `/다운로드` 맨 아래 줄 "문제나 버그가 있으면 양윤석한테 카톡하셈"은 사용자가 정한 문구라 그대로. 컴퓨터를 잘 모르는 친구도 쓰게 선택지는 적게.
@@ -27,7 +27,7 @@ build_exe.bat
 
 :: 따로 할 때
 python -m pip install -r requirements.txt pyinstaller pytest
-python -m pytest -q tests                 :: 전부 통과해야 함 (지금 59개)
+python -m pytest -q tests                 :: 전부 통과해야 함 (지금 60개)
 python -m PyInstaller --noconfirm --clean wf-mastery-sync.spec
 python tools\make_release.py              :: release\wf-mastery-sync-v<버전>-windows.zip + SHA256SUMS.txt
 python tools\build_mobile.py              :: docs\data\*.json (휴대폰용 고정 데이터) — 버전 올릴 때마다
@@ -35,6 +35,7 @@ python tools\build_exalted.py <export-plus 폴더> <WFCD json 폴더>  :: data\e
 python tools\build_market.py              :: data\market.json (마켓 영문 이름 → slug) — 새 프라임 나오면, 그다음 build_mobile
 python tools\build_riven_attrs.py         :: data\riven_attrs.json (리벤 옵션 한국어 이름·단위) — 마켓에 새 옵션이 생기면
 python tools\build_honoria.py <export-plus 폴더>  :: data\honoria.json (아너리아) — 새 아너리아가 나오면 (목표 숫자·얻는 법은 위키 보고 NEED·HOW에), 그다음 build_mobile
+python tools\build_mxp.py <export-plus 폴더>      :: data\mxp.json (다음 MR까지: 노드 마스터리·장비 예외) — 새 노드·장비가 나오면, 그다음 build_mobile
 ```
 
 - 이 PC: 파이썬 3.12를 사용자 계정에 설치(winget, 2026-12-02), 가상환경 `.venv` (`.venv\Scripts\python.exe`). Node·JDK·안드로이드 SDK 없음.
@@ -80,6 +81,9 @@ python tools\build_honoria.py <export-plus 폴더>  :: data\honoria.json (아너
   - 월드 정리: PC `world.py` `parse()` ↔ Edge Function `world`
   - 마스터리 계산: `library._mastery`·`mastery.judge` ↔ 휴대폰 `mxJudge`, 프로필 정리 `profile.py` `parse()` ↔ Edge Function `profile` (도전 과제 진행도 `challenges` ↔ `ch`)
   - 아너리아 자동 체크: PC `honoria.auto`·`rows`·`progress` ↔ 휴대폰 `honAuto`·`honProg`·`snapFromProfile`의 `hon` (무작위 400경우 같음)
+  - 다음 MR까지: PC `mxp.py` `default_spec`·`calc`·`adjust40`·`summary`·`recommend` ↔ 휴대폰 `mxpSpec`·`mxpCalc`·`mxpAdj40`·`mxpSummary`·`mxpRec`
+    (`ease`는 PC만 — 휴대폰은 `build_mobile`이 items.json `ez`로 넣음), 프로필 `missions`·`skills`·`sy:` ↔ Edge Function `profile` `ms`·`sk`·`ch`
+  - 바로 키티어 마스터 표시: PC `server.baro_marks` ↔ 휴대폰 `baroMark` (물건 `u` = 월드 정리 PC `world.py` ↔ Edge Function `world`)
   - 즐겨찾기 합치기: PC `favs.py` `merge·clean` ↔ 휴대폰 `docs/app.js` `favMerge·favClean`
   - 리벤 시세: PC `market.py` `riven_slug·parse_auctions` ↔ Edge Function `market-price` `rivenSlug·parseAuctions` (구매 메세지 PC `extra.js` ↔ 휴대폰 `rvMsg`)
   - 워프레임 ↔ 익절 무기 빌드: PC `builds.js` `relatedOf`·'wf:detail' ↔ 휴대폰 `docs/app.js` `relatedOf`·`loadItemBuilds`
@@ -224,6 +228,22 @@ python tools\build_honoria.py <export-plus 폴더>  :: data\honoria.json (아너
   '아크윙 총기'·'아크윙 근접'(빌드 칸 이름 '아크건'·'아크 근접'은 그대로). `items_extra.json`·`library.SLOTS`·`stats.SLOTS`(9칸)·PC `app.js` SLOTS·
   휴대폰 `SLOT_KO`·`ST_SLOTS`. 빌드 글 slot 은 원래 `archmelee`라 그대로. 친구 통계 완료 목록은 열쇠만이라 서버·예전 버전 영향 없음
   (예전 버전은 둘을 합쳐서 보여 줌).
+
+- 2.28.0 (설정 변경 없음, Edge Function `profile`·`world` 다시 배포):
+  - 다음 MR까지 (`mxp.py`, 자료 `data/mxp.json` = `tools/build_mxp.py`): 장비 = 프로필 XPInfo 전부(무기 목록에 없는 앰프·킷건·K-드라이브·
+    플렉서스(`/crewship/railjack/defaultharness`)도 경로 규칙으로, 베나리·다른 crewship 은 0), 랭크당 200(단위 1000)/100, 랭크 40 장비는 30까지
+    (+ '40 찍음' 체크는 `adjust40`). 스타 차트 = 프로필 `Missions`(처음 완료, Tier 1 = 강철의 길 같은 양 한 번 더), 노드 마스터리는 export
+    ExportRegions `masteryExp`, 교차점은 자료에 0이지만 1,000 (위키: 노드 14,569 + 교차점 13,000 = 27,569, 강철의 길도 같음).
+    인트린직 = `PlayerSkills` LPS_… 랭크당 1,500. MR 기준 2,500n² (전설은 2,250,000 + 147,500×(n−30)). 내 계정 MR 36 → 3,142,138 (범위 안).
+    snapshot `mxp` = {eq, sc, sp, ir, il, nl, sl} (PC `mastery_snapshot`, 휴대폰 `snapFromProfile` — 예전 Edge Function 이면 `ms`가 없어서 안 넣음).
+    추천: '레벨만 올리면 되는 것'(경험치가 있거나 보유 체크) · '쉽게 얻는 것'(`mxp.ease`: 1 크레딧 설계도 · 2 도장 연구 · 3 상점·퀘스트 ·
+    4 부품 파밍 · 5 지금 나오는 렐릭, 볼트·이벤트·바로 키티어·주마다 바뀌는 상점은 뺌, 내 MR로 못 쓰는 것도 뺌). PC 컬렉션 위 막대 + 창(`/api/mxp`),
+    휴대폰 컬렉션 위 막대 + 시트. 확인: 무작위 400경우 PC·휴대폰 계산 같음, 같은 snapshot 으로 추천 목록 같음.
+  - 바로 키티어: 월드 물건에 `u`(StoreItems 뺀 게임 내부 이름) → 컬렉션과 맞춰 '마스터 안 함'·'랭크 n'·'✔', 이름도 컬렉션 한국어로.
+    모드·장식은 알 수 없어서 그대로. 알림(바로 도착) 문구는 안 바꿈.
+  - 아너리아: 신디케이트 6개(랭크 5)·나이트웨이브 쇼크웨이브(`RadioLegionIntermission16Syndicate` 랭크 29, `NW_RANK`) 자동 체크 —
+    프로필 `Affiliations`의 Title 을 진행도 `sy:<태그>`로 ch 에 넣음(음수는 0), honoria.json 은 ch=['sy:…'], need=랭크 (규칙은 그대로).
+    지금 랭크만 보이므로 예전에 5였다가 떨어진 것은 직접 체크.
 
 ## 디스코드 봇 (끝남, 봇 이름 '스토커')
 

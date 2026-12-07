@@ -49,6 +49,8 @@ class Profile:
     mastery_rank: int
     xp: dict[str, int] = field(default_factory=dict)  # uniqueName(소문자) -> 누적 경험치
     challenges: dict[str, int] = field(default_factory=dict)  # 도전 과제 이름 -> 진행도 (아너리아 자동 체크, honoria.py)
+    missions: dict[str, int] = field(default_factory=dict)  # 완료한 노드 태그 -> 1(강철의 길까지) / 0 (마스터리 XP, mxp.py)
+    skills: dict[str, int] = field(default_factory=dict)  # 인트린직 LPS_… -> 랭크 (mxp.py)
 
     def xp_for(self, unique_names: list[str]) -> int:
         return max((self.xp.get(u.lower(), 0) for u in unique_names), default=0)
@@ -182,8 +184,26 @@ def parse(raw: bytes | str) -> Profile:
         if isinstance(c, dict) and isinstance(c.get("Name"), str) and isinstance(c.get("Progress"), (int, float)):
             chal[c["Name"]] = int(c["Progress"])
 
+    # 신디케이트·나이트웨이브 랭크 → 'sy:<태그>' (아너리아 자동 체크, 음수 랭크는 0) — Edge Function profile 의 ch 와 같은 규칙
+    for a in body.get("Affiliations") or []:
+        if isinstance(a, dict) and isinstance(a.get("Tag"), str) and isinstance(a.get("Title"), (int, float)):
+            chal["sy:" + a["Tag"]] = max(0, int(a["Title"]))
+
+    # 노드 완료 (Edge Function profile 의 ms 와 같은 규칙): 처음 완료했거나 강철의 길(Tier 1)을 깬 노드
+    missions: dict[str, int] = {}
+    for m in body.get("Missions") or []:
+        if not isinstance(m, dict) or not isinstance(m.get("Tag"), str):
+            continue
+        sp = m.get("Tier") == 1
+        if sp or (isinstance(m.get("Completes"), (int, float)) and m["Completes"] > 0):
+            missions[m["Tag"]] = 1 if sp or missions.get(m["Tag"]) == 1 else 0
+    # 인트린직 랭크 (sk)
+    skills = {k: int(v) for k, v in (body.get("PlayerSkills") or {}).items()
+              if isinstance(k, str) and k.startswith("LPS_") and isinstance(v, (int, float))}         if isinstance(body.get("PlayerSkills"), dict) else {}
+
     name = "".join(ch for ch in str(body.get("DisplayName", "")) if not 0xE000 <= ord(ch) <= 0xF8FF)
-    return Profile(display_name=name.strip(), mastery_rank=int(body.get("PlayerLevel") or 0), xp=xp, challenges=chal)
+    return Profile(display_name=name.strip(), mastery_rank=int(body.get("PlayerLevel") or 0), xp=xp, challenges=chal,
+                   missions=missions, skills=skills)
 
 
 def _store(raw: bytes, account_id: str, source: str) -> Path:

@@ -22,7 +22,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from . import __version__, catalog_update, chores, eelog, library, login, paths, profile as prof, store, winutil, world
-from . import alerts, cloudsync, diag, favs, honoria, hotkey, market, modscan, net, notify, ocr, riven_session, settings, share, stats, update
+from . import alerts, cloudsync, diag, favs, honoria, hotkey, market, modscan, mxp, net, notify, ocr, riven_session, settings, share, stats, update
 from .catalog import Catalog
 
 WEB_DIR = paths.DATA_DIR / "web"
@@ -121,6 +121,7 @@ class AppState:
             "cooldown": prof.cooldown_remaining(),
             "catalog": {"date": self.catalog.generated_at[:10], "source": self.catalog.source},
             "summary": {**library.summary(rows), "honoria": honoria.summary(self.hon_rows())},
+            "mxp": self.mxp_info(),
             "consoleCommand": prof.CONSOLE_COMMAND,
             "settings": settings.load(),
             "links": {"home": HOME_URL,
@@ -257,7 +258,76 @@ class AppState:
         hon = honoria.progress(self.profile.challenges)
         if hon:  # 아너리아 자동 체크용 도전 과제 진행도 (휴대폰 honAuto)
             out["hon"] = hon
+        out["mxp"] = mxp.calc(self.profile.xp, self.profile.missions, self.profile.skills)  # 마스터리 XP (휴대폰 mxpCalc)
         return out
+
+    def baro_marks(self, w: dict) -> dict:
+        """바로 키티어 물건 중 컬렉션 항목에 내 마스터리 표시 (m: 'todo' 안 함 · 'prog' 랭크 중 · 'done' 완료, key·rank)
+        — 휴대폰 docs/app.js baroMark 와 같은 규칙. 게임 동기화 전이면 표시 안 함 (모드·장식은 알 수 없어서 그대로)"""
+        b = w.get("baro") if isinstance(w, dict) else None
+        if not b or not b.get("items") or self.profile is None:
+            return w
+        by: dict[str, tuple] = {}
+        for r in self.view_rows():
+            if r["slot"] == "exalted" or r.get("founder"):
+                continue
+            ko = r.get("ko") or r["en"]
+            parts = [(r["en"], r["base"], ko), (f"{r['en']} Prime", r.get("prime"), f"{ko} 프라임")] if r["slot"] == "warframe"                 else [(r["en"], r, ko)]
+            for en, m, name in parts:
+                e = self.catalog.find(en) if m else None
+                for u in (e.unique_names if e else []):
+                    by[u.lower()] = (r["key"], m, name)
+        items = []
+        for it in b["items"]:
+            hit = by.get(str(it.get("u") or ""))
+            if hit and hit[1].get("status") in ("mastered", "progress", "none", "check40"):
+                st = hit[1]["status"]
+                it = {**it, "name": hit[2], "key": hit[0], "m": "done" if st in ("mastered", "check40") else "prog" if st == "progress" else "todo",
+                      "rank": hit[1].get("rank")}
+            items.append(it)
+        return {**w, "baro": {**b, "items": items}}
+
+    def mxp_info(self, full: bool = False) -> dict | None:
+        """마스터리 XP 합계·다음 MR까지 (mxp.py). full 이면 안 깬 노드·쉽게 채울 수 있는 것 추천까지"""
+        snap = self.mastery_snapshot()
+        if not snap or not isinstance(snap.get("mr"), int):
+            return None
+        flags = store.load()
+        rows = self.view_rows()
+        max_of = {r["key"]: r.get("maxRank") for r in rows if r["slot"] not in ("warframe", "exalted")}
+        out = mxp.summary(snap["mxp"], snap["mr"], mxp.adjust40(snap["items"], flags, max_of))
+        if not full or not out:
+            return out
+        nodes = mxp.data()["n"]
+
+        def group(tags: list[str]) -> list[dict]:
+            by: dict[str, dict] = {}
+            for t in tags:
+                if t in nodes:
+                    exp, name, planet = nodes[t]
+                    g = by.setdefault(planet, {"planet": planet, "xp": 0, "nodes": []})
+                    g["xp"] += exp
+                    g["nodes"].append(name)
+            return list(by.values())
+
+        code = self.STATUS_CODE
+        cands = []
+        for r in rows:
+            if r["slot"] == "exalted" or r.get("founder"):
+                continue
+            if r["slot"] == "warframe":
+                for part, en, nm, owned, key in ((r["base"], r["en"], r.get("ko") or r["en"], r.get("owned"), r["key"]),
+                                                 (r.get("prime"), f"{r['en']} Prime", f"{r.get('ko') or r['en']} 프라임",
+                                                  r.get("primeOwned"), r["key"] + ":prime")):
+                    if part and part.get("exists"):
+                        cands.append({"key": key, "name": nm, "slot": "warframe", "code": code.get(part["status"], "u"),
+                                      "rank": part.get("rank"), "max": part.get("maxRank"), "mr": None, "owned": bool(owned),
+                                      "ez": mxp.ease((self.catalog.how_to_get(en) or {}).get("how"))})
+            else:
+                cands.append({"key": r["key"], "name": r.get("ko") or r["en"], "slot": r["slot"], "code": code.get(r.get("status"), "u"),
+                              "rank": r.get("rank"), "max": r.get("maxRank"), "mr": r.get("mr"), "owned": bool(r.get("owned")),
+                              "ez": mxp.ease((self.catalog.how_to_get(r["en"]) or {}).get("how"))})
+        return {**out, "rec": mxp.recommend(cands, snap["mr"]), "nl": group(snap["mxp"]["nl"]), "sl": group(snap["mxp"]["sl"])}
 
     def sync(self) -> dict:
         if not self.account_id:
@@ -454,9 +524,11 @@ def make_handler(app: AppState, token: str):
                 if url.path == "/api/update/status":
                     return self._json(update.progress())
                 if url.path == "/api/world":
-                    return self._json(world.get(force=q.get("force", ["0"])[0] == "1"))
+                    return self._json(app.baro_marks(world.get(force=q.get("force", ["0"])[0] == "1")))
                 if url.path == "/api/chores":
                     return self._json(chores.state())
+                if url.path == "/api/mxp":  # 다음 MR까지 (mxp.py)
+                    return self._json({"ok": True, "mxp": app.mxp_info(full=True)})
                 if url.path == "/api/stats":  # 친구 컬렉션 통계 (마스터 완료만)
                     return self._json(app.stats_view())
                 if url.path == "/api/riven/weapons":

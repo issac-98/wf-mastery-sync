@@ -1072,3 +1072,32 @@ button.rv-chip { cursor: pointer; }
 /* 아너리아 카드: 얻는 법 */
 .card.hon .hon-how { font-size: 12px; color: var(--muted); margin: 4px 0 6px; line-height: 1.4; }
 .card.hon { cursor: pointer; }
+
+/* ---------- 다음 MR까지 (2.28.0) ---------- */
+.mxp-bar { padding: 12px 16px; margin-bottom: 12px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow); }
+.mxp-bar .bar { margin-top: 8px; }
+.mxp-top { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; font-variant-numeric: tabular-nums; }
+.mxp-need { color: var(--muted); }
+.mxp-need b { color: var(--accent); }
+.mxp-top .btn { margin-left: auto; }
+.mxp-sum { font-size: 15px; margin: 4px 0; font-variant-numeric: tabular-nums; }
+.mxp-sum b { color: var(--accent); }
+.mxp-parts { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.mxp-hint { margin: 10px 0 0; padding: 8px 12px; border-radius: 8px; background: var(--accent-soft); }
+#mxpBody h3 { margin: 16px 0 6px; font-size: 15px; }
+#mxpBody h3 small { font-weight: 400; color: var(--muted); font-size: 12px; margin-left: 6px; }
+#mxpBody details { margin: 2px 0 2px 12px; }
+#mxpBody summary { cursor: pointer; }
+.mxp-nodes { color: var(--muted); font-size: 12.5px; padding: 4px 0 6px 16px; }
+.mxp-list { list-style: none; margin: 0; padding: 0; columns: 2; column-gap: 24px; }
+.mxp-list li { display: flex; gap: 8px; align-items: baseline; padding: 3px 0; break-inside: avoid; font-size: 13.5px; }
+.mxp-list li .muted { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mxp-gain { color: var(--ok); font-weight: 600; font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#mxpBody .small { font-size: 12px; margin-top: 14px; }
+#mxpModal .modal-card { max-height: 88vh; overflow: auto; }
+.mxp-list .linklike { color: var(--text); font-size: 13.5px; text-decoration: none; text-align: left; }
+.mxp-list .linklike:hover { text-decoration: underline; color: var(--accent); }
+
+/* 바로 키티어: 마스터 안 한 것 (2.28.0) */
+.baro-todo { margin: 8px 0; padding: 8px 12px; border-radius: 8px; background: var(--accent-soft); font-size: 13px; }
+.baro-want td:first-child { font-weight: 600; }

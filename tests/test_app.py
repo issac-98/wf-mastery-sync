@@ -2948,3 +2948,77 @@ def test_honoria():
     finally:
         share._req = old
         os.environ.pop("WFMS_SHARE_REST", None)
+
+
+def test_mastery_xp_baro_and_syndicate_honoria():
+    """2.28.0: 다음 MR까지(mxp.py) · 쉽게 채울 것 추천 · 바로 키티어 물건 마스터 표시 · 신디케이트 랭크 아너리아 자동 체크"""
+    from wf_mastery_sync import honoria, mxp, server, store, world
+    assert (mxp.threshold(5), mxp.threshold(30), mxp.threshold(36)) == (62_500, 2_250_000, 3_135_000)
+    assert mxp.default_spec("/lotus/types/vehicles/hoverboard/x/deck") == [30, 1000]
+    assert mxp.default_spec("/lotus/weapons/sentients/operatoramplifiers/set1/barrel/p") == [30, 500]
+    assert mxp.default_spec("/lotus/types/game/crewship/railjack/defaultharness") == [30, 1000]  # 플렉서스
+    assert mxp.default_spec("/lotus/powersuits/khora/kavat/khorakavatpowersuit") == 0             # 베나리
+    assert mxp.ease(["마켓에서 설계도 구매: 15,000 크레딧", "또는 마켓에서 완제품 구매: 150 플래티넘"]) == [1, "마켓에서 설계도 구매: 15,000 크레딧"]
+    assert mxp.ease(["클랜 도장 화학 연구실에서 연구한 뒤 설계"])[0] == 2
+    assert mxp.ease(["이벤트 상점 (이벤트 기간에만): 설계도", "오스트론 평판 상점: 설계도 (등급 이상)"]) == [3, "오스트론 평판 상점"]
+    assert mxp.ease(["프라임(볼트됨): 지금은 렐릭이 미션에서 안 나옵니다."]) is None
+
+    kuva, braton, rhino = uid("Kuva Bramma"), uid("Braton"), uid("Rhino")
+    amp = "/Lotus/Weapons/Sentients/OperatorAmplifiers/Set1/Barrel/SentAmpSet1BarrelPartA"
+    body = {"DisplayName": "Yundol", "PlayerLevel": 2,
+            "LoadOutInventory": {"XPInfo": [{"ItemType": kuva, "XP": 100_000_000}, {"ItemType": rhino, "XP": 1_000_000},
+                                            {"ItemType": braton, "XP": 500 * 100}, {"ItemType": amp, "XP": 500 * 400},
+                                            {"ItemType": "/Lotus/Powersuits/Khora/Kavat/KhoraKavatPowerSuit", "XP": 9_000_000}]},
+            "ChallengeProgress": [],
+            "Missions": [{"Tag": "EarthToMarsJunction", "Completes": 2, "Tier": 1}, {"Tag": "CeresToJupiterJunction", "Completes": 1},
+                         {"Tag": "SolNode7", "Completes": 3}, {"Tag": "CeresToJupiterJunction", "Completes": 0, "Tier": None}],
+            "PlayerSkills": {"LPP_SPACE": 4, "LPS_PILOTING": 10, "LPS_GUNNERY": 3},
+            "Affiliations": [{"Tag": "RedVeilSyndicate", "Standing": 99, "Title": 5}, {"Tag": "NewLokaSyndicate", "Title": -2},
+                             {"Tag": "RadioLegionIntermission16Syndicate", "Title": 12}]}
+    p = prof.parse(json.dumps({"Results": [body]}))
+    assert p.missions == {"EarthToMarsJunction": 1, "CeresToJupiterJunction": 0, "SolNode7": 0}
+    assert p.skills == {"LPS_PILOTING": 10, "LPS_GUNNERY": 3}
+    assert p.challenges["sy:RedVeilSyndicate"] == 5 and p.challenges["sy:NewLokaSyndicate"] == 0
+    m = mxp.calc(p.xp, p.missions, p.skills)
+    # 쿠바 30까지 3,000 + 라이노 6,000 + 브래튼 랭크 10 = 1,000 + 앰프 랭크 20 = 2,000 (베나리 없음)
+    assert m["eq"] == 3000 + 6000 + 1000 + 2000
+    assert (m["sc"], m["sp"]) == (2000, 1000) and m["ir"] == 13 * 1500 and m["il"] == 7
+    assert "EarthToMarsJunction" not in m["nl"] and "CeresToJupiterJunction" in m["sl"] and "SolNode7" not in m["nl"]
+    total = m["eq"] + m["sc"] + m["sp"] + m["ir"]
+    with TempAppData() as d:
+        _synced(d, "Yundol", 2)
+        app = server.AppState()
+        app.apply_profile(p, "server")
+        snap = app.mastery_snapshot()
+        assert snap["mxp"] == m and snap["hon"]["sy:RedVeilSyndicate"] == 5
+        s = app.state()["mxp"]
+        assert s["total"] == total and s["need"] == max(0, mxp.threshold(3) - total) and s["intr"] == {"left": 7, "xp": 7 * 1500}
+        store.set_flag("kuva bramma", "rank40", True)  # '40 찍음' → 31~40 더함
+        assert app.state()["mxp"]["total"] == total + 1000
+        full = app.mxp_info(full=True)
+        lv = {x["key"]: x for x in full["rec"]["lv"]}
+        get = {x["key"]: x for x in full["rec"]["get"]}
+        assert lv["braton"]["gain"] == 2000 and "rhino" not in lv and "rhino" not in get and "kuva bramma" not in lv
+        assert get["skana"]["tier"] == 1 and get["skana"]["gain"] == 3000 and get["excalibur"]["gain"] == 6000
+        assert "lex" not in get  # 렉스는 MR 3 필요 (지금 MR 2)
+        assert all(g["tier"] <= h["tier"] for g, h in zip(full["rec"]["get"], full["rec"]["get"][1:]))
+        assert any(g["planet"] == "교차점" for g in full["sl"])
+        store.set_flag("skana", "owned", True)  # 보유 체크 → 레벨만 올리면 되는 것
+        assert "skana" in {x["key"] for x in app.mxp_info(full=True)["rec"]["lv"]}
+        # 신디케이트 랭크 5 · 나이트웨이브 쇼크웨이브 랭크 29 → 아너리아 자동
+        hr = {r["id"]: r for r in app.hon_rows()}
+        assert hr["redveiltitle"]["auto"] and not hr["newlokatitle"]["auto"] and hr["newlokatitle"]["prog"] == 0
+        assert not hr["shockwavetitle"]["auto"] and hr["shockwavetitle"]["prog"] == 12
+        # 바로 키티어: 컬렉션에 있는 물건에 내 마스터리
+        now = _time.time()
+        dt = lambda s: {"$date": {"$numberLong": str(int(s * 1000))}}  # noqa: E731
+        st = lambda u: u.replace("/Lotus/", "/Lotus/StoreItems/", 1)  # noqa: E731
+        ws = {"Time": int(now), "VoidTraders": [{"Activation": dt(now - 60), "Expiry": dt(now + 3600), "Node": "PlutoHUB", "Manifest": [
+            {"ItemType": st(uid("Lex")), "PrimePrice": 100}, {"ItemType": st(braton)}, {"ItemType": st(rhino)},
+            {"ItemType": "/Lotus/StoreItems/Upgrades/Mods/Rifle/Expert/WeaponFireDamageModExpert"}]}]}
+        w = world.parse(ws, [], now)
+        assert w["baro"]["items"][0]["u"] == uid("Lex").lower()
+        marks = [(i.get("m"), i.get("key"), i["name"]) for i in app.baro_marks(w)["baro"]["items"]]
+        assert marks[:3] == [("todo", "lex", "렉스"), ("prog", "braton", "브래튼"), ("done", "rhino", "라이노")] and marks[3][0] is None
+        assert "m" not in w["baro"]["items"][0]  # 원래 월드는 그대로
+    assert honoria.load()  # 자료가 있음

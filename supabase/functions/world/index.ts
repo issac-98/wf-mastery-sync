@@ -159,7 +159,7 @@ function parse(ws: any, rows: [number, string][], tiers: Record<string, string>,
     const active = !!(act && act <= nowMs);
     baro = { active, activation: act, expiry: exp, location: node(t.Node || "").name,
       items: active ? (t.Manifest || []).map((i: any) => ({ name: itemName(i.ItemType || ""), ducats: i.PrimePrice ?? null,
-        credits: i.RegularPrice ?? null })) : [] };
+        credits: i.RegularPrice ?? null, u: String(i.ItemType || "").toLowerCase().replace("/storeitems/", "/") })) : [] };
     break;
   }
 

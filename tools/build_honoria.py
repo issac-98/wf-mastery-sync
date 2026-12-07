@@ -134,6 +134,9 @@ HOW = {
 VENDOR_KO = {"RoatheHonoriaVendorManifest": ("로스 상점", "La Cathédrale 로스에게서 구매 ('옛 평화' 완료 뒤, 날마다 바뀜)"),
              "HunhowVendorManifest": ("헌하우 상점", "폰티스 탑 헌하우에게서 구매 ('옥빛의 그림자: 성좌들' 완료 뒤)")}
 # 가격에 쓰는 것 중 게임 자료로 이름을 못 찾는 것 (위키 Honoria 표 기준)
+# 나이트웨이브 시즌 랭크 보상 아너리아 → 필요한 랭크 (위키 Honoria)
+NW_RANK = {"ShockwaveTitle": 29}
+
 PRICE_KO = {"/Lotus/Types/Restoratives/SyndicateTeamHealTotem": "분대용 체력 회복 키트 (대형)",
             "/Lotus/Types/Recipes/WarframeRecipes/PriestChassisBlueprint": "해로우 섀시 설계도"}
 FOCUS_KO = {"AP_ATTACK": "마두라이", "AP_TACTIC": "나라몬", "AP_WARD": "우나이루", "AP_DEFENSE": "바자린", "AP_POWER": "제누릭"}
@@ -190,14 +193,21 @@ def main(folder: Path) -> None:
                 shop[t] = (group, f"{where} · {price}" if price else where)
             elif leaf in EVENT_VENDORS:
                 shop[t] = ("이벤트", f"기간 한정 이벤트 상점 · {price}" if price else "기간 한정 이벤트 상점")
-    # 아너리아 → 신디케이트 (랭크 5, 평판 5,000)
+    # 아너리아 → 신디케이트 (랭크 5, 평판 5,000). 자동 체크: 프로필 Affiliations 의 Title(랭크)을 진행도 'sy:<태그>' 로
+    #  (PC profile.py · Edge Function profile 이 ch 에 같이 넣음) → ch = ['sy:<태그>'], need = 랭크
     synd: dict[str, str] = {}
+    synd_ch: dict[str, tuple[str, int]] = {}
     for sk, v in sy.items():
-        if sk.startswith("RadioLegion"):  # 나이트웨이브 시즌 (랭크 보상) → HOW
+        titles = [t.replace("/StoreItems", "") for t in re.findall(r"/Lotus/(?:StoreItems/)?Types/Items/Titles/[A-Za-z0-9/]+", json.dumps(v))]
+        if sk.startswith("RadioLegion"):  # 나이트웨이브 시즌 (랭크 보상) → 글은 HOW, 랭크는 NW_RANK
+            for t in titles:
+                if t.rsplit("/", 1)[1] in NW_RANK:
+                    synd_ch[t] = (f"sy:{sk}", NW_RANK[t.rsplit("/", 1)[1]])
             continue
         name = ko.get(v.get("name", ""), "") or sk
-        for t in re.findall(r"/Lotus/(?:StoreItems/)?Types/Items/Titles/[A-Za-z0-9/]+", json.dumps(v)):
-            synd[t.replace("/StoreItems", "")] = f"{name} 랭크 5 (평판 5,000)"
+        for t in titles:
+            synd[t] = f"{name} 랭크 5 (평판 5,000)"
+            synd_ch[t] = (f"sy:{sk}", 5)
 
     items = []
     for path, v in fl.items():
@@ -230,6 +240,8 @@ def main(folder: Path) -> None:
             row.update(group="신디케이트", how=synd[path])
         else:
             row.update(group="기타", how=HOW.get(leaf, ""))
+        if path in synd_ch and "ch" not in row:
+            row.update(ch=[synd_ch[path][0]], need=synd_ch[path][1])
         if leaf in FOUNDER:
             row["founder"] = True
         items.append(row)
