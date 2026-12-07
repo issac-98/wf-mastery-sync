@@ -1,0 +1,560 @@
+{
+"_": "tools/build_mobile.py circuit_table 이 만듦 (두비리 순환로 이름 → [한국어, 열쇠, 좋은 인카논])",
+"names": {
+"gorgon": [
+"고르곤",
+"gorgon",
+0
+],
+"dera": [
+"데라",
+"dera",
+0
+],
+"dread": [
+"드레드",
+"dread",
+0
+],
+"latron": [
+"래트론",
+"latron",
+2
+],
+"miter": [
+"마이터",
+"miter",
+1
+],
+"burston": [
+"버스튼",
+"burston",
+2
+],
+"vectis": [
+"벡티스",
+"vectis",
+0
+],
+"boar": [
+"보어",
+"boar",
+0
+],
+"boltor": [
+"볼터",
+"boltor",
+1
+],
+"braton": [
+"브래튼",
+"braton",
+0
+],
+"soma": [
+"소마",
+"soma",
+0
+],
+"strun": [
+"스트런",
+"strun",
+1
+],
+"sybaris": [
+"시바리스",
+"sybaris",
+0
+],
+"torid": [
+"토리드",
+"torid",
+2
+],
+"paris": [
+"패리스",
+"paris",
+0
+],
+"gammacor": [
+"감마코어",
+"gammacor",
+0
+],
+"dualtoxocyst": [
+"듀얼 톡소시스트",
+"dual toxocyst",
+2
+],
+"despair": [
+"디스페어",
+"despair",
+0
+],
+"lato": [
+"라토",
+"lato",
+0
+],
+"lex": [
+"렉스",
+"lex",
+1
+],
+"vasto": [
+"바스토",
+"vasto",
+0
+],
+"ballistica": [
+"발리스티카",
+"ballistica",
+0
+],
+"bronco": [
+"브롱코",
+"bronco",
+0
+],
+"cestra": [
+"세스트라",
+"cestra",
+0
+],
+"stug": [
+"스터그",
+"stug",
+0
+],
+"sicarus": [
+"시카루스",
+"sicarus",
+0
+],
+"atomos": [
+"아토모스",
+"atomos",
+0
+],
+"angstrum": [
+"앙스트럼",
+"angstrum",
+0
+],
+"zylok": [
+"자일락",
+"zylok",
+0
+],
+"kunai": [
+"쿠나이",
+"kunai",
+0
+],
+"furis": [
+"퓨리스",
+"furis",
+0
+],
+"namisolo": [
+"나미 솔로",
+"nami solo",
+0
+],
+"destreza": [
+"데스트레자",
+"destreza",
+0
+],
+"dualichor": [
+"듀얼 이코르",
+"dual ichor",
+0
+],
+"magistar": [
+"마기스타",
+"magistar",
+0
+],
+"bo": [
+"보",
+"bo",
+0
+],
+"ceramicdagger": [
+"세라믹 대거",
+"ceramic dagger",
+0
+],
+"skana": [
+"스카나",
+"skana",
+0
+],
+"sibear": [
+"시비어",
+"sibear",
+0
+],
+"ackandbrunt": [
+"아크 & 브런트",
+"ack & brunt",
+0
+],
+"anku": [
+"안쿠",
+"anku",
+0
+],
+"obex": [
+"오벡스",
+"obex",
+0
+],
+"okina": [
+"오키나",
+"okina",
+1
+],
+"furax": [
+"퓨랙스",
+"furax",
+0
+],
+"hate": [
+"헤이트",
+"hate",
+0
+],
+"excalibur": [
+"엑스칼리버",
+"excalibur",
+0
+],
+"loki": [
+"로키",
+"loki",
+0
+],
+"mag": [
+"매그",
+"mag",
+0
+],
+"rhino": [
+"라이노",
+"rhino",
+0
+],
+"ash": [
+"애쉬",
+"ash",
+0
+],
+"ember": [
+"엠버",
+"ember",
+0
+],
+"trinity": [
+"트리니티",
+"trinity",
+0
+],
+"volt": [
+"볼트",
+"volt",
+0
+],
+"nyx": [
+"닉스",
+"nyx",
+0
+],
+"frost": [
+"프로스트",
+"frost",
+0
+],
+"banshee": [
+"밴쉬",
+"banshee",
+0
+],
+"saryn": [
+"새린",
+"saryn",
+0
+],
+"vauban": [
+"바우반",
+"vauban",
+0
+],
+"nova": [
+"노바",
+"nova",
+0
+],
+"nekros": [
+"네크로스",
+"nekros",
+0
+],
+"valkyr": [
+"발키르",
+"valkyr",
+0
+],
+"oberon": [
+"오베론",
+"oberon",
+0
+],
+"zephyr": [
+"제피르",
+"zephyr",
+0
+],
+"hydroid": [
+"하이드로이드",
+"hydroid",
+0
+],
+"mirage": [
+"미라지",
+"mirage",
+0
+],
+"limbo": [
+"림보",
+"limbo",
+0
+],
+"mesa": [
+"메사",
+"mesa",
+0
+],
+"chroma": [
+"크로마",
+"chroma",
+0
+],
+"equinox": [
+"이쿼녹스",
+"equinox",
+0
+],
+"atlas": [
+"아틀라스",
+"atlas",
+0
+],
+"wukong": [
+"오공",
+"wukong",
+0
+],
+"ivara": [
+"이바라",
+"ivara",
+0
+],
+"nezha": [
+"나타",
+"nezha",
+0
+],
+"inaros": [
+"이나로스",
+"inaros",
+0
+],
+"titania": [
+"티타니아",
+"titania",
+0
+],
+"nidus": [
+"나이더스",
+"nidus",
+0
+],
+"octavia": [
+"옥타비아",
+"octavia",
+0
+],
+"harrow": [
+"해로우",
+"harrow",
+0
+],
+"gara": [
+"가라",
+"gara",
+0
+],
+"khora": [
+"코라",
+"khora",
+0
+],
+"revenant": [
+"레버넌트",
+"revenant",
+0
+],
+"garuda": [
+"가루다",
+"garuda",
+0
+],
+"baruuk": [
+"바루크",
+"baruuk",
+0
+],
+"hildryn": [
+"힐드린",
+"hildryn",
+0
+],
+"wisp": [
+"위습",
+"wisp",
+0
+],
+"gauss": [
+"가우스",
+"gauss",
+0
+],
+"grendel": [
+"그렌델",
+"grendel",
+0
+],
+"protea": [
+"프로티아",
+"protea",
+0
+],
+"xaku": [
+"자쿠",
+"xaku",
+0
+],
+"lavos": [
+"라보스",
+"lavos",
+0
+],
+"sevagoth": [
+"세바고스",
+"sevagoth",
+0
+],
+"yareli": [
+"야렐리",
+"yareli",
+0
+],
+"caliban": [
+"칼리반",
+"caliban",
+0
+],
+"gyre": [
+"자이어",
+"gyre",
+0
+],
+"styanax": [
+"스티아낙스",
+"styanax",
+0
+],
+"voruna": [
+"보루나",
+"voruna",
+0
+],
+"citrine": [
+"시트린",
+"citrine",
+0
+],
+"kullervo": [
+"쿨레르보",
+"kullervo",
+0
+],
+"dagath": [
+"다가스",
+"dagath",
+0
+],
+"qorvex": [
+"코르벡스",
+"qorvex",
+0
+],
+"dante": [
+"단테",
+"dante",
+0
+],
+"jade": [
+"제이드",
+"jade",
+0
+],
+"koumei": [
+"코우메이",
+"koumei",
+0
+],
+"cyte09": [
+"Cyte-09",
+"cyte-09",
+0
+],
+"temple": [
+"템플",
+"temple",
+0
+],
+"oraxia": [
+"오락시아",
+"oraxia",
+0
+],
+"nokko": [
+"놋코",
+"nokko",
+0
+],
+"uriel": [
+"우리엘",
+"uriel",
+0
+],
+"follie": [
+"폴리",
+"follie",
+0
+],
+"siriusandorion": [
+"시리우스 & 오리온",
+"sirius & orion",
+0
+],
+"narin": [
+"나린",
+"narin",
+0
+]
+}
+}

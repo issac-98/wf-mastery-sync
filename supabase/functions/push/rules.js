@@ -4,7 +4,7 @@
 // 커뮤니티 알림 = 휴대폰 docs/app.js nCompute · 안드로이드 Notify.kt community() 와 같은 규칙 (key 도 안드로이드와 같게).
 // 한쪽을 바꾸면 나머지도 똑같이.
 
-export const AL_DEF = { arb: "S", reward: true, baro: true, chores: true };
+export const AL_DEF = { arb: "S", reward: true, baro: true, chores: true, circuit: true };
 const ARB_TIERS = { S: ["S"], SA: ["S", "A"], off: [] };
 const WORDS = ["카탈리스트", "리액터", "포르마", "엑실러스", "니타인", "catalyst", "reactor", "forma", "exilus", "nitain"];
 const LEAD = 60 * 60000;           // 중재: 시작 1시간 전부터
@@ -21,7 +21,7 @@ const obj = (x) => (x && typeof x === "object" && !Array.isArray(x) ? x : {});
 export function alClean(p) {
   p = obj(p);
   const out = { at: int(p.at), arb: Object.hasOwn(ARB_TIERS, p.arb) ? p.arb : AL_DEF.arb };
-  for (const k of ["reward", "baro", "chores"]) out[k] = typeof p[k] === "boolean" ? p[k] : AL_DEF[k];
+  for (const k of ["reward", "baro", "chores", "circuit"]) out[k] = typeof p[k] === "boolean" ? p[k] : AL_DEF[k];
   return out;
 }
 
@@ -66,7 +66,30 @@ export function worldAlerts(w, p, now, snap = null, ux = null) {
     out.push({ key: `baro:${int(b.activation)}`, title: k ? `바로 키티어 도착 · 마스터 안 한 것 ${k}개` : "바로 키티어 도착",
       text: `${b.location ?? ""}${n ? ` · 물건 ${n}개` : ""}${k ? ` · ${todo.slice(0, 3).join(", ")}${k > 3 ? ` 외 ${k - 3}개` : ""}` : ""}` });
   }
+  const c = w.circuit;
+  if (p.circuit && c && typeof c === "object" && !Array.isArray(c) && int(c.activation) <= now && now < int(c.expiry)) {
+    const [frames, goods] = circuitTodo(c, snap);
+    if (frames.length || goods.length) {
+      const parts = [...(frames.length ? [`마스터 안 한 워프레임 ${frames.join(", ")}`] : []), ...(goods.length ? [`좋은 인카논 ${goods.join(", ")}`] : [])];
+      out.push({ key: `circuit:${int(c.activation)}`, title: "두비리 순환로 이번 주 보상", text: parts.join(" · ") });
+    }
+  }
   return out;
+}
+
+// 순환로: [일반 워프레임 중 게임 기록 코드가 n·p 인 것, 강철의 길 인카논 중 좋은 것 (강력 추천은 이름 뒤에 표시)]
+export function circuitTodo(c, snap) {
+  const it = obj(obj(snap).items), frames = [], goods = [];
+  for (const x of Array.isArray(c.normal) ? c.normal : []) {
+    if (!x || typeof x !== "object") continue;
+    let v = x.k && Object.hasOwn(it, String(x.k ?? "")) ? it[String(x.k ?? "")] : null;
+    v = Array.isArray(v) && v.length ? v[0] : null;
+    if (Array.isArray(v) && v.length && (v[0] === "n" || v[0] === "p")) frames.push(String(x.name ?? ""));
+  }
+  for (const x of Array.isArray(c.hard) ? c.hard : []) {
+    if (x && typeof x === "object" && Number.isInteger(x.g) && x.g >= 1) goods.push(String(x.name ?? "") + (x.g >= 2 ? " (강력 추천)" : ""));
+  }
+  return [frames, goods];
 }
 
 // ---------------------------------------------------------------- 바로 키티어: 내가 마스터 안 한 물건

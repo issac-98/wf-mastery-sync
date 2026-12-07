@@ -16,6 +16,8 @@ GRADE_COLOR = {"최상옵": "#f0c35c", "상옵": "#4cc286", "중옵": "#79a8ff",
 
 
 class Overlay:
+    TITLE = "리벤 판정"
+
     def __init__(self, on_read, on_close=None, hotkeys=None, on_report=None):
         self.on_read = on_read          # F9 / [읽기] → 서버가 화면을 읽고 update() 로 결과를 보낸다
         self.on_close = on_close
@@ -67,7 +69,7 @@ class Overlay:
 
         root = tk.Tk()
         self.root = root
-        root.title("리벤 판정")
+        root.title(self.TITLE)
         root.overrideredirect(True)
         root.attributes("-topmost", True)
         try:
@@ -85,7 +87,7 @@ class Overlay:
 
         head = tk.Frame(root, bg="#20252c")
         head.pack(fill="x")
-        title = tk.Label(head, text="  리벤 판정", bg="#20252c", fg=FG, font=self.f_title, anchor="w")
+        title = tk.Label(head, text="  " + self.TITLE, bg="#20252c", fg=FG, font=self.f_title, anchor="w")
         title.pack(side="left", pady=4)
         tk.Button(head, text="✕", command=self._close, bg="#20252c", fg=DIM, bd=0, font=self.f_body,
                   activebackground="#2b313a", activeforeground=FG, cursor="hand2").pack(side="right", padx=4)
@@ -233,6 +235,59 @@ class Overlay:
         if notice:  # 신고 결과
             self._label(self.body, notice, fg="#f07167" if p.get("noticeError") else "#4cc286", font=self.f_small,
                         wraplength=300).pack(anchor="w", pady=(6, 0))
+        self.root.update_idletasks()
+        self._remember_geom()
+
+
+class RelicOverlay(Overlay):
+    """성유물 보상 창: 카드마다 이름 · 플래티넘 · 두캇 · 마스터 필요 (relic.RelicSession)"""
+    TITLE = "성유물 보상"
+
+    def _render(self, p: dict) -> None:
+        import tkinter as tk
+        for w in self.body.winfo_children():
+            w.destroy()
+        if not self.hotkey_ok and sys.platform == "win32" and self._hk is not None:
+            self._label(self.body, "F9 단축키를 등록하지 못했습니다. [읽기]를 눌러 주세요.", fg="#f0a24a", font=self.f_small).pack(anchor="w")
+        status = p.get("status")
+        if status:
+            self._label(self.body, status, fg="#79a8ff" if not p.get("error") else "#f07167", font=self.f_small,
+                        wraplength=320).pack(anchor="w")
+        cards = p.get("cards") or []
+        if cards:
+            row = tk.Frame(self.body, bg=BG)
+            row.pack(fill="x", pady=(4, 0))
+            for i, c in enumerate(cards):
+                best = i == p.get("best")
+                col = tk.Frame(row, bg=BG, highlightthickness=2 if best else 1,
+                               highlightbackground="#e2b35a" if best else LINE, padx=8, pady=6)
+                col.pack(side="left", fill="both", expand=True, padx=(0, 6))
+                self._label(col, c.get("ko") or "?", font=self.f_title, wraplength=150).pack(anchor="w")
+                sell = c.get("sell")
+                plat = f"{sell}p" if isinstance(sell, (int, float)) else ("시세 없음" if c.get("slug") else "마켓 없음")
+                self._label(col, plat, fg="#f0c35c" if best else FG, font=(self.f_title[0], 13, "bold")).pack(anchor="w")
+                self._label(col, f"두캇 {c.get('ducats') or 0}", fg=DIM, font=self.f_small).pack(anchor="w")
+                need = c.get("need") or {}
+                m = need.get("m")
+                if m:
+                    txt, fg = {"todo": ("마스터 안 함", "#f0a24a"), "prog": (f"랭크 {need.get('rank') or 0} (마스터 중)", "#79a8ff"),
+                               "done": ("마스터 완료", "#4cc286")}.get(m, ("", DIM))
+                    if txt:
+                        self._label(col, txt, fg=fg, font=self.f_small).pack(anchor="w")
+                if (c.get("score") or 0) < 0.85:  # 이름 일부만 읽힘
+                    self._label(col, "읽기 불확실 (틀리면 신고)", fg="#f0a24a", font=self.f_small).pack(anchor="w")
+                if best:
+                    self._label(col, "★ 시세 가장 높음", fg="#e2b35a", font=self.f_small).pack(anchor="w", pady=(2, 0))
+            if p.get("priceError"):
+                self._label(self.body, "마켓 시세를 받지 못했습니다 (이름·두캇만).", fg="#f0a24a", font=self.f_small).pack(anchor="w", pady=(4, 0))
+            self._label(self.body, "시세 = 워프레임 마켓 판매 최저가 (10분마다 새로)", fg=DIM, font=self.f_small).pack(anchor="w", pady=(4, 0))
+        elif not status:
+            self._label(self.body, "성유물 보상을 고르는 화면에서 F9를 누르면\n카드마다 시세·두캇을 보여 줍니다 (1~4명).",
+                        fg=DIM, font=self.f_small).pack(anchor="w")
+        notice = p.get("notice")
+        if notice:
+            self._label(self.body, notice, fg="#f07167" if p.get("noticeError") else "#4cc286", font=self.f_small,
+                        wraplength=320).pack(anchor="w", pady=(6, 0))
         self.root.update_idletasks()
         self._remember_geom()
 

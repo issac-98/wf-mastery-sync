@@ -22,7 +22,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from . import __version__, catalog_update, chores, eelog, library, login, paths, profile as prof, store, winutil, world
-from . import alerts, cloudsync, diag, favs, honoria, hotkey, market, modscan, mxp, net, notify, ocr, riven_session, settings, share, stats, update
+from . import alerts, cloudsync, diag, favs, honoria, hotkey, market, modscan, mxp, net, notify, ocr, relic, riven_session, settings, share, stats, update
 from .catalog import Catalog
 
 WEB_DIR = paths.DATA_DIR / "web"
@@ -55,6 +55,8 @@ class AppState:
         self.riven = riven_session.RivenSession(self.hotkeys)
         self.riven.reporter = self.overlay_report  # 판정 창 [신고]
         self.scan = modscan.BuildScan(self.hotkeys)
+        self.relic = relic.RelicSession(self.hotkeys, prices=market.prices_by_slug, need=self.relic_need)  # 성유물 보상 창
+        self.relic.reporter = self.overlay_report
         self.cloud = cloudsync.get()  # 여러 PC 체크 맞추기 (계정 + 비밀번호일 때만)
         self.cloud.snapshot_provider = self.mastery_snapshot
         self.cloud.world_provider = world.get  # 휴대폰용 월드 (켜져 있는 PC가 받은 것을 올림)
@@ -269,6 +271,36 @@ class AppState:
         if getattr(self, "_baro_ux", (None, None))[0] is not cat:
             self._baro_ux = (cat, alerts.baro_index(library.mastery_index(cat, library.build(cat, None, {}))))
         return self.mastery_snapshot(), self._baro_ux[1]
+
+    def relic_need(self, part: dict) -> dict | None:
+        """성유물 보상 부품의 주인(워프레임·무기)을 내가 마스터했는지 {m: todo|prog|done, rank} (게임 동기화 전이면 None)"""
+        key = part.get("key") if isinstance(part, dict) else None
+        if not key or self.profile is None:
+            return None
+        with self.lock:
+            r = next((r for r in self.view_rows() if r["key"] == key), None)
+        if not r:
+            return None
+        m = r.get("prime") if part.get("prime") else r
+        st = m.get("status") if isinstance(m, dict) else None
+        if st not in ("mastered", "progress", "none", "check40"):
+            return None
+        return {"m": "done" if st in ("mastered", "check40") else "prog" if st == "progress" else "todo", "rank": m.get("rank")}
+
+    def circuit_marks(self, w: dict) -> dict:
+        """두비리 순환로 일반 워프레임에 내 마스터리 표시 (휴대폰 docs/app.js renderWorld 와 같은 규칙, 게임 동기화 전이면 표시 안 함)"""
+        c = w.get("circuit") if isinstance(w, dict) else None
+        if not isinstance(c, dict) or not c.get("normal") or self.profile is None:
+            return w
+        rows = {r["key"]: r for r in self.view_rows() if r["slot"] == "warframe"}
+        normal = []
+        for x in c["normal"]:
+            m = (rows.get(x.get("k")) or {}).get("base") if isinstance(x, dict) else None
+            st = m.get("status") if isinstance(m, dict) else None
+            if st in ("mastered", "progress", "none", "check40"):
+                x = {**x, "m": "done" if st in ("mastered", "check40") else "prog" if st == "progress" else "todo", "rank": m.get("rank")}
+            normal.append(x)
+        return {**w, "circuit": {**c, "normal": normal}}
 
     def baro_marks(self, w: dict) -> dict:
         """바로 키티어 물건 중 컬렉션 항목에 내 마스터리 표시 (m: 'todo' 안 함 · 'prog' 랭크 중 · 'done' 완료, key·rank)
@@ -522,7 +554,7 @@ def make_handler(app: AppState, token: str):
                 if url.path == "/api/update/status":
                     return self._json(update.progress())
                 if url.path == "/api/world":
-                    return self._json(app.baro_marks(world.get(force=q.get("force", ["0"])[0] == "1")))
+                    return self._json(app.circuit_marks(app.baro_marks(world.get(force=q.get("force", ["0"])[0] == "1"))))
                 if url.path == "/api/chores":
                     return self._json(chores.state())
                 if url.path == "/api/mxp":  # 다음 MR까지 (mxp.py)
@@ -538,6 +570,8 @@ def make_handler(app: AppState, token: str):
                     return self._json({"ok": True, **res})
                 if url.path == "/api/riven/session":
                     return self._json(app.riven.state())
+                if url.path == "/api/relic/state":
+                    return self._json(app.relic.state())
                 if url.path == "/api/mobile":  # 휴대폰에서 보기 (주소 + 계정 번호, QR 코드용)
                     base = update.mobile_url()
                     linked = share.enabled() and share.me()["mode"] == "account"
@@ -691,6 +725,12 @@ def make_handler(app: AppState, token: str):
                     return self._json(app.riven.open_overlay())
                 if p == "/api/overlay/close":
                     return self._json(app.riven.close_overlay())
+                if p == "/api/relic/open":  # 성유물 보상 창
+                    return self._json(app.relic.open_overlay())
+                if p == "/api/relic/close":
+                    return self._json(app.relic.close_overlay())
+                if p == "/api/relic/read":
+                    return self._json(app.relic.read_screen())
                 if p == "/api/scan/start":
                     return self._json(app.scan.start(body.get("groups") or None))
                 if p == "/api/scan/later":
@@ -883,6 +923,7 @@ def serve(open_window: bool = True, port: int = 0) -> None:
         if app.login:
             app.login.stop()
         app.riven.close_overlay()
+        app.relic.close_overlay()
         app.scan.cancel()
         winutil.tray_close()
         server.shutdown()

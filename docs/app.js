@@ -1318,11 +1318,13 @@
     } catch (e) {
       W.error = e.message;
     }
-    if (!W.data || Date.now() - W.at > 10 * 60000) {
+    if (!W.data || Date.now() - W.at > 10 * 60000 || !("circuit" in W.data)) {  // 예전 PC가 올린 것엔 순환로·낮밤이 없음 → 함수가 붙여 줌
       try {
         const base = String(META.supabase.url || "").replace(/\/$/, "");
         const r = await (await fetch(`${base}/functions/v1/world`)).json();
-        if (r?.data && Number(r.fetched_at) > W.at) { W.data = r.data; W.at = Number(r.fetched_at); W.error = ""; }
+        if (r?.data && (Number(r.fetched_at) > W.at || (W.data && !("circuit" in W.data) && "circuit" in r.data))) {
+          W.data = r.data; W.at = Number(r.fetched_at); W.error = "";
+        }
       } catch { /* 예전 서버 것 그대로 */ }
     }
     W.loading = false;
@@ -1331,6 +1333,24 @@
   }
   const until = (ms) => (ms > Date.now() ? untilText(ms) : "끝남");
   const clock = (ms) => new Date(ms).toLocaleString("ko-KR", { weekday: "short", hour: "numeric", minute: "2-digit" });
+  // 낮·밤·날씨 (PC extra.js ↔ 휴대폰 docs/app.js 같은 계산, warframestat 과 1분 안으로 같음):
+  // 아이돌론의 평원 = 시터스 현상금이 끝나는 때 기준 150분 한 바퀴, 마지막 50분이 밤 · 캠비온 퇴적지 = 평원이 낮이면 파스, 밤이면 봄 ·
+  // 오브 협곡 = 2018-11-10 08:13:48 UTC 부터 1600초 한 바퀴, 처음 400초가 따뜻함
+  function cycles(cetus, now) {
+    const out = [];
+    if (cetus && cetus.expiry) {
+      const P = 150 * 60000, N = 50 * 60000;
+      let end = cetus.expiry;
+      while (end <= now) end += P;
+      while (end - P > now) end -= P;
+      const night = end - now <= N, next = night ? end : end - N;
+      out.push(["아이돌론의 평원", night ? "밤" : "낮", next, night ? "낮" : "밤", night]);
+      out.push(["캠비온 퇴적지", night ? "봄" : "파스", next, night ? "파스" : "봄", night]);
+    }
+    const E = Date.UTC(2018, 10, 10, 8, 13, 48), L = 1600000, W = 400000, t = (((now - E) % L) + L) % L, warm = t < W;
+    out.push(["오브 협곡", warm ? "따뜻함" : "추움", now + (warm ? W - t : L - t), warm ? "추움" : "따뜻함", !warm]);
+    return out;
+  }
   function wPanel(title, sub, body) {
     return `<section class="card wp"><div class="wp-head"><h2>${title}</h2>${sub ? `<span class="fine">${sub}</span>` : ""}</div>${body}</section>`;
   }
@@ -1405,12 +1425,36 @@
           <table class="src baro"><tbody>${items.map((i) => `<tr class="${i.m === "todo" || i.m === "prog" ? "baro-want" : ""}"><td>${esc(i.name)}${mark(i)}</td><td class="p">${i.ducats ?? ""}${i.ducats ? " 두캇" : ""}${i.credits ? ` · ${num(i.credits)}` : ""}</td></tr>`).join("")}</tbody></table>`;
       }
     }
+    // 낮·밤·날씨
+    const cyHtml = cycles(d.cetus, now).map(([name, st, next, nst, dark]) => `<div class="cyc-row"><b>${name}</b>
+      <span class="cyc ${dark ? "dark" : "light"}">${st}</span><span class="fine">${nst}까지 ${until(next)}</span></div>`).join("");
+    // 두비리 순환로 (PC extra.js renderCircuit · 서버 circuit_marks 와 같은 표시)
+    const c = d.circuit && d.circuit.expiry > now ? d.circuit : null;
+    let ciHtml = `<div class="fine">순환로 정보가 없습니다.</div>`;
+    if (c) {
+      const fm = (x) => {
+        const it = x.k && S.data?.snapshot ? BYKEY[x.k] : null, m = it ? part(it, "b") : null;
+        const st = m && m.status;
+        return st === "mastered" || st === "check40" ? "done" : st === "progress" ? "prog" : st === "none" ? "todo" : "";
+      };
+      const normal = (c.normal || []).map((x) => ({ ...x, m: fm(x), rank: BYKEY[x.k] ? part(BYKEY[x.k], "b")?.rank : null }));
+      const mark = (x) => (x.m === "todo" ? ` <span class="pill prog">마스터 안 함</span>` : x.m === "prog" ? ` <span class="pill prog">랭크 ${x.rank ?? 0}</span>`
+        : x.m === "done" ? ` <span class="pill done">✔</span>` : "");
+      const good = (x) => (x.g >= 2 ? ` <span class="pill inc2">강력 추천</span>` : x.g === 1 ? ` <span class="pill inc1">추천</span>` : "");
+      ciHtml = `<div class="circ-h">일반 · 워프레임</div>
+        <div class="circ-list">${normal.map((x) => `<span class="circ-it ${x.m === "todo" || x.m === "prog" ? "want" : ""}">${esc(x.name)}${mark(x)}</span>`).join("")}</div>
+        <div class="circ-h">강철의 길 · 인카논 제네시스 <span class="fine">(5·10단계에서 2개 고름)</span></div>
+        <div class="circ-list">${(c.hard || []).map((x) => `<span class="circ-it ${x.g ? `good${x.g >= 2 ? 2 : 1}` : ""}">${esc(x.name)}${good(x)}</span>`).join("")}</div>
+        <div class="fine">추천은 2026 인카논 티어표 기준입니다.</div>`;
+    }
     el.innerHTML = head
       + wPanel("균열", "", fisHtml)
       + wPanel("중재", cur ? until(cur.expiry) : "", arbHtml)
+      + wPanel("낮·밤·날씨", "", cyHtml)
       + wPanel("출격", s ? until(s.expiry) : "", soHtml)
       + wPanel("집정관 사냥", ar ? until(ar.expiry) : "", arHtml)
       + wPanel("얼럿", alerts.length ? `${alerts.length}개` : "", alHtml)
+      + wPanel("두비리 순환로", c ? `바뀌기까지 ${until(c.expiry)}` : "", ciHtml)
       + wPanel("바로 키티어", baSub, baHtml);
   }
 
@@ -2883,11 +2927,11 @@
   // ------------------------------------------------------------------ 월드·숙제 알림 설정 + 휴대폰 알림(웹 푸시)
   // 설정은 내 저장 공간(alerts, at 이 더 나중 것)으로 PC·안드로이드 앱·서버가 같이 쓴다 (PC alerts.py 와 같은 모양)
   // 웹 푸시: 서버(Supabase Edge Function push)가 10분마다 확인해서 보낸다. 아이폰은 '홈 화면에 추가'한 아이콘으로 열었을 때만 (iOS 16.4+)
-  const AL_DEF = { arb: "S", reward: true, baro: true, chores: true };
+  const AL_DEF = { arb: "S", reward: true, baro: true, chores: true, circuit: true };
   function alClean(p) {
     p = p && typeof p === "object" ? p : {};
     const out = { at: nInt(p.at), arb: ["S", "SA", "off"].includes(p.arb) ? p.arb : AL_DEF.arb };
-    for (const k of ["reward", "baro", "chores"]) out[k] = typeof p[k] === "boolean" ? p[k] : AL_DEF[k];
+    for (const k of ["reward", "baro", "chores", "circuit"]) out[k] = typeof p[k] === "boolean" ? p[k] : AL_DEF[k];
     return out;
   }
   function alMerge(a, b) {
@@ -3035,6 +3079,7 @@
         <option value="SA" ${p.arb === "SA" ? "selected" : ""}>S·A티어</option></select></label>
       ${chk("reward", "좋은 보상 얼럿 (포르마·카탈리스트·리액터 등)")}
       ${chk("baro", "바로 키티어 도착")}
+      ${chk("circuit", "두비리 순환로 (마스터 안 한 워프레임·좋은 인카논이 나온 주)")}
       ${chk("chores", "주간 숙제 마감 12시간 전 (남은 것이 있을 때)")}
       <p class="fine">이 설정은 PC 프로그램·다른 휴대폰과 같이 씁니다.</p>
       ${push}`;

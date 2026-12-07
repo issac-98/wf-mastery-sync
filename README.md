@@ -216,6 +216,7 @@ wf_mastery_sync/
 
 - `data/weapons_catalog.json` (`tools/build_catalog.py <WFCD 폴더>`): WFCD 드롭 테이블 기반. 프로그램의 [목록 업데이트]도 같은 방식으로 다시 만든다.
 - `data/acq_extra.json` (`tools/build_acq_data.py <export-plus 폴더> <WFCD 폴더>`): 드롭 테이블에 없는 것 보충
+- `data/relics.json` (`tools/build_relics.py <WFCD all json 폴더> <export-plus 폴더>`): 성유물 보상 이름(공식 한국어·영문)·두캇·마켓 slug — 성유물 보상 창
   - 상점(두비리 아크리티스·테신의 동굴, 나이트웨이브 크레드, 칼의 주둔지 치퍼, 홀바니아, 에르고 글래스트 …)과 가격·필요 등급
   - 신디케이트 평판 상점, 클랜 도장 연구(복제 크레딧), 퀘스트 보상
   - 공식 한국어 이름: 미션 종류(상승·생츄어리 맹습·접전 …), 행성, 적(+ 세력·어디서 나오는지), 신디케이트·등급, 화폐

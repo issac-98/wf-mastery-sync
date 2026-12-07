@@ -4,6 +4,7 @@
   - 중재: 고른 티어(S 또는 S·A)가 1시간 안에 시작하거나 진행 중일 때 한 번
   - 좋은 보상 얼럿: 포르마·오로킨 카탈리스트·리액터·엑실러스·니타인이 걸린 얼럿이 뜨면 한 번
   - 바로 키티어가 도착하면 한 번 (게임 기록이 있으면 그중 내가 마스터 안 한 것 수·이름도)
+  - 두비리 순환로: 이번 주 보상에 마스터 안 한 워프레임이나 좋은 인카논이 있으면 그 주에 한 번
   - 주간 숙제 마감: 주간 초기화(월요일 UTC 0시 = 한국 오전 9시) 12시간 전부터, 남은 주간 숙제가 있으면 그 주에 한 번
 
 같은 규칙이 세 군데: PC 이 파일 ↔ 안드로이드 Notify.kt (worldAlerts·choresDue) ↔ 서버 supabase/functions/push/rules.js (아이폰 등 웹 푸시).
@@ -22,7 +23,7 @@ from datetime import datetime, timedelta, timezone
 
 from . import paths
 
-DEFAULTS = {"arb": "S", "reward": True, "baro": True, "chores": True}
+DEFAULTS = {"arb": "S", "reward": True, "baro": True, "chores": True, "circuit": True}
 ARB_TIERS = {"S": ("S",), "SA": ("S", "A"), "off": ()}
 WORDS = ("카탈리스트", "리액터", "포르마", "엑실러스", "니타인", "catalyst", "reactor", "forma", "exilus", "nitain")
 LEAD = 60 * 60_000            # 중재: 시작 1시간 전부터
@@ -51,7 +52,7 @@ def clean(p) -> dict:
     p = p if isinstance(p, dict) else {}
     out = {"at": _int(p.get("at"))}
     out["arb"] = p.get("arb") if p.get("arb") in ARB_TIERS else DEFAULTS["arb"]
-    for k in ("reward", "baro", "chores"):
+    for k in ("reward", "baro", "chores", "circuit"):
         out[k] = p[k] if isinstance(p.get(k), bool) else DEFAULTS[k]
     return out
 
@@ -166,7 +167,30 @@ def world_alerts(w: dict | None, p: dict, now: int, snap: dict | None = None, ux
         out.append({"key": f"baro:{_int(b.get('activation'))}",
                     "title": f"바로 키티어 도착 · 마스터 안 한 것 {k}개" if k else "바로 키티어 도착",
                     "text": f"{b.get('location', '')}{f' · 물건 {n}개' if n else ''}{names}"})
+    c = w.get("circuit")
+    if p["circuit"] and isinstance(c, dict) and _int(c.get("activation")) <= now < _int(c.get("expiry")):
+        frames, goods = circuit_todo(c, snap)
+        if frames or goods:
+            parts = ([f"마스터 안 한 워프레임 {', '.join(frames)}"] if frames else []) + ([f"좋은 인카논 {', '.join(goods)}"] if goods else [])
+            out.append({"key": f"circuit:{_int(c.get('activation'))}", "title": "두비리 순환로 이번 주 보상", "text": " · ".join(parts)})
     return out
+
+
+def circuit_todo(c: dict, snap) -> tuple[list[str], list[str]]:
+    """순환로: (일반 워프레임 중 게임 기록 코드가 n·p 인 것, 강철의 길 인카논 중 좋은 것 — 강력 추천은 이름 뒤에 표시)"""
+    it = snap.get("items") if isinstance(snap, dict) and isinstance(snap.get("items"), dict) else {}
+    frames, goods = [], []
+    for x in c.get("normal") if isinstance(c.get("normal"), list) else []:
+        if not isinstance(x, dict):
+            continue
+        v = it.get(_js_str(x.get("k"))) if x.get("k") else None
+        v = v[0] if isinstance(v, list) and v else None
+        if isinstance(v, list) and v and v[0] in ("n", "p"):
+            frames.append(_js_str(x.get("name")))
+    for x in c.get("hard") if isinstance(c.get("hard"), list) else []:
+        if isinstance(x, dict) and isinstance(x.get("g"), int) and not isinstance(x.get("g"), bool) and x["g"] >= 1:
+            goods.append(_js_str(x.get("name")) + (" (강력 추천)" if x["g"] >= 2 else ""))
+    return frames, goods
 
 
 # ---------------------------------------------------------------- 바로 키티어: 내가 마스터 안 한 물건
@@ -302,7 +326,7 @@ def check(world_state: dict | None, chores_raw: dict | None, now: int | None = N
     now = now or now_ms()
     p = prefs()
     snap = ux = None
-    if baro_source and isinstance(world_state, dict) and (world_state.get("baro") or {}).get("items"):
+    if baro_source and isinstance(world_state, dict) and ((world_state.get("baro") or {}).get("items") or world_state.get("circuit")):
         try:
             snap, ux = baro_source()
         except Exception:  # noqa: BLE001 - 마스터 표시는 덤

@@ -86,6 +86,33 @@ def faction(fc: str) -> str:
 _CAMEL = re.compile(r"(?<=[a-z])(?=[A-Z])")
 
 
+# ---------------------------------------------------------------- 두비리 순환로 (Edge Function world 와 같게)
+_circuit: dict | None = None
+
+
+def circuit_names() -> dict:
+    """data/circuit.json (tools/build_mobile.py): {이름 정규화: [한국어, 컬렉션 열쇠, 좋은 인카논 2 강력 추천 · 1 추천 · 0]}"""
+    global _circuit
+    if _circuit is None:
+        try:
+            _circuit = json.loads((paths.DATA_DIR / "circuit.json").read_text(encoding="utf-8")).get("names") or {}
+        except (OSError, ValueError):
+            _circuit = {}
+    return _circuit
+
+
+def circuit_norm(s) -> str:
+    """'AckAndBrunt' = 'Ack & Brunt' → 'ackandbrunt'"""
+    return re.sub(r"[^a-z0-9]", "", str(s).lower().replace("&", "and"))
+
+
+def circuit_entry(raw, table: dict) -> dict:
+    hit = table.get(circuit_norm(raw))
+    if isinstance(hit, list) and len(hit) >= 3:
+        return {"name": hit[0], "k": hit[1], "g": hit[2]}
+    return {"name": _CAMEL.sub(" ", str(raw)).strip(), "k": "", "g": 0}
+
+
 def item_name(path: str) -> str:
     if not path:
         return ""
@@ -347,8 +374,32 @@ def parse(ws: dict, arb_rows: list[tuple[int, str]] | None = None, now: float | 
                 arb["best"] = [arb_entry(i) for i in range(idx + 6, min(idx + 49, len(arb_rows)))
                                if (tiers.get(arb_rows[i][1]) or "F")[0] in "SA"][:3]
 
+    # 두비리 순환로 이번 주 보상: 일반 = 워프레임 3, 강철의 길 = 인카논 제네시스 5 (월요일 0시 UTC 에 바뀜)
+    circuit = None
+    for c in ws.get("EndlessXpSchedule") or []:
+        if not isinstance(c, dict):
+            continue
+        exp = ms(c.get("Expiry"))
+        if exp and exp < now_ms:
+            continue
+        cats = {}
+        for x in c.get("CategoryChoices") or []:
+            if isinstance(x, dict) and isinstance(x.get("Choices"), list):
+                cats[x.get("Category")] = x["Choices"]
+        t = circuit_names()
+        circuit = {"activation": ms(c.get("Activation")), "expiry": exp,
+                   "normal": [circuit_entry(n, t) for n in cats.get("EXC_NORMAL", [])],
+                   "hard": [circuit_entry(n, t) for n in cats.get("EXC_HARD", [])]}
+        break
+    # 아이돌론의 평원 낮·밤 = 시터스 현상금이 끝나는 때 (마지막 50분이 밤, 한 바퀴 150분) — 오브 협곡·캠비온 퇴적지는 화면이 계산
+    cetus = None
+    for s in ws.get("SyndicateMissions") or []:
+        if isinstance(s, dict) and s.get("Tag") == "CetusSyndicate" and ms(s.get("Expiry")):
+            cetus = {"expiry": ms(s.get("Expiry"))}
+            break
+
     return {"time": (ws.get("Time") or int(now)) * 1000, "fissures": fissures, "alerts": alerts,
-            "arbitration": arb, "sortie": sortie, "archon": archon, "baro": baro}
+            "arbitration": arb, "sortie": sortie, "archon": archon, "baro": baro, "circuit": circuit, "cetus": cetus}
 
 
 def get(force: bool = False) -> dict:

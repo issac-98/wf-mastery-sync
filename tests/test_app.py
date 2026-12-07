@@ -1071,7 +1071,7 @@ def test_world_and_chore_alerts():
     assert alerts.chores_due(d, {}, ms(2026, 12, 7, 0, 0)) == []  # 새 주
     # 설정: 저장·맞추기 (at 이 더 나중 것), 한 번만 띄우기
     with TempAppData():
-        assert alerts.prefs() == {"at": 0, "arb": "S", "reward": True, "baro": True, "chores": True} and alerts.export() is None
+        assert alerts.prefs() == {"at": 0, "arb": "S", "reward": True, "baro": True, "chores": True, "circuit": True} and alerts.export() is None
         p = alerts.set_prefs({"arb": "SA", "baro": False, "junk": 1})
         assert p["arb"] == "SA" and not p["baro"] and "junk" not in p and p["at"] > 0
         assert alerts.merge_remote({"at": p["at"] - 1, "arb": "off"})["arb"] == "SA"
@@ -1256,6 +1256,8 @@ def test_server_v22_api():
             assert info["ok"] and info["recommend"]["good"] and info["options"]
             ss = _call(base, "tok", "/api/riven/session", {"weapon": "Acceltra"})
             assert ss["weapon"] == "Acceltra" and ss["avoid"]  # 피할 마이너스 기본값
+            rs = _call(base, "tok", "/api/relic/state")  # 성유물 보상 창 (월드 탭)
+            assert rs["overlay"] is False and "ok" in rs["ocr"] and rs["last"] is None
             ss = _call(base, "tok", "/api/riven/session", {"targets": ["WeaponCritDamageMod"]})
             lines = _riven_values("rifle", [("WeaponCritDamageMod", 1.0), ("WeaponFireIterationsMod", 1.0)], 8)
             g = _call(base, "tok", "/api/riven/grade", {"lines": lines, "rank": "auto"})
@@ -3130,3 +3132,98 @@ def test_baro_unmastered_alert():
             assert alerts.check(w, None, now)[0]["title"].endswith("마스터 안 한 것 3개")
         finally:
             alerts.baro_source = None
+
+
+def test_circuit_and_cycles():
+    """두비리 순환로 (world.parse = Edge Function world) · 순환로 알림 (alerts.circuit_todo = push/rules.js = Notify.kt)"""
+    import time as _t
+    from wf_mastery_sync import alerts, world
+    now = int(_t.time() * 1000)
+    ws = {"EndlessXpSchedule": [{"Activation": {"$date": {"$numberLong": str(now - 1000)}}, "Expiry": {"$date": {"$numberLong": str(now + 86400_000)}},
+                                 "CategoryChoices": [{"Category": "EXC_NORMAL", "Choices": ["Loki", "Mag", "NewFrame"]},
+                                                     {"Category": "EXC_HARD", "Choices": ["AckAndBrunt", "Burston", "Lex"]}]}],
+          "SyndicateMissions": [{"Tag": "CetusSyndicate", "Expiry": {"$date": {"$numberLong": str(now + 3600_000)}}}]}
+    w = world.parse(ws, now=now / 1000)
+    c = w["circuit"]
+    assert [x["name"] for x in c["normal"]] == ["로키", "매그", "New Frame"] and c["normal"][0]["k"] == "loki" and c["normal"][2]["k"] == ""
+    assert [(x["k"], x["g"]) for x in c["hard"]] == [("ack & brunt", 0), ("burston", 2), ("lex", 1)]
+    assert w["cetus"] == {"expiry": now + 3600_000}
+    assert world.parse({}, now=now / 1000)["circuit"] is None
+    snap = {"items": {"loki": [["n", 0], ["m", 30]], "mag": [["m", 30], None]}}
+    frames, goods = alerts.circuit_todo(c, snap)
+    assert frames == ["로키"] and goods == ["버스튼 (강력 추천)", "렉스"]
+    got = alerts.world_alerts({"fetchedAt": now, **w}, {"arb": "off", "reward": False, "baro": False}, now, snap)
+    assert got == [{"key": f"circuit:{now - 1000}", "title": "두비리 순환로 이번 주 보상",
+                    "text": "마스터 안 한 워프레임 로키 · 좋은 인카논 버스튼 (강력 추천), 렉스"}]
+    assert alerts.world_alerts({"fetchedAt": now, **w}, {"circuit": False, "arb": "off"}, now, snap) == []
+    plain = {**w, "circuit": {**c, "hard": [x for x in c["hard"] if not x["g"]]}}
+    assert alerts.world_alerts({"fetchedAt": now, **plain}, {"arb": "off", "baro": False}, now, {"items": {}}) == []  # 알릴 것 없음
+    # 순환로 표 = 인카논 45개 + 워프레임
+    names = world.circuit_names()
+    assert sum(1 for v in names.values() if v[2]) == 9 and world.circuit_norm("Ack & Brunt") == world.circuit_norm("AckAndBrunt")
+
+
+def test_relic_reward_screen():
+    """성유물 보상 화면 (relic.py): 카드 1~4장 나누기 · 한 획 틀린 글자 · 위쪽 제목 빼기 · 시세 · 신고 글"""
+    from wf_mastery_sync import market, relic
+
+    def card(cx, lines, y=470, ch=22):
+        out = []
+        for li, txt in enumerate(lines):
+            ws = txt.split()
+            tot = sum(len(w) * ch * 0.95 for w in ws) + (len(ws) - 1) * ch * 0.4
+            x = cx - tot / 2
+            for w in ws:
+                out.append({"text": w, "x": x, "y": y + li * 30, "w": len(w) * ch * 0.95, "h": ch})
+                x += len(w) * ch * 0.95 + ch * 0.4
+        return out
+
+    def screen(cards):
+        ws = [{"text": "보이드", "x": 880, "y": 300, "w": 60, "h": 22}, {"text": "균열", "x": 950, "y": 300, "w": 40, "h": 22}]
+        n = len(cards)
+        for i, lines in enumerate(cards):
+            ws += card(960 + (i - (n - 1) / 2) * 242, lines)
+        rows = {}
+        for w in ws:  # 같은 높이 낱말은 OCR 처럼 한 줄로 (카드끼리 이어짐)
+            rows.setdefault(w["y"], []).append(w)
+        return [{"text": " ".join(x["text"] for x in r), "x": 0, "y": y, "w": 0, "h": 22, "words": r} for y, r in rows.items()]
+
+    cases = [
+        [["애쉬 프라임 섀시", "설계도"], ["포르마 설계도"], ["보어 프라임 스톡"], ["니카나 프라임", "블레이드"]],
+        [["보어 프라임 배럴"], ["애쉬 프라임 새시", "설게도"], ["칼리반 프라임 시스템", "설계도"]],  # 새시·설게도 = OCR 이 한 획 틀림
+        [["보어 프라임 배럴"], ["보어 프라임 리시버"]],
+        [["시트린 프라임 시스템", "설계도"]],
+    ]
+    want = [["애쉬 프라임 섀시 설계도", "포르마 설계도", "보어 프라임 스톡", "니카나 프라임 블레이드"],
+            ["보어 프라임 배럴", "애쉬 프라임 섀시 설계도", "칼리반 프라임 시스템 설계도"],
+            ["보어 프라임 배럴", "보어 프라임 리시버"], ["시트린 프라임 시스템 설계도"]]
+    for cs, wn in zip(cases, want):
+        assert [c["part"]["ko"] for c in relic.parse_screen(screen(cs), 1920, 1080)] == wn
+    assert relic.match("ASH PRIME CHASSIS BLUEPRINT")[0]["ko"] == "애쉬 프라임 섀시 설계도"  # 영어 게임
+    p = relic.match("애쉬 프라임 시스템 설계도")[0]
+    assert (p["ducats"], p["slug"], p["key"], p["prime"]) == (65, "ash_prime_systems_blueprint", "ash", True)
+    assert relic.parse_screen([], 1920, 1080) == []
+    # 시세: slug 마다 한 번 (10분 기억), 4개까지
+    calls = []
+    got = market.prices_by_slug(["zz_a", "zz_b", "zz_a"], fetch=lambda s: calls.append(s) or {"sell": len(calls) * 10, "buy": 1})
+    assert got == {"zz_a": {"sell": 10, "buy": 1}, "zz_b": {"sell": 20, "buy": 1}} and calls == ["zz_a", "zz_b"]
+    assert market.prices_by_slug(["zz_a"], fetch=lambda s: 1 / 0) == {"zz_a": {"sell": 10, "buy": 1}}
+    cards = [relic.card_view({"part": relic.match(t)[0], "score": 1.0, "text": t}, pr, None)
+             for t, pr in [("보어 프라임 배럴", {"sell": 3}), ("보어 프라임 스톡", {"sell": 12}), ("포르마 설계도", None)]]
+    assert relic.best_pick(cards) == 1 and relic.best_pick([]) is None
+    # 창 없이 읽기 (화면·OCR 은 가짜) → 결과·신고 글
+    s = relic.RelicSession(prices=lambda slugs: {"boar_prime_stock": {"sell": 12, "buy": 8}},
+                           need=lambda part: {"m": "todo", "rank": 0} if part["key"] == "boar prime" else None)
+    orig = relic.read
+    relic.read = lambda img=None: {"ok": True, "cards": relic.parse_screen(screen([["보어 프라임 스톡"], ["포르마 설계도"]]), 1920, 1080),
+                                   "lineCount": 3, "size": [1920, 1080]}
+    orig_cap = relic.ocr.capture
+    relic.ocr.capture = lambda: None
+    try:
+        r = s.read_screen()
+    finally:
+        relic.read, relic.ocr.capture = orig, orig_cap
+    assert r["ok"] and [c["ko"] for c in r["cards"]] == ["보어 프라임 스톡", "포르마 설계도"] and r["best"] == 0
+    assert r["cards"][0]["sell"] == 12 and r["cards"][0]["need"] == {"m": "todo", "rank": 0} and r["cards"][1]["ducats"] == 0
+    note = s.report_note()
+    assert "[카드 1] 읽은 글자 '보어 프라임 스톡' → 보어 프라임 스톡" in note

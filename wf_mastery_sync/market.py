@@ -147,6 +147,28 @@ def prices(names: list[str], index: dict[str, str] | None = None, fetch=None) ->
     return out
 
 
+def prices_by_slug(slugs: list[str], fetch=None) -> dict[str, dict]:
+    """slug 들 → {slug: {sell, buy}} (성유물 보상 창, 4개까지 · 10분 기억 · 0.35초 간격)"""
+    fetch = fetch or (lambda slug: parse_top(_get(API_TOP.format(slug))))
+    out, called = {}, 0
+    for slug in list(dict.fromkeys(s for s in slugs if s))[:4]:
+        with _price_lock:
+            cached = _prices.get(slug)
+            if cached and time.time() - cached[0] < PRICE_TTL:
+                out[slug] = cached[1]
+                continue
+            if called:
+                time.sleep(0.35)
+            called += 1
+            try:
+                p = fetch(slug)
+            except Exception:  # noqa: BLE001
+                continue
+            _prices[slug] = (time.time(), p)
+            out[slug] = p
+    return out
+
+
 def riven_url(weapon_en: str, index: dict[str, str] | None = None) -> tuple[str, bool]:
     idx = _index("rivens") if index is None else index
     slug = idx.get((weapon_en or "").strip().lower())

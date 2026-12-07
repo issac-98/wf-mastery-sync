@@ -13,8 +13,8 @@
   PC와 같은 비밀번호(또는 게임 닉네임)로 연결해 컬렉션·체크·숙제·월드·커뮤니티·알림을 쓴다. 빌드 도구 없음(순수 HTML/JS/CSS).
 - **안드로이드 앱**: `android/` (휴대폰 웹앱을 감싼 WebView 앱, 버전은 따로 — 아래 '안드로이드 앱').
 - **디스코드 봇 '스토커'**: Edge Function `discord-build` (`/빌드`·`/다운로드`·`/월드`) — 아래 '디스코드 봇'.
-- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.29.0), Supabase 설정 **v20** (`supabase/setup.sql` 맨 위),
-  안드로이드 1.5.0.
+- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.30.0), Supabase 설정 **v20** (`supabase/setup.sql` 맨 위),
+  안드로이드 1.6.0.
 - UI·주석·커밋 설명은 한국어. 화면 문구는 "~입니다·~됩니다"(2.18.0부터, 사용자가 "~해요"는 AI 같다고 함), 부탁은 "~해 주세요"·"~하세요" 그대로.
   디스코드 봇 `/다운로드` 맨 아래 줄 "문제나 버그가 있으면 양윤석한테 카톡하셈"은 사용자가 정한 문구라 그대로. 컴퓨터를 잘 모르는 친구도 쓰게 선택지는 적게.
 - 업데이트 소식: 새 버전마다 `wf_mastery_sync/data/changelog.json` 맨 위에 짧은 반말·명사형(예: "~추가", "~가능")으로 적고 `build_mobile.py`.
@@ -27,7 +27,7 @@ build_exe.bat
 
 :: 따로 할 때
 python -m pip install -r requirements.txt pyinstaller pytest
-python -m pytest -q tests                 :: 전부 통과해야 함 (지금 64개)
+python -m pytest -q tests                 :: 전부 통과해야 함 (지금 66개)
 python -m PyInstaller --noconfirm --clean wf-mastery-sync.spec
 python tools\make_release.py              :: release\wf-mastery-sync-v<버전>-windows.zip + SHA256SUMS.txt
 python tools\build_mobile.py              :: docs\data\*.json (휴대폰용 고정 데이터) — 버전 올릴 때마다
@@ -36,6 +36,7 @@ python tools\build_market.py              :: data\market.json (마켓 영문 이
 python tools\build_riven_attrs.py         :: data\riven_attrs.json (리벤 옵션 한국어 이름·단위) — 마켓에 새 옵션이 생기면
 python tools\build_honoria.py <export-plus 폴더>  :: data\honoria.json (아너리아) — 새 아너리아가 나오면 (목표 숫자·얻는 법은 위키 보고 NEED·HOW에), 그다음 build_mobile
 python tools\build_mxp.py <export-plus 폴더>      :: data\mxp.json (다음 MR까지: 노드 마스터리·행성 순서·장비 예외·K-드라이브 덱) — 새 노드·장비가 나오면, 그다음 build_mobile
+python tools\build_relics.py <WFCD all json 폴더> <export-plus 폴더>  :: data\relics.json (성유물 보상: 공식 한국어 이름·두캇·마켓 slug·컬렉션 열쇠) — 새 프라임이 나오면
 ```
 
 - 이 PC: 파이썬 3.12를 사용자 계정에 설치(winget, 2026-12-02), 가상환경 `.venv` (`.venv\Scripts\python.exe`). Node·JDK·안드로이드 SDK 없음.
@@ -84,6 +85,9 @@ python tools\build_mxp.py <export-plus 폴더>      :: data\mxp.json (다음 MR�
   - 아너리아 자동 체크: PC `honoria.auto`·`rows`·`progress` ↔ 휴대폰 `honAuto`·`honProg`·`snapFromProfile`의 `hon` (무작위 400경우 같음)
   - 다음 MR까지: PC `mxp.py` `default_spec`·`calc`·`adjust40`·`summary`·`recommend`·`HARD`·`kdrive_cands`·`node_view` ↔ 휴대폰 `mxpSpec`·`mxpCalc`·`mxpAdj40`·`mxpSummary`·`mxpRec`·`MXP_HARD`·`mxpNodes`
     (`ease`는 PC만 — 휴대폰은 `build_mobile`이 items.json `ez`로 넣음), 프로필 `missions`·`skills`·`sy:` ↔ Edge Function `profile` `ms`·`sk`·`ch`
+  - 두비리 순환로: 정리 PC `world.py` `circuit_entry`·`circuit_norm` ↔ Edge Function `world` `centry`·`cnorm` (표 `data/circuit.json` = `names.json`의 `circuit`, `build_mobile`),
+    알림 PC `alerts.circuit_todo` ↔ `push/rules.js` `circuitTodo` ↔ `Notify.kt` `circuitTodo`, 표시 PC `server.circuit_marks` ↔ 휴대폰 `renderWorld`,
+    낮·밤·날씨 PC `extra.js` `cycles` ↔ 휴대폰 `docs/app.js` `cycles`
   - 바로 키티어 마스터 표시: PC `server.baro_marks` ↔ 휴대폰 `baroMark` (물건 `u` = 월드 정리 PC `world.py` ↔ Edge Function `world`)
   - 즐겨찾기 합치기: PC `favs.py` `merge·clean` ↔ 휴대폰 `docs/app.js` `favMerge·favClean`
   - 리벤 시세: PC `market.py` `riven_slug·parse_auctions` ↔ Edge Function `market-price` `rivenSlug·parseAuctions` (구매 메세지 PC `extra.js` ↔ 휴대폰 `rvMsg`)
@@ -274,6 +278,22 @@ python tools\build_mxp.py <export-plus 폴더>      :: data\mxp.json (다음 MR�
   안드로이드 = `wf_load_data`의 snapshot + 사이트 `data/mastery.json`(파일로 하루 기억). `mastery_index`는 `tools/build_mobile.py` → `library.py`로 옮김(파일 내용 같음).
   화면의 바로 표시(`baro_marks`·`baroMark`)는 컬렉션 체크까지 보지만 알림은 게임 기록 코드만 봄. 확인: 무작위 400경우 PC·웹 푸시 같음, Kotlin 은 Actions 빌드로.
 
+- 2.30.0 (설정 변경 없음, Edge Function `world`·`push` 다시 배포, 안드로이드 1.6.0):
+  - 두비리 순환로 (월드 탭·휴대폰 월드): 월드 `EndlessXpSchedule`(예전 `EndlessXpChoices`는 없어짐) → `circuit` {activation, expiry, normal: 워프레임 3, hard: 인카논 5}
+    (`{name, k: 컬렉션 열쇠, g: 2 강력 추천 · 1 추천}`, 좋은 인카논 = axeetech 2026 티어 SS 4·S 5개 `build_mobile.py` `INCARNON_GOOD`).
+    알림(설정 `circuit`, 기본 켬): 그 주에 마스터 안 한 워프레임이나 좋은 인카논이 있으면 한 번 (`circuit:<activation>`).
+    2.28 이하 PC가 올린 월드(`circuit` 없음)면 Edge Function `world`가 그 자리에서 만들어 돌려주고(저장 안 함, source `cache+`), 휴대폰·안드로이드는 함수를 부름.
+  - 낮·밤·날씨: 시터스(현상금 `CetusSyndicate` Expiry = 150분 주기 끝, 마지막 50분 밤 → `cetus`) · 캠비온(시터스 낮 = 파스, 밤 = 봄) ·
+    오브 협곡(기준 2018-11-10 08:13:48 UTC, 1600초 주기, 처음 400초 따뜻함). warframestat 과 1분 안으로 같음.
+  - 성유물 보상 창 (PC만, `relic.py` + `overlay.RelicOverlay`, 월드 탭 균열 아래 [게임 위에 띄우기], F9 는 리벤 판정 창과 나눠 씀 — 나중에 연 창):
+    화면 가운데 띠(`BAND`)를 읽어 낱말 자리로 카드 나누기 — 이름 낱말이 가장 많은 줄 ± 2줄만(`name_rows`), x 가 겹치는 낱말 = 한 기둥(두 줄 이름),
+    이어진 기둥 묶음마다 이름 표와 맞춘 점수(자모로 풀어 Dice, `(점수-0.5)×글자 수`) 합이 가장 큰 나누기(`split_cards`) → 1~4장을 미리 몰라도 됨.
+    OCR 이 한글을 '人'·'0H' 처럼 읽는 것은 `_LOOK`·`_MIX`로 되돌림. 덜 맞은 카드는 그 자리만 4배·2.5배로 다시 읽음(`_reread`). `ocr.recognize` 줄에 `words`(낱말 자리) 추가.
+    시세 = 마켓 `/top` 판매 최저가(`market.prices_by_slug`, 10분 기억), 두캇·마스터(`server.relic_need`). 가장 비싼 카드에 테두리·★, 덜 맞은 카드는 '읽기 불확실'.
+    [신고] = 찍은 화면·`last_ocr.json`(kind relic, 읽은 글자 전부)·카드마다 읽은 글자 → 버그 신고 (잘못 읽은 경우는 `_LOOK`·`BAND`를 고쳐 다음 버전에).
+    확인: 가짜 화면 600개 다 맞음, 실제 윈도우 OCR 로 그린 화면 80개 중 78개(1600×900~3440×1440, 놓친 2개는 그림 글꼴의 '힐트'를 OCR 이 못 읽음).
+    **실제 게임 화면으로는 아직 확인 안 함** — 친구 신고로 고쳐 갈 것. EE.log 로 자동 읽기는 안 함(트리거 줄을 확인 못 함).
+
 ## 디스코드 봇 (끝남, 봇 이름 '스토커')
 
 - 디스코드 앱 ID `1577176576003539066`(공개 ID). Message Content Intent 켬, 공개 봇 켬(꺼면 서버 주인 친구가 못 넣음), 설치 링크 '없음'.
@@ -292,7 +312,7 @@ python tools\build_mxp.py <export-plus 폴더>      :: data\mxp.json (다음 MR�
   `ESC[200~`…를 붙여서 `token()`이 토큰 글자만 남김. **토큰을 PowerShell 프롬프트에 그대로 붙이면 화면에 남아 대화로 들어옴** → 그러면 Reset Token
   (2026-12-03에 한 번 그랬음). 'Enter 한 번만'이라고 안내.
 
-## 안드로이드 앱 (`android/`, 앱 버전은 PC와 따로: `android/app/build.gradle.kts`의 versionName, 지금 1.5.0)
+## 안드로이드 앱 (`android/`, 앱 버전은 PC와 따로: `android/app/build.gradle.kts`의 versionName, 지금 1.6.0)
 
 - **형태**: 휴대폰 웹앱(GitHub Pages)을 WebView로 감싼 앱 "WF 도우미" (`io.github.issac98.wfhelper`, 안드로이드 8.0+, targetSdk 34 —
   35로 올리면 안드로이드 15가 화면을 상태 표시줄 밑까지 늘려서 웹 위쪽이 가려짐). 우리 사이트만 열고 다른 링크는 브라우저로.

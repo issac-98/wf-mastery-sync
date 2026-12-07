@@ -99,7 +99,9 @@ def recognize(img, scale: float = 1.0) -> list[dict]:
         x1 = max(r.x + r.width for r in rects) / scale
         y1 = max(r.y + r.height for r in rects) / scale
         text = " ".join(w.text for w in line.words)
-        lines.append({"text": clean(text), "x": x0, "y": y0, "w": x1 - x0, "h": y1 - y0})
+        words = [{"text": clean(w.text), "x": r.x / scale, "y": r.y / scale, "w": r.width / scale, "h": r.height / scale}
+                 for w, r in zip(line.words, rects)]  # 낱말 자리 (성유물 보상 카드 나누기)
+        lines.append({"text": clean(text), "x": x0, "y": y0, "w": x1 - x0, "h": y1 - y0, "words": words})
     return lines
 
 
@@ -151,6 +153,9 @@ def read_box(img, box, scale: float = 2.0, both: bool = True) -> list[list[dict]
         for ln in lines:
             ln["x"] += x0
             ln["y"] += y0
+            for w in ln.get("words") or []:
+                w["x"] += x0
+                w["y"] += y0
         out.append(lines)
     return out
 

@@ -62,6 +62,34 @@
     }
     btn.classList.remove("busy");
     renderWorld();
+    if (!RELIC) api("/api/relic/state").then((r) => { RELIC = r; renderRelic(); }).catch(() => {});
+  }
+
+  // 성유물 보상 창 (relic.py, 게임 위 창 + F9)
+  let RELIC = null;
+
+  function renderRelic() {
+    const s = RELIC;
+    const el = $("#relicBox");
+    if (!s || !el) return;
+    const ocrOk = s.ocr?.ok;
+    el.innerHTML = `<div class="relic-head"><b>성유물 보상 창</b>
+        ${s.overlay
+          ? `<button class="btn" type="button" data-relic="close">창 닫기</button>`
+          : `<button class="btn primary" type="button" data-relic="open" ${ocrOk ? "" : "disabled"}>게임 위에 띄우기</button>`}</div>
+      <div class="fine">보상을 고르는 화면에서 <b>F9</b> → 카드마다 플래티넘 시세 · 두캇 · 마스터 안 한 것 (2·3·4명 모두).
+        잘못 읽으면 창의 <b>신고</b>를 두 번 누르세요 — 찍은 화면이 버그 신고로 올라가서 다음 버전에서 고칩니다.</div>
+      ${ocrOk ? "" : `<div class="state-line warn"><span class="dot"></span>${esc(s.ocr?.message || "글자 인식을 쓸 수 없습니다.")}</div>`}
+      ${s.overlay && !s.hotkey ? `<div class="state-line warn"><span class="dot"></span>F9 등록 실패 (창의 [읽기] 버튼을 쓰세요 · 리벤 판정 창과 같이 쓰면 나중에 연 창이 F9를 받습니다)</div>` : ""}`;
+  }
+
+  async function onRelicClick(e) {
+    const b = e.target.closest("[data-relic]");
+    if (!b) return;
+    b.disabled = true;
+    RELIC = await api(b.dataset.relic === "open" ? "/api/relic/open" : "/api/relic/close", {});
+    if (b.dataset.relic === "open" && RELIC.overlay) toast("성유물 보상 창을 띄웠습니다. 보상을 고르는 화면에서 F9를 누르세요.", "ok", 6000);
+    renderRelic();
   }
 
   function renderWorld() {
@@ -85,6 +113,8 @@
     renderAlerts();
     renderSortie();
     renderArchon();
+    renderCycles();
+    renderCircuit();
     renderBaro();
     tick();
   }
@@ -177,6 +207,47 @@
         <ol class="stage-list">${s.missions.map((m) => `<li><b>${esc(m.mission)}</b> · ${esc(m.node)}</li>`).join("")}</ol>`
       : `<div class="muted-box">집정관 사냥 정보가 없습니다.</div>`;
     $("#archonPanel").innerHTML = panel("집정관 사냥", s ? until(s.expiry) : "", body);
+  }
+
+  // 낮·밤·날씨 (PC extra.js ↔ 휴대폰 docs/app.js 같은 계산, warframestat 과 1분 안으로 같음):
+  // 아이돌론의 평원 = 시터스 현상금이 끝나는 때 기준 150분 한 바퀴, 마지막 50분이 밤 · 캠비온 퇴적지 = 평원이 낮이면 파스, 밤이면 봄 ·
+  // 오브 협곡 = 2018-11-10 08:13:48 UTC 부터 1600초 한 바퀴, 처음 400초가 따뜻함
+  function cycles(cetus, now) {
+    const out = [];
+    if (cetus && cetus.expiry) {
+      const P = 150 * 60000, N = 50 * 60000;
+      let end = cetus.expiry;
+      while (end <= now) end += P;
+      while (end - P > now) end -= P;
+      const night = end - now <= N, next = night ? end : end - N;
+      out.push(["아이돌론의 평원", night ? "밤" : "낮", next, night ? "낮" : "밤", night]);
+      out.push(["캠비온 퇴적지", night ? "봄" : "파스", next, night ? "파스" : "봄", night]);
+    }
+    const E = Date.UTC(2018, 10, 10, 8, 13, 48), L = 1600000, W = 400000, t = (((now - E) % L) + L) % L, warm = t < W;
+    out.push(["오브 협곡", warm ? "따뜻함" : "추움", now + (warm ? W - t : L - t), warm ? "추움" : "따뜻함", !warm]);
+    return out;
+  }
+  function renderCycles() {
+    const body = cycles(WORLD.cetus, Date.now()).map(([name, st, next, nst, dark]) => `<div class="cyc-row"><b>${name}</b>
+      <span class="cyc ${dark ? "dark" : "light"}">${st}</span><span class="fine">${nst}까지 ${until(next)}</span></div>`).join("");
+    $("#cyclePanel").innerHTML = panel("낮·밤·날씨", "", body);
+  }
+
+  // 두비리 순환로 이번 주 보상 (일반 = 워프레임 + 내 마스터리 표시, 강철의 길 = 인카논 제네시스 + 좋은 것 강조)
+  function renderCircuit() {
+    const c = WORLD.circuit, on = c && c.expiry > Date.now();
+    let body = `<div class="muted-box">순환로 정보가 없습니다.</div>`;
+    if (on) {
+      const mark = (x) => (x.m === "todo" ? ` <span class="pill prog">마스터 안 함</span>` : x.m === "prog" ? ` <span class="pill prog">랭크 ${x.rank ?? 0}</span>`
+        : x.m === "done" ? ` <span class="pill done">✔</span>` : "");
+      const good = (x) => (x.g >= 2 ? ` <span class="pill inc2">강력 추천</span>` : x.g === 1 ? ` <span class="pill inc1">추천</span>` : "");
+      body = `<div class="circ-h">일반 · 워프레임</div>
+        <div class="circ-list">${(c.normal || []).map((x) => `<span class="circ-it ${x.m === "todo" || x.m === "prog" ? "want" : ""}">${esc(x.name)}${mark(x)}</span>`).join("")}</div>
+        <div class="circ-h">강철의 길 · 인카논 제네시스 <span class="fine">(5·10단계에서 2개 고름)</span></div>
+        <div class="circ-list">${(c.hard || []).map((x) => `<span class="circ-it ${x.g ? `good${x.g >= 2 ? 2 : 1}` : ""}">${esc(x.name)}${good(x)}</span>`).join("")}</div>
+        <div class="fine">추천은 2026 인카논 티어표 기준입니다.</div>`;
+    }
+    $("#circuitPanel").innerHTML = panel("두비리 순환로", on ? `바뀌기까지 ${until(c.expiry)}` : "", body);
   }
 
   function renderBaro() {
@@ -850,6 +921,7 @@
   function bind() {
     $$("#tabs button").forEach((b) => (b.onclick = () => setView(b.dataset.view)));
     $("#worldRefresh").onclick = () => loadWorld(true);
+    $("#relicBox").onclick = onRelicClick;
     $("#fissureSeg").onclick = (e) => {
       const b = e.target.closest("button");
       if (!b) return;

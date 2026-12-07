@@ -391,6 +391,9 @@ details.alt .steps { margin-bottom: 10px; }
 .world-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 14px; align-items: start; }
 .world-side { display: grid; gap: 14px; }
 .fis-list { display: grid; }
+.relic-box { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); display: grid; gap: 6px; }
+.relic-box:empty { display: none; }
+.relic-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .fis-tier { font-size: 12px; font-weight: 700; color: var(--muted); margin: 10px 0 4px; letter-spacing: .02em; }
 .fis-tier:first-child { margin-top: 0; }
 .fis-tier.t5 { color: var(--bad); } .fis-tier.t6 { color: var(--info); }
@@ -1108,3 +1111,18 @@ button.rv-chip { cursor: pointer; }
 /* 바로 키티어: 마스터 안 한 것 (2.28.0) */
 .baro-todo { margin: 8px 0; padding: 8px 12px; border-radius: 8px; background: var(--accent-soft); font-size: 13px; }
 .baro-want td:first-child { font-weight: 600; }
+
+/* 낮·밤·날씨, 두비리 순환로 */
+.cyc-row { display: flex; align-items: center; gap: 8px; padding: 4px 0; font-size: 13px; }
+.cyc-row b { min-width: 104px; }
+.cyc { padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+.cyc.light { background: #fff3cd; color: #8a5a00; }
+.cyc.dark { background: #dde3f5; color: #2c3e7a; }
+.circ-h { margin: 8px 0 4px; font-size: 12px; font-weight: 600; color: var(--muted, #888); }
+.circ-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.circ-it { padding: 4px 8px; border-radius: 8px; background: var(--accent-soft); font-size: 13px; }
+.circ-it.want { font-weight: 700; }
+.circ-it.good2 { outline: 2px solid #d4a017; font-weight: 700; }
+.circ-it.good1 { outline: 1px solid #d4a017; }
+.pill.inc2 { color: #fff; background: #c8901a; }
+.pill.inc1 { color: #8a5a00; background: #fff3cd; }

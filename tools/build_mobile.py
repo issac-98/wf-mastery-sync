@@ -24,7 +24,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from wf_mastery_sync import __version__, chores, library, mxp, paths, share  # noqa: E402
+from wf_mastery_sync import __version__, chores, library, mxp, paths, share, world  # noqa: E402
 from wf_mastery_sync.catalog import Catalog  # noqa: E402
 
 OUT = ROOT / "docs" / "data"
@@ -53,6 +53,26 @@ def _acq(d: dict) -> dict:
         out["recipe"] = d["recipe"]
     if d.get("wiki"):
         out["wiki"] = d["wiki"]
+    return out
+
+
+# 두비리 순환로 강철의 길 인카논 제네시스 (위키 Incarnon 9주 순환표, 2026-12) · 좋은 것 = axeetech 2026 티어표 SS 2(강력 추천)·S 1(추천)
+INCARNON = ["Braton", "Lato", "Skana", "Paris", "Kunai", "Boar", "Gammacor", "Angstrum", "Gorgon", "Anku", "Bo", "Latron", "Furis",
+            "Furax", "Strun", "Lex", "Magistar", "Boltor", "Bronco", "Ceramic Dagger", "Torid", "Dual Toxocyst", "Dual Ichor", "Miter",
+            "Atomos", "Ack & Brunt", "Soma", "Vasto", "Nami Solo", "Burston", "Zylok", "Sibear", "Dread", "Despair", "Hate", "Dera",
+            "Sybaris", "Cestra", "Sicarus", "Okina", "Vectis", "Stug", "Ballistica", "Destreza", "Obex"]
+INCARNON_GOOD = {"Torid": 2, "Dual Toxocyst": 2, "Latron": 2, "Burston": 2, "Lex": 1, "Miter": 1, "Strun": 1, "Boltor": 1, "Okina": 1}
+
+
+def circuit_table(rows: list[dict]) -> dict:
+    """순환로 이름 → [한국어, 컬렉션 열쇠, 좋은 인카논] (PC data/circuit.json · Edge Function world names.json 의 circuit)"""
+    out = {}
+    for r in rows:
+        if r["slot"] == "warframe" or (r["en"] in INCARNON and r["slot"] != "exalted"):
+            out[world.circuit_norm(r["en"])] = [r.get("ko") or r["en"], r["key"], INCARNON_GOOD.get(r["en"], 0)]
+    missing = [n for n in INCARNON if world.circuit_norm(n) not in out]
+    if missing:
+        print("순환로 인카논을 컬렉션에서 못 찾음:", missing)
     return out
 
 
@@ -121,6 +141,9 @@ def main() -> None:
     market = json.loads((paths.DATA_DIR / "market.json").read_text(encoding="utf-8"))["slugs"]
     world = json.loads((paths.DATA_DIR / "world.json").read_text(encoding="utf-8"))
     world["arbyTiers"] = json.loads((paths.DATA_DIR / "arby_tiers.json").read_text(encoding="utf-8"))["tiers"]
+    world["circuit"] = circuit_table(rows)
+    (paths.DATA_DIR / "circuit.json").write_text(json.dumps({"_": "tools/build_mobile.py circuit_table 이 만듦 (두비리 순환로 이름 → [한국어, 열쇠, 좋은 인카논])",
+                                                              "names": world["circuit"]}, ensure_ascii=False, indent=0), encoding="utf-8")
     (ROOT / "supabase" / "functions" / "world" / "names.json").write_text(json.dumps(world, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     files = (("items.json", {"items": items}), ("market.json", market), ("mastery.json", library.mastery_index(cat, rows)), ("changelog.json", {"items": changelog["items"]}), ("detail.json", detail), ("meta.json", meta), ("mods.json", mods),
              ("modset.json", modset),

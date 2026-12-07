@@ -21,7 +21,7 @@ const UA = { "User-Agent": "wf-helper (friends tool)", Accept: "application/json
 type Names = { nodes: Record<string, { name: string; enemy: string; type: string }>; missions: Record<string, string>;
   factions: Record<string, string>; tiers: Record<string, string>; modifiers: Record<string, string>;
   modifierDesc: Record<string, string>; bosses: Record<string, { name?: string; faction?: string }>; lang: Record<string, string>;
-  arbyTiers: Record<string, string> };
+  arbyTiers: Record<string, string>; circuit?: Record<string, [string, string, number]> };
 const NAMES = NAMES_JSON as unknown as Names;
 let ARBYS: [number, string][] = [], arbysAt = 0;
 let TIERS: Record<string, string> | null = null;
@@ -179,7 +179,29 @@ function parse(ws: any, rows: [number, string][], tiers: Record<string, string>,
       }
     }
   }
-  return { time: (ws.Time || Math.floor(now / 1000)) * 1000, fissures, alerts, arbitration: arb, sortie, archon, baro };
+  // 두비리 순환로 이번 주 보상 (PC world.py circuit_entry 와 같게)
+  const cnorm = (s: any) => String(s).toLowerCase().replaceAll("&", "and").replace(/[^a-z0-9]/g, "");
+  const centry = (raw: any) => {
+    const hit = (d.circuit || {})[cnorm(raw)];
+    if (Array.isArray(hit) && hit.length >= 3) return { name: hit[0], k: hit[1], g: hit[2] };
+    return { name: String(raw).replace(/(?<=[a-z])(?=[A-Z])/g, " ").trim(), k: "", g: 0 };
+  };
+  let circuit = null;
+  for (const c of ws.EndlessXpSchedule || []) {
+    if (!c || typeof c !== "object") continue;
+    const exp = ms(c.Expiry);
+    if (!live(exp)) continue;
+    const cats: Record<string, any[]> = {};
+    for (const x of c.CategoryChoices || []) if (x && typeof x === "object" && Array.isArray(x.Choices)) cats[x.Category] = x.Choices;
+    circuit = { activation: ms(c.Activation), expiry: exp, normal: (cats.EXC_NORMAL || []).map(centry), hard: (cats.EXC_HARD || []).map(centry) };
+    break;
+  }
+  // 아이돌론의 평원 낮·밤 = 시터스 현상금이 끝나는 때 (오브 협곡·캠비온 퇴적지는 화면이 계산)
+  let cetus = null;
+  for (const s of ws.SyndicateMissions || []) {
+    if (s && typeof s === "object" && s.Tag === "CetusSyndicate" && ms(s.Expiry)) { cetus = { expiry: ms(s.Expiry) }; break; }
+  }
+  return { time: (ws.Time || Math.floor(now / 1000)) * 1000, fissures, alerts, arbitration: arb, sortie, archon, baro, circuit, cetus };
 }
 
 // ---------------------------------------------------------------- 받기 → 정리 → 올리기
@@ -222,7 +244,17 @@ Deno.serve(async (req) => {
   const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { ...CORS, "Content-Type": "application/json", "Cache-Control": "no-store" } });
   let cur: { fetched_at: number; data: any } | null = null;
   try { cur = await readCache(); } catch (e) { console.error("read", e); /* 서버 표를 못 읽어도 새로 만들어서 돌려줌 */ }
-  if (cur?.data && Date.now() - cur.fetched_at < FRESH) return json({ ...cur, source: "cache" });
+  if (cur?.data && Date.now() - cur.fetched_at < FRESH) {
+    if (cur.data && typeof cur.data === "object" && !("circuit" in cur.data)) {
+      // 예전 PC(2.28 이하)가 올린 것엔 두비리 순환로·낮밤이 없음 → 그것만 직접 만들어 붙임 (서버 표는 그대로)
+      try {
+        building ||= build().finally(() => { building = null; });
+        const w = await building;
+        return json({ ...cur, data: { ...cur.data, circuit: w.data.circuit, cetus: w.data.cetus }, source: "cache+" });
+      } catch (e) { console.error("circuit", e); }
+    }
+    return json({ ...cur, source: "cache" });
+  }
   try {
     building ||= build().finally(() => { building = null; });
     const w = await building;

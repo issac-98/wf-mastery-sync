@@ -21,7 +21,7 @@ import java.time.ZoneOffset
  *
  * 월드·숙제 알림 (worldAlerts · choresDue) = PC alerts.py · 서버 supabase/functions/push/rules.js 와 같은 규칙.
  * 바로 키티어 '마스터 안 한 것' (baroIndex · baroTodo) = 내 저장 공간의 게임 기록 snapshot + 사이트의 data/mastery.json (하루 기억).
- * 설정은 내 저장 공간의 alerts {at, arb, reward, baro, chores}.
+ * 설정은 내 저장 공간의 alerts {at, arb, reward, baro, chores, circuit}.
  */
 object Notify {
     private const val WINDOW = 30L * 86400000L
@@ -285,13 +285,13 @@ object Notify {
     private val WORDS = listOf("카탈리스트", "리액터", "포르마", "엑실러스", "니타인", "catalyst", "reactor", "forma", "exilus", "nitain")
     private val PULSE_COST = mapOf("netracell" to 1, "deepArchimedea" to 2, "temporalArchimedea" to 2)
 
-    data class Prefs(val arb: String = "S", val reward: Boolean = true, val baro: Boolean = true, val chores: Boolean = true)
+    data class Prefs(val arb: String = "S", val reward: Boolean = true, val baro: Boolean = true, val chores: Boolean = true, val circuit: Boolean = true)
 
     fun prefsOf(o: JSONObject?): Prefs {
         if (o == null) return Prefs()
         fun b(k: String) = if (o.opt(k) is Boolean) o.getBoolean(k) else true
         val arb = o.optString("arb").takeIf { it in listOf("S", "SA", "off") } ?: "S"
-        return Prefs(arb, b("reward"), b("baro"), b("chores"))
+        return Prefs(arb, b("reward"), b("baro"), b("chores"), b("circuit"))
     }
 
     private fun tiersOf(arb: String) = when (arb) { "SA" -> setOf("S", "A"); "off" -> emptySet(); else -> setOf("S") }
@@ -345,7 +345,40 @@ object Notify {
                     (if (k > 0) " · " + todo.take(3).joinToString(", ") + (if (k > 3) " 외 ${k - 3}개" else "") else ""),
                 1, "baro:${toLong(b.opt("activation"))}")
         }
+        val c = w.optJSONObject("circuit")
+        if (p.circuit && c != null && toLong(c.opt("activation")) <= now && now < toLong(c.opt("expiry"))) {
+            val (frames, goods) = circuitTodo(c, snap)
+            if (frames.isNotEmpty() || goods.isNotEmpty()) {
+                val parts = (if (frames.isNotEmpty()) listOf("마스터 안 한 워프레임 " + frames.joinToString(", ")) else emptyList()) +
+                    (if (goods.isNotEmpty()) listOf("좋은 인카논 " + goods.joinToString(", ")) else emptyList())
+                out += Item("world", "world", "두비리 순환로 이번 주 보상", "", 1, "", parts.joinToString(" · "), 1, "circuit:${toLong(c.opt("activation"))}")
+            }
+        }
         return out
+    }
+
+    /** 순환로: (일반 워프레임 중 게임 기록 코드가 n·p 인 것, 강철의 길 인카논 중 좋은 것 — 강력 추천은 이름 뒤에 표시) (rules.js circuitTodo) */
+    fun circuitTodo(c: JSONObject, snap: JSONObject?): Pair<List<String>, List<String>> {
+        val its = snap?.optJSONObject("items") ?: JSONObject()
+        val frames = mutableListOf<String>(); val goods = mutableListOf<String>()
+        c.optJSONArray("normal")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val x = arr.optJSONObject(i) ?: continue
+                val k = jsStr(x.opt("k"))
+                if (k.isEmpty() || !its.has(k)) continue
+                val v = (its.opt(k) as? JSONArray)?.opt(0) as? JSONArray ?: continue
+                val code = v.opt(0)
+                if (code == "n" || code == "p") frames += jsStr(x.opt("name"))
+            }
+        }
+        c.optJSONArray("hard")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val x = arr.optJSONObject(i) ?: continue
+                val g = x.opt("g") as? Int ?: continue
+                if (g >= 1) goods += jsStr(x.opt("name")) + (if (g >= 2) " (강력 추천)" else "")
+            }
+        }
+        return frames to goods
     }
 
     // ---------------------------------------------------------------- 바로 키티어: 내가 마스터 안 한 물건 (rules.js baroIndex · baroTodo)
@@ -470,9 +503,11 @@ object Notify {
                 val r = JSONObject(api.rpc("wf_get_world", JSONObject()))
                 w = r.optJSONObject("data"); at = toLong(r.opt("fetched_at"))
             } catch (e: Exception) { /* 아래에서 새로 */ }
-            if ((w == null || now - at > 10 * 60000L) && api.base.isNotEmpty()) try {
+            val old = w != null && !w.has("circuit")  // 예전 PC(2.28 이하)가 올린 것엔 순환로가 없음 → 함수가 붙여 줌
+            if ((w == null || now - at > 10 * 60000L || old) && api.base.isNotEmpty()) try {
                 val r = JSONObject(Net.get(api.base + "/functions/v1/world"))
-                if (toLong(r.opt("fetched_at")) > at) w = r.optJSONObject("data")
+                val d = r.optJSONObject("data")
+                if (toLong(r.opt("fetched_at")) > at || (old && d?.has("circuit") == true)) w = d
             } catch (e: Exception) { /* 예전 것 그대로 */ }
             val snap = data?.optJSONObject("snapshot")
             val ux = if (snap != null && (w?.optJSONObject("baro")?.optJSONArray("items")?.length() ?: 0) > 0) baroUx(ctx, now) else null
