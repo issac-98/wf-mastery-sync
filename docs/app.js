@@ -395,8 +395,26 @@
     }
     return add;
   }
+  // 기록에 mxp 가 없으면(2.28 전 PC 프로그램이 올린 게임 기록) Edge Function profile 에서 받아 계산 — 화면에만 (올리지 않음, 친구 통계 노드도 안 셈).
+  //  profile 함수는 계정마다 30분 기억이라 공식 서버를 더 자주 부르지 않음
+  const MXP_FILL = { id: "", mxp: null, busy: false };
+  const mxpOf = (snap) => snap?.mxp || (LOGIN && MXP_FILL.id === LOGIN.id ? MXP_FILL.mxp : null);
+  async function mxpFill() {
+    if (!MXPD || !LOGIN || MXP_FILL.busy || MXP_FILL.id === LOGIN.id) return;
+    MXP_FILL.busy = true;
+    const id = LOGIN.id;
+    let mxp = null;
+    try {
+      const base = String(META.supabase.url || "").replace(/\/$/, "");
+      const r = await fetch(`${base}/functions/v1/profile?id=${id}`).then((x) => x.json());
+      if (r?.xp && r.ms && typeof r.ms === "object") mxp = mxpCalc(r.xp, r.ms, r.sk);
+    } catch { /* 못 받으면 안내 문구 */ }
+    Object.assign(MXP_FILL, { id, mxp, busy: false });
+    if (ui.view === "collection") renderCollection();
+    renderMxp();
+  }
   function mxpSummary() {
-    const snap = S.data?.snapshot, m = snap?.mxp;
+    const snap = S.data?.snapshot, m = mxpOf(snap);
     if (!m || !Number.isInteger(snap.mr)) return null;
     const adj = mxpAdj40(snap.items);
     const total = (m.eq || 0) + (m.sc || 0) + (m.sp || 0) + (m.ir || 0) + adj;
@@ -430,7 +448,7 @@
       } else add(it.k, it.ko, it.s, part(it, null), it.mr, !!f.owned, it.ez);
     }
     // K-드라이브 덱 (컬렉션에 없음, PC mxp.kdrive_cands) — snapshot 에 kd 가 없으면(예전 기록) 안 넣음
-    const kd = S.data?.snapshot?.mxp?.kd;
+    const kd = mxpOf(S.data?.snapshot)?.kd;
     if (kd && typeof kd === "object" && MXPD?.k) {
       for (const [u, [name, tier, how]] of Object.entries(MXPD.k)) {
         const rank = Math.trunc(Number(kd[u]) || 0);
@@ -447,7 +465,15 @@
   const fmtN = (n) => Number(n || 0).toLocaleString("ko-KR");
   const mrLabel = (mr) => (mr > 30 ? `MR ${mr} (전설 ${mr - 30})` : `MR ${mr}`);
   function mxpBar() {
-    const m = MXPD && mxpSummary();
+    const snap = S.data?.snapshot;
+    if (!MXPD || !snap || !Number.isInteger(snap.mr)) return "";
+    if (!mxpOf(snap)) {
+      mxpFill();
+      return MXP_FILL.busy || !LOGIN || MXP_FILL.id !== LOGIN.id
+        ? `<div class="mxp-bar"><span class="fine">다음 MR까지 계산하는 중…</span></div>`
+        : `<div class="mxp-bar"><span class="fine">다음 MR까지: PC 프로그램을 2.28 이상으로 업데이트하거나 내 정보에서 [게임 기록 불러오기]를 하면 보입니다.</span></div>`;
+    }
+    const m = mxpSummary();
     if (!m) return "";
     return `<button type="button" class="mxp-bar" data-act="mxp">
       <span><b>${mrLabel(m.mr)}</b> · ${m.need > 0 ? `다음까지 <b class="acc">${fmtN(m.need)}</b>` : "다음 랭크 시험 가능"}</span><span class="fine">자세히 ›</span>
@@ -468,7 +494,7 @@
     const snap = S.data.snapshot, p = m.parts, rec = mxpRec(m.mr);
     let acc = 0, cnt = 0;
     for (const x of [...rec.lv, ...rec.get]) { if (acc >= m.need) break; acc += x.gain; cnt++; }
-    const planets = mxpNodes(snap.mxp);
+    const planets = mxpNodes(mxpOf(snap));
     const nd = planets.reduce((a, g) => a + g.done, 0), sd = planets.reduce((a, g) => a + g.steel, 0), nt = planets.reduce((a, g) => a + g.total, 0);
     const nodes = planets.map((g) => `<details class="mxp-g"><summary>${esc(g.planet || "기타")} · 노드 <b>${g.done}/${g.total}</b> · 강철의 길 <b>${g.steel}/${g.total}</b>${
       g.left + g.sleft ? ` <span class="mxp-gain">+${fmtN(g.left + g.sleft)}</span>` : ""}</summary>
