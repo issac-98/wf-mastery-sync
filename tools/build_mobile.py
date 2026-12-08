@@ -61,6 +61,15 @@ INCARNON = ["Braton", "Lato", "Skana", "Paris", "Kunai", "Boar", "Gammacor", "An
             "Furax", "Strun", "Lex", "Magistar", "Boltor", "Bronco", "Ceramic Dagger", "Torid", "Dual Toxocyst", "Dual Ichor", "Miter",
             "Atomos", "Ack & Brunt", "Soma", "Vasto", "Nami Solo", "Burston", "Zylok", "Sibear", "Dread", "Despair", "Hate", "Dera",
             "Sybaris", "Cestra", "Sicarus", "Okina", "Vectis", "Stug", "Ballistica", "Destreza", "Obex"]
+# 인카논 추천 순위 (1 = 가장 좋음): axeetech 2026-09 티어표(SS·S·A·B·C·유틸) 순서, 거기 없는 18개는 shacknews 2025-01 티어로 끼움
+# (그쪽 S → A 앞, A → A 뒤, B → B 뒤, C → C 뒤, 둘 다 없는 시바리스는 B 끝). 순환로 이번 주 5개를 이 순서로 1~5순위.
+INCARNON_RANK = ["Dual Toxocyst", "Torid", "Latron", "Burston",
+                 "Lex", "Miter", "Strun", "Boltor", "Okina",
+                 "Ballistica", "Destreza", "Vectis", "Braton", "Boar", "Atomos", "Furis", "Dread", "Magistar",
+                 "Gorgon", "Sicarus", "Angstrum", "Cestra", "Nami Solo", "Stug",
+                 "Paris", "Vasto", "Kunai", "Dera", "Anku", "Soma", "Hate", "Despair", "Lato", "Bo", "Obex", "Sybaris",
+                 "Bronco", "Skana", "Gammacor", "Sibear", "Zylok", "Ack & Brunt", "Furax",
+                 "Ceramic Dagger", "Dual Ichor"]
 INCARNON_GOOD = {"Torid": 2, "Dual Toxocyst": 2, "Latron": 2, "Burston": 2, "Lex": 1, "Miter": 1, "Strun": 1, "Boltor": 1, "Okina": 1}
 
 
@@ -76,10 +85,17 @@ def circuit_table(rows: list[dict]) -> dict:
     return out
 
 
+def incarnon_rank(rows: list[dict]) -> dict:
+    """컬렉션 열쇠 → 인카논 추천 순위 (PC circuit.json rank · 휴대폰 items.json io)"""
+    assert sorted(INCARNON_RANK) == sorted(INCARNON), "INCARNON_RANK 와 INCARNON 이 다름"
+    return {r["key"]: INCARNON_RANK.index(r["en"]) + 1 for r in rows if r["en"] in INCARNON_RANK and r["slot"] != "exalted"}
+
+
 def main() -> None:
     cat = Catalog.load()
     rows = library.build(cat, None, {})
     items, detail = [], {}
+    irank = incarnon_rank(rows)
     for r in rows:
         it = {"k": r["key"], "s": r["slot"], "ko": r.get("ko") or r["en"], "en": r["en"]}
         for src, dst in (("category", "c"), ("wtype", "w"), ("mr", "mr"), ("tier", "t"), ("desc", "d")):
@@ -120,6 +136,8 @@ def main() -> None:
                 it["x"] = r["status"]
             if r.get("vaulted"):
                 it["vt"] = 1
+        if r["key"] in irank:  # 인카논 추천 순위 (순환로 강철의 길 1~5순위)
+            it["io"] = irank[r["key"]]
         if r.get("neededFor"):
             it["nf"] = [[n["key"], n["ko"], n["count"]] for n in r["neededFor"]]
         if r.get("needs"):
@@ -142,8 +160,9 @@ def main() -> None:
     world = json.loads((paths.DATA_DIR / "world.json").read_text(encoding="utf-8"))
     world["arbyTiers"] = json.loads((paths.DATA_DIR / "arby_tiers.json").read_text(encoding="utf-8"))["tiers"]
     world["circuit"] = circuit_table(rows)
-    (paths.DATA_DIR / "circuit.json").write_text(json.dumps({"_": "tools/build_mobile.py circuit_table 이 만듦 (두비리 순환로 이름 → [한국어, 열쇠, 좋은 인카논])",
-                                                              "names": world["circuit"]}, ensure_ascii=False, indent=0), encoding="utf-8")
+    (paths.DATA_DIR / "circuit.json").write_text(json.dumps({"_": "tools/build_mobile.py circuit_table 이 만듦 (두비리 순환로 이름 → [한국어, 열쇠, 좋은 인카논]"
+                                                                   ", rank = 컬렉션 열쇠 → 인카논 추천 순위)",
+                                                              "names": world["circuit"], "rank": irank}, ensure_ascii=False, indent=0), encoding="utf-8")
     (ROOT / "supabase" / "functions" / "world" / "names.json").write_text(json.dumps(world, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     files = (("items.json", {"items": items}), ("market.json", market), ("mastery.json", library.mastery_index(cat, rows)), ("changelog.json", {"items": changelog["items"]}), ("detail.json", detail), ("meta.json", meta), ("mods.json", mods),
              ("modset.json", modset),

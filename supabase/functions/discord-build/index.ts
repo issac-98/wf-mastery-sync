@@ -261,8 +261,9 @@ function worldEmbed(view: string, at: number, d: Record<string, any>) {
     ...(s.missions || []).map((m: any, i: number) => `${i + 1}. ${m.mission} · ${m.node}${m.modifier ? ` — ${m.modifier}` : ""}`),
   ]) : "출격 정보가 없습니다." });
   const ar = d.archon && d.archon.expiry > now ? d.archon : null;
+  const shard = ar && ([["아마르", "🔴 적색"], ["나이라", "🟡 황색"], ["보리얼", "🔵 청색"]] as const).find(([k]) => String(ar.boss).includes(k));
   embed.fields.push({ name: "👑 집정관 사냥", value: ar ? fit([
-    `**${ar.boss}** — ${ts(ar.expiry)} 끝`, ...(ar.missions || []).map((m: any, i: number) => `${i + 1}. ${m.mission} · ${m.node}`),
+    `**${ar.boss}**${shard ? ` · ${shard[1]} 집정관 샤드` : ""} — ${ts(ar.expiry)} 끝`, ...(ar.missions || []).map((m: any, i: number) => `${i + 1}. ${m.mission} · ${m.node}`),
   ]) : "집정관 사냥 정보가 없습니다." });
   const counts = kinds.map(([name, ok]) => `${name} ${fis.filter(ok).length}`).join(" · ");
   embed.fields.push({ name: "🌀 균열", value: `${counts}\n전체 목록은 \`/월드 보기:균열\`` });

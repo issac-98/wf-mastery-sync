@@ -1354,6 +1354,9 @@
   function wPanel(title, sub, body) {
     return `<section class="card wp"><div class="wp-head"><h2>${title}</h2>${sub ? `<span class="fine">${sub}</span>` : ""}</div>${body}</section>`;
   }
+  // 집정관 → 사냥 보상 샤드 색 — PC extra.js ARCHON_SHARD 와 같게
+  const ARCHON_SHARD = [["아마르", "적색", "#d6453d"], ["나이라", "황색", "#e3a72f"], ["보리얼", "청색", "#3d7fd6"],
+    ["amar", "적색", "#d6453d"], ["nira", "황색", "#e3a72f"], ["boreal", "청색", "#3d7fd6"]];
   function renderWorld() {
     const el = $("#world");
     if (!W.loaded) { el.innerHTML = `<div class="empty">불러오는 중…</div>`; return; }
@@ -1407,7 +1410,8 @@
         <ol class="stages">${s.missions.map((m) => `<li><b>${esc(m.mission)}</b> · ${esc(m.node)}<div class="fine">${esc(m.modifier)}</div></li>`).join("")}</ol>`
       : `<div class="fine">출격 정보가 없습니다.</div>`;
     const ar = d.archon && d.archon.expiry > now ? d.archon : null;
-    const arHtml = ar ? `<div class="big"><b>${esc(ar.boss)}</b></div><ol class="stages">${ar.missions.map((m) => `<li><b>${esc(m.mission)}</b> · ${esc(m.node)}</li>`).join("")}</ol>`
+    const sh = ar && ARCHON_SHARD.find(([k]) => String(ar.boss || "").toLowerCase().includes(k));
+    const arHtml = ar ? `<div class="big"><b>${esc(ar.boss)}</b>${sh ? ` <span class="shard" style="--c:${sh[2]}"><i></i>${sh[1]} 집정관 샤드</span>` : ""}</div><ol class="stages">${ar.missions.map((m) => `<li><b>${esc(m.mission)}</b> · ${esc(m.node)}</li>`).join("")}</ol>`
       : `<div class="fine">집정관 사냥 정보가 없습니다.</div>`;
     const b = d.baro;
     let baHtml = `<div class="fine">바로 키티어 정보가 없습니다.</div>`, baSub = "";
@@ -1441,11 +1445,15 @@
       const mark = (x) => (x.m === "todo" ? ` <span class="pill prog">마스터 안 함</span>` : x.m === "prog" ? ` <span class="pill prog">랭크 ${x.rank ?? 0}</span>`
         : x.m === "done" ? ` <span class="pill done">✔</span>` : "");
       const good = (x) => (x.g >= 2 ? ` <span class="pill inc2">강력 추천</span>` : x.g === 1 ? ` <span class="pill inc1">추천</span>` : "");
+      // 인카논 1~5순위: items.json io (PC world.rank_hard 와 같게)
+      const io = (k) => (k && BYKEY[k] && BYKEY[k].io) || 0;
+      const hard = (c.hard || []).filter((x) => x && typeof x === "object").sort((a, b) => (io(a.k) || 999) - (io(b.k) || 999))
+        .map((x, i) => (io(x.k) ? { ...x, o: i + 1 } : x));
       ciHtml = `<div class="circ-h">일반 · 워프레임</div>
         <div class="circ-list">${normal.map((x) => `<span class="circ-it ${x.m === "todo" || x.m === "prog" ? "want" : ""}">${esc(x.name)}${mark(x)}</span>`).join("")}</div>
         <div class="circ-h">강철의 길 · 인카논 제네시스 <span class="fine">(5·10단계에서 2개 고름)</span></div>
-        <div class="circ-list">${(c.hard || []).map((x) => `<span class="circ-it ${x.g ? `good${x.g >= 2 ? 2 : 1}` : ""}">${esc(x.name)}${good(x)}</span>`).join("")}</div>
-        <div class="fine">추천은 2026 인카논 티어표 기준입니다.</div>`;
+        <div class="circ-list">${hard.map((x) => `<span class="circ-it ${x.g ? `good${x.g >= 2 ? 2 : 1}` : ""}">${x.o ? `<b class="circ-o">${x.o}순위</b> ` : ""}${esc(x.name)}${good(x)}</span>`).join("")}</div>
+        <div class="fine">순위·추천은 2026 인카논 티어표 기준입니다.</div>`;
     }
     el.innerHTML = head
       + wPanel("균열", "", fisHtml)

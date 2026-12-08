@@ -200,10 +200,16 @@
     $("#sortiePanel").innerHTML = panel("출격", s ? until(s.expiry) : "", body);
   }
 
+  // 집정관 → 사냥 보상 샤드 색 (게임 공식 이름, 색은 빌드 화면 샤드와 같음) — 휴대폰 docs/app.js ARCHON_SHARD 와 같게
+  const ARCHON_SHARD = [["아마르", "적색", "#d6453d"], ["나이라", "황색", "#e3a72f"], ["보리얼", "청색", "#3d7fd6"],
+    ["amar", "적색", "#d6453d"], ["nira", "황색", "#e3a72f"], ["boreal", "청색", "#3d7fd6"]];
+  const archonShard = (boss) => ARCHON_SHARD.find(([k]) => String(boss || "").toLowerCase().includes(k));
+
   function renderArchon() {
     const s = WORLD.archon;
+    const sh = s && archonShard(s.boss);
     const body = s
-      ? `<div class="boss">${esc(s.boss)}</div>
+      ? `<div class="boss">${esc(s.boss)}${sh ? ` <span class="archon-shard"><i class="sdot" style="--c:${sh[2]}"></i>${sh[1]} 집정관 샤드</span>` : ""}</div>
         <ol class="stage-list">${s.missions.map((m) => `<li><b>${esc(m.mission)}</b> · ${esc(m.node)}</li>`).join("")}</ol>`
       : `<div class="muted-box">집정관 사냥 정보가 없습니다.</div>`;
     $("#archonPanel").innerHTML = panel("집정관 사냥", s ? until(s.expiry) : "", body);
@@ -244,8 +250,8 @@
       body = `<div class="circ-h">일반 · 워프레임</div>
         <div class="circ-list">${(c.normal || []).map((x) => `<span class="circ-it ${x.m === "todo" || x.m === "prog" ? "want" : ""}">${esc(x.name)}${mark(x)}</span>`).join("")}</div>
         <div class="circ-h">강철의 길 · 인카논 제네시스 <span class="fine">(5·10단계에서 2개 고름)</span></div>
-        <div class="circ-list">${(c.hard || []).map((x) => `<span class="circ-it ${x.g ? `good${x.g >= 2 ? 2 : 1}` : ""}">${esc(x.name)}${good(x)}</span>`).join("")}</div>
-        <div class="fine">추천은 2026 인카논 티어표 기준입니다.</div>`;
+        <div class="circ-list">${(c.hard || []).map((x) => `<span class="circ-it ${x.g ? `good${x.g >= 2 ? 2 : 1}` : ""}">${x.o ? `<b class="circ-o">${x.o}순위</b> ` : ""}${esc(x.name)}${good(x)}</span>`).join("")}</div>
+        <div class="fine">순위·추천은 2026 인카논 티어표 기준입니다.</div>`;
     }
     $("#circuitPanel").innerHTML = panel("두비리 순환로", on ? `바뀌기까지 ${until(c.expiry)}` : "", body);
   }

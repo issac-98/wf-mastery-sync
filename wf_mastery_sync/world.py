@@ -88,17 +88,37 @@ _CAMEL = re.compile(r"(?<=[a-z])(?=[A-Z])")
 
 # ---------------------------------------------------------------- 두비리 순환로 (Edge Function world 와 같게)
 _circuit: dict | None = None
+_circuit_rank: dict | None = None
+
+
+def _circuit_file() -> dict:
+    try:
+        return json.loads((paths.DATA_DIR / "circuit.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
 
 
 def circuit_names() -> dict:
     """data/circuit.json (tools/build_mobile.py): {이름 정규화: [한국어, 컬렉션 열쇠, 좋은 인카논 2 강력 추천 · 1 추천 · 0]}"""
     global _circuit
     if _circuit is None:
-        try:
-            _circuit = json.loads((paths.DATA_DIR / "circuit.json").read_text(encoding="utf-8")).get("names") or {}
-        except (OSError, ValueError):
-            _circuit = {}
+        _circuit = _circuit_file().get("names") or {}
     return _circuit
+
+
+def circuit_rank() -> dict:
+    """컬렉션 열쇠 → 인카논 추천 순위 (1 = 가장 좋음, circuit.json rank = 휴대폰 items.json io)"""
+    global _circuit_rank
+    if _circuit_rank is None:
+        _circuit_rank = _circuit_file().get("rank") or {}
+    return _circuit_rank
+
+
+def rank_hard(hard: list, rank_of) -> list:
+    """순환로 강철의 길 인카논을 추천 순서로, 'o' = 이번 주 n순위 (휴대폰 docs/app.js renderWorld 와 같게)"""
+    xs = [x for x in hard if isinstance(x, dict)]
+    xs.sort(key=lambda x: rank_of(x.get("k")) or 999)
+    return [{**x, "o": i + 1} if rank_of(x.get("k")) else x for i, x in enumerate(xs)]
 
 
 def circuit_norm(s) -> str:

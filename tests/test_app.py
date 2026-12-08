@@ -3187,6 +3187,13 @@ def test_circuit_and_cycles():
     # 순환로 표 = 인카논 45개 + 워프레임
     names = world.circuit_names()
     assert sum(1 for v in names.values() if v[2]) == 9 and world.circuit_norm("Ack & Brunt") == world.circuit_norm("AckAndBrunt")
+    # 인카논 1~5순위 (circuit.json rank = 휴대폰 items.json io, 45개 모두)
+    rank = world.circuit_rank()
+    assert len(rank) == 45 and rank["dual toxocyst"] == 1 and rank["torid"] == 2
+    ranked = world.rank_hard(c["hard"], rank.get)
+    assert [(x["k"], x["o"]) for x in ranked] == [("burston", 1), ("lex", 2), ("ack & brunt", 3)]
+    assert world.rank_hard([{"name": "새 무기", "k": ""}, {"name": "버스튼", "k": "burston"}], rank.get) == \
+        [{"name": "버스튼", "k": "burston", "o": 1}, {"name": "새 무기", "k": ""}]  # 표에 없으면 뒤로, 순위 없음
 
 
 def test_relic_reward_screen():

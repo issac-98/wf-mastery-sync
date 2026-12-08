@@ -290,7 +290,12 @@ class AppState:
     def circuit_marks(self, w: dict) -> dict:
         """두비리 순환로 일반 워프레임에 내 마스터리 표시 (휴대폰 docs/app.js renderWorld 와 같은 규칙, 게임 동기화 전이면 표시 안 함)"""
         c = w.get("circuit") if isinstance(w, dict) else None
-        if not isinstance(c, dict) or not c.get("normal") or self.profile is None:
+        if not isinstance(c, dict):
+            return w
+        rank = world.circuit_rank()
+        c = {**c, "hard": world.rank_hard(c.get("hard") or [], rank.get)}  # 인카논 1~5순위
+        w = {**w, "circuit": c}
+        if not c.get("normal") or self.profile is None:
             return w
         rows = {r["key"]: r for r in self.view_rows() if r["slot"] == "warframe"}
         normal = []

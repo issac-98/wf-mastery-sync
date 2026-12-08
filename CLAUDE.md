@@ -13,7 +13,7 @@
   PC와 같은 비밀번호(또는 게임 닉네임)로 연결해 컬렉션·체크·숙제·월드·커뮤니티·알림을 쓴다. 빌드 도구 없음(순수 HTML/JS/CSS).
 - **안드로이드 앱**: `android/` (휴대폰 웹앱을 감싼 WebView 앱, 버전은 따로 — 아래 '안드로이드 앱').
 - **디스코드 봇 '스토커'**: Edge Function `discord-build` (`/빌드`·`/다운로드`·`/월드`) — 아래 '디스코드 봇'.
-- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.30.1), Supabase 설정 **v20** (`supabase/setup.sql` 맨 위),
+- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.30.2), Supabase 설정 **v20** (`supabase/setup.sql` 맨 위),
   안드로이드 1.6.0.
 - UI·주석·커밋 설명은 한국어. 화면 문구는 "~입니다·~됩니다"(2.18.0부터, 사용자가 "~해요"는 AI 같다고 함), 부탁은 "~해 주세요"·"~하세요" 그대로.
   디스코드 봇 `/다운로드` 맨 아래 줄 "문제나 버그가 있으면 양윤석한테 카톡하셈"은 사용자가 정한 문구라 그대로. 컴퓨터를 잘 모르는 친구도 쓰게 선택지는 적게.
@@ -87,7 +87,9 @@ python tools\build_relics.py <WFCD all json 폴더> <export-plus 폴더>  :: dat
     (`ease`는 PC만 — 휴대폰은 `build_mobile`이 items.json `ez`로 넣음), 프로필 `missions`·`skills`·`sy:` ↔ Edge Function `profile` `ms`·`sk`·`ch`
   - 두비리 순환로: 정리 PC `world.py` `circuit_entry`·`circuit_norm` ↔ Edge Function `world` `centry`·`cnorm` (표 `data/circuit.json` = `names.json`의 `circuit`, `build_mobile`),
     알림 PC `alerts.circuit_todo` ↔ `push/rules.js` `circuitTodo` ↔ `Notify.kt` `circuitTodo`, 표시 PC `server.circuit_marks` ↔ 휴대폰 `renderWorld`,
-    낮·밤·날씨 PC `extra.js` `cycles` ↔ 휴대폰 `docs/app.js` `cycles`
+    낮·밤·날씨 PC `extra.js` `cycles` ↔ 휴대폰 `docs/app.js` `cycles`,
+    인카논 1~5순위 PC `world.rank_hard`(circuit.json `rank`) ↔ 휴대폰 `renderWorld`(items.json `io`) — 순서표 `build_mobile.py` `INCARNON_RANK`
+  - 집정관 사냥 샤드 색: PC `extra.js` `ARCHON_SHARD` ↔ 휴대폰 `docs/app.js` `ARCHON_SHARD` ↔ 디스코드 `discord-build` (이름으로 정함 — 예전 월드 자료도 됨)
   - 바로 키티어 마스터 표시: PC `server.baro_marks` ↔ 휴대폰 `baroMark` (물건 `u` = 월드 정리 PC `world.py` ↔ Edge Function `world`)
   - 즐겨찾기 합치기: PC `favs.py` `merge·clean` ↔ 휴대폰 `docs/app.js` `favMerge·favClean`
   - 리벤 시세: PC `market.py` `riven_slug·parse_auctions` ↔ Edge Function `market-price` `rivenSlug·parseAuctions` (구매 메세지 PC `extra.js` ↔ 휴대폰 `rvMsg`)
@@ -303,6 +305,10 @@ python tools\build_relics.py <WFCD all json 폴더> <export-plus 폴더>  :: dat
   (드롭표 이름이 겹쳐 붙은 '턱' 같은 것 빼기). 드롭표 'Cephalon Simaris 처치' = 시마리스 상점. 부품 자료가 없는 것은 `PART_FIX`(그렌델 = 중재 상점 4).
   설명에 확률은 4·5 단계만(성유물은 확률 안 씀). 결과(기본 워프레임): 2 도장 7 · 3 보스·퀘스트 25 · 4 14 · 5 18. 예전처럼 문장 목록만 주면 1~4만.
   PC `server` cands ↔ `build_mobile.py` items.json `ez` 같은 함수·같은 인자 (휴대폰 `mxpRec` 은 그대로).
+
+- 2.30.2 (설정 변경 없음, Edge Function `discord-build` 다시 배포): 월드 집정관 사냥 이름 옆 샤드 색(`ARCHON_SHARD`, 아마르 적색·나이라 황색·보리얼 청색,
+  게임 공식 '적색 집정관 샤드' 등) · 두비리 순환로 강철의 길 인카논 5개를 1~5순위로(`INCARNON_RANK` 45개: axeetech 2026-09 + 빠진 18개는 shacknews 2025-01 등급으로).
+  타우포지드 확률(기본 20%, 같은 색 보통이 나올 때마다 +20%)은 연속 횟수를 게임 자료로 알 수 없어서 안 넣음 — 사용자가 '자동 안 되면 색만'이라고 함.
 
 ## 디스코드 봇 (끝남, 봇 이름 '스토커')
 

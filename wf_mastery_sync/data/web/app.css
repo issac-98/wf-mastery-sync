@@ -1126,3 +1126,7 @@ button.rv-chip { cursor: pointer; }
 .circ-it.good1 { outline: 1px solid #d4a017; }
 .pill.inc2 { color: #fff; background: #c8901a; }
 .pill.inc1 { color: #8a5a00; background: #fff3cd; }
+
+/* 집정관 사냥: 이번 주 샤드 색 */
+.archon-shard { display: inline-flex; align-items: center; gap: 7px; margin-left: 8px; font-weight: 500; font-size: 13px; color: var(--muted); }
+.circ-o { font-size: 12px; color: var(--accent-strong); margin-right: 2px; font-variant-numeric: tabular-nums; }
