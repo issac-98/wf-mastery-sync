@@ -141,6 +141,7 @@
   </div>
   <div class="banner warn" id="worldError" hidden></div>
   <div class="world-grid">
+    <div class="world-side">
     <section class="panel" id="fissurePanel">
       <div class="panel-head">
         <h2>균열</h2>
@@ -153,10 +154,14 @@
       <div id="fissureList" class="fis-list"></div>
       <div id="relicBox" class="relic-box"></div>
     </section>
+    <section class="panel" id="archPanel"></section>
+    <section class="panel" id="nwPanel"></section>
+    </div>
     <div class="world-side">
       <section class="panel" id="arbPanel"></section>
       <section class="panel" id="cyclePanel"></section>
       <section class="panel" id="alertPanel"></section>
+      <section class="panel" id="invPanel"></section>
       <section class="panel" id="sortiePanel"></section>
       <section class="panel" id="archonPanel"></section>
       <section class="panel" id="circuitPanel"></section>
@@ -185,6 +190,16 @@
       </section>
       <section class="panel" id="rivenRec" hidden></section>
       <section class="panel" id="rivenSplice" hidden></section>
+      <section class="panel" id="rivenPlan" hidden>
+        <div class="panel-head"><h2>순환 계산 <small>평균 쿠바·순환 횟수와 잠금·접합 순서</small></h2></div>
+        <div class="plan-ctl">
+          <label>등급 <select id="planGrade">
+            <option value="40">중옵 이상</option><option value="70">상옵 이상</option><option value="90">최상옵</option>
+          </select></label>
+          <label>이 리벤을 지금까지 돌린 횟수 <input id="planCycles" type="number" min="0" max="99999" step="1" inputmode="numeric"></label>
+        </div>
+        <div id="planOut"></div>
+      </section>
       <section class="panel" id="rivenManual" hidden>
         <div class="panel-head"><h2>수치 판정 <small>게임에 보이는 옵션을 넣어 보세요</small></h2></div>
         <div id="manualRows" class="manual-rows"></div>

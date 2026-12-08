@@ -116,6 +116,9 @@
     renderCycles();
     renderCircuit();
     renderBaro();
+    renderInvasions();
+    renderNightwave();
+    renderArchimedea();
     tick();
   }
 
@@ -277,6 +280,58 @@
     $("#baroPanel").innerHTML = panel("바로 키티어", b?.active ? `떠나기까지 ${until(b.expiry)}` : "", body);
   }
 
+  // 침공 (보상 중 무기 설계도·부품은 서버 invasion_marks 가 내 마스터리 표시) — 휴대폰 docs/app.js 침공 칸과 같게
+  const markPill = (x) => (x.m === "todo" ? ` <span class="pill prog">마스터 안 함</span>` : x.m === "prog" ? ` <span class="pill prog">랭크 ${x.rank ?? 0}</span>`
+    : x.m === "done" ? ` <span class="pill done">✔</span>` : "");
+  function renderInvasions() {
+    const list = Array.isArray(WORLD.invasions) ? WORLD.invasions : [];
+    const rw = (xs) => xs.map((x) => `<span class="${x.m === "todo" || x.m === "prog" ? "inv-want" : ""}">${esc(x.name)}${x.n > 1 ? ` ×${x.n}` : ""}${markPill(x)}</span>`).join(", ");
+    const want = list.flatMap((i) => [...(i.attR || []), ...(i.defR || [])]).filter((x) => x.m === "todo" || x.m === "prog");
+    const body = list.length
+      ? `${want.length ? `<div class="baro-todo">마스터 안 한 무기 부품: ${[...new Set(want.map((x) => x.name))].map(esc).join(", ")}</div>` : ""}
+        ${list.map((i) => `<div class="inv-row">
+          <div class="inv-node"><b>${esc(i.node)}</b></div>
+          <div class="inv-bar"><span style="width:${i.pct}%"></span></div>
+          <div class="inv-sides">
+            <div>${esc(i.att)} <span class="fine">${i.pct}%</span>${(i.attR || []).length ? `<div class="reward">${rw(i.attR)}</div>` : ""}</div>
+            <div class="inv-def">${esc(i.def)} <span class="fine">${100 - i.pct}%</span>${(i.defR || []).length ? `<div class="reward">${rw(i.defR)}</div>` : ""}</div>
+          </div></div>`).join("")}`
+      : `<div class="muted-box">지금은 침공이 없습니다.</div>`;
+    $("#invPanel").innerHTML = panel("침공", list.length ? `${list.length}곳` : "", body);
+  }
+
+  // 나이트웨이브 과제 (진행도는 공식 자료에 없어서 목록만) — 휴대폰 docs/app.js 와 같게
+  const NW_KIND = [["d", "일일"], ["w", "주간"], ["e", "엘리트 주간"]];
+  function renderNightwave() {
+    const nw = WORLD.nightwave, items = nw?.items || [];
+    const body = items.length
+      ? NW_KIND.map(([k, label]) => {
+        const xs = items.filter((x) => x.kind === k);
+        if (!xs.length) return "";
+        return `<div class="circ-h">${label}${k !== "d" && xs[0].expiry ? ` <span class="fine">· 바뀌기까지 ${until(xs[0].expiry)}</span>` : ""}</div>
+          ${xs.map((x) => `<div class="nw-row"><div><b>${esc(x.name)}</b>${x.desc ? `<div class="mod">${esc(x.desc)}</div>` : ""}</div>
+            <div class="nw-end">${x.standing ? `<span class="tag">${Number(x.standing).toLocaleString("ko-KR")} 평판</span>` : ""}${k === "d" ? `<div class="fine">${until(x.expiry)}</div>` : ""}</div></div>`).join("")}`;
+      }).join("") + `<div class="fine">진행도는 게임에서 확인해 주세요.</div>`
+      : `<div class="muted-box">나이트웨이브 정보가 없습니다.</div>`;
+    $("#nwPanel").innerHTML = panel("나이트웨이브", nw?.expiry ? `시즌 끝까지 ${until(nw.expiry)}` : "", body);
+  }
+
+  // 아르키메디아 (심층·템포럴): 미션마다 편차·위험, 엘리트에서 더해지는 위험, 개인 변수 — 이름에 마우스를 올리면 설명
+  function renderArchimedea() {
+    const list = Array.isArray(WORLD.archimedea) ? WORLD.archimedea : [];
+    const chip = (x, cls = "") => `<span class="cq ${cls}" title="${esc(x.desc || "")}">${esc(x.name)}</span>`;
+    const body = list.length
+      ? list.map((a) => `<div class="arch-block">
+          <div class="arch-h"><b>${a.kind === "lab" ? "심층 아르키메디아" : "템포럴 아르키메디아"}</b>${a.expiry ? ` <span class="fine">바뀌기까지 ${until(a.expiry)}</span>` : ""}</div>
+          <ol class="stage-list">${(a.missions || []).map((m) => `<li><b>${esc(m.mission)}</b> <span class="tag">${esc(m.faction)}</span>
+            <div class="cq-line"><span class="cq-k">편차</span>${chip(m.dev, "dev")}</div>
+            <div class="cq-line"><span class="cq-k">위험</span>${(m.risks || []).map((x) => chip(x)).join("")}${(m.hard || []).length ? `<span class="cq-k">엘리트 +</span>${m.hard.map((x) => chip(x, "hard")).join("")}` : ""}</div></li>`).join("")}</ol>
+          ${(a.vars || []).length ? `<div class="cq-line"><span class="cq-k">개인 변수</span>${a.vars.map((x) => chip(x)).join("")}</div>` : ""}
+        </div>`).join("") + `<div class="fine">이름에 마우스를 올리면 설명이 보입니다.</div>`
+      : `<div class="muted-box">아르키메디아 정보가 없습니다.</div>`;
+    $("#archPanel").innerHTML = panel("아르키메디아", "", body);
+  }
+
   // ================================================================== 리벤
   const WT = { Rifle: "소총", Shotgun: "산탄총", Pistol: "권총", "Dual Pistols": "쌍권총", Throwing: "투척", Bow: "활", Sniper: "저격총", Launcher: "발사기", Melee: "근접" };
   let WEAPONS = [];
@@ -315,6 +370,8 @@
       if (c) saveSession({ splice: SESSION.splice === c.dataset.splice ? "" : c.dataset.splice });
     };
     $("#rivenRec").onchange = (e) => { if (e.target.id === "needSel") saveSession({ need: Number(e.target.value) }); };
+    $("#planGrade").onchange = (e) => saveSession({ grade: Number(e.target.value) });
+    $("#planCycles").onchange = (e) => saveSession({ cycles: Math.max(0, Math.floor(Number(e.target.value) || 0)) });
     $("#overlayPanel").onclick = onOverlayClick;
   }
 
@@ -428,6 +485,7 @@
       wEl.innerHTML = `<div class="muted-box">무기를 고르면 그 무기에 맞는 추천 옵션과 판정 기준이 나옵니다.</div>`;
       $("#rivenRec").hidden = true;
       $("#rivenSplice").hidden = true;
+      $("#rivenPlan").hidden = true;
       $("#rivenManual").hidden = true;
     } else {
       const w = INFO.weapon;
@@ -445,6 +503,7 @@
         <div class="r-prices" id="rivenPrices" hidden></div>`;
       $("#rivenRec").hidden = false;
       $("#rivenSplice").hidden = !INFO.splices?.length;
+      $("#rivenPlan").hidden = false;
       $("#rivenManual").hidden = false;
       renderRec();
       renderManualRows();
@@ -457,9 +516,11 @@
   function renderRec() {
     if (!INFO) return;
     renderSplice();
+    loadPlan();
     const rec = INFO.recommend;
     const t = new Set(SESSION.targets);
     const av = new Set(SESSION.avoid);
+    const wt = new Set(SESSION.want || []);
     const need = SESSION.need || 0;
     const nT = SESSION.targets.length;
     const chips = (list, kind, set) => list.map((x) => `<button type="button" class="chip ${set && set.has(x.tag) ? "on" : ""} ${kind}" data-kind="${kind}" data-tag="${esc(x.tag)}" title="${esc(x.why)}">
@@ -472,8 +533,8 @@
           <select id="needSel">${[0, 1, 2, 3].filter((n) => n <= Math.min(3, nT)).map((n) => `<option value="${n}" ${n === need ? "selected" : ""}>${n === 0 ? `전부(${Math.min(3, nT)}개)` : `${n}개 이상`}</option>`).join("")}</select>
           나오면 <b>목표 달성</b>으로 알려 줍니다.` : `<span class="muted">목표를 고르면 판정 창에서 '목표 달성'을 알려 줍니다.</span>`}
       </div>
-      <div class="sub-h">괜찮은 마이너스 <small>있어도 거의 손해 없음</small></div>
-      <div class="chips">${chips(rec.okNeg, "ok", null)}</div>
+      <div class="sub-h">괜찮은 마이너스 <small>눌러서 고르면 마이너스가 그중 하나여야 목표 달성</small></div>
+      <div class="chips">${chips(rec.okNeg, "want", wt)}</div>
       <div class="sub-h">피할 마이너스 <small>켜 둔 것이 나오면 경고합니다</small></div>
       <div class="chips">${chips(rec.badNeg, "avoid", av)}</div>`;
   }
@@ -492,10 +553,48 @@
         : `<p class="muted">고르면 그 옵션의 재료 두 가지를 알려 주고, 리벤을 돌리다 재료가 같이 나오면 알려 줍니다.</p>`}`;
   }
 
+  // 순환 계산: 고른 목표·등급으로 평균 순환 횟수·쿠바와 잠금·접합 순서 (서버 riven_plan, 같은 입력이면 같은 결과)
+  let planSeq = 0;
+  const kuva = (n) => Math.round(n).toLocaleString("ko-KR");
+  const times = (n) => (n < 10 ? (Math.round(n * 10) / 10).toLocaleString("ko-KR") : Math.round(n).toLocaleString("ko-KR"));
+  async function loadPlan() {
+    if (!INFO) return;
+    $("#planGrade").value = String(SESSION.grade || 40);
+    if (document.activeElement !== $("#planCycles")) $("#planCycles").value = String(SESSION.cycles || 0);
+    const seq = ++planSeq;
+    let r;
+    try { r = await api("/api/riven/plan"); } catch (err) { r = { ok: false, message: "계산하지 못했습니다." }; }
+    if (seq !== planSeq) return;
+    const out = $("#planOut");
+    if (!r.ok) {
+      out.innerHTML = `<div class="muted-box" style="margin-top:10px">${esc(r.message || "")}</div>`;
+      return;
+    }
+    const p90 = r.p90 || {};
+    out.innerHTML = `
+      <div class="plan-goal">목표: <b>${esc(r.goal)}</b></div>
+      <div class="plan-sum">
+        <span>평균 <b>${kuva(r.kuva)}</b>쿠바</span>
+        <span>평균 <b>${times(r.cycles)}</b>번 돌림</span>
+        ${p90.cycles != null ? `<span class="p90">10명 중 9명은 <b>${kuva(p90.cycles)}번</b>${p90.kuva != null ? `(<b>${kuva(p90.kuva)}</b>쿠바)` : ""} 안에 끝납니다.</span>` : ""}
+      </div>
+      <ol class="plan-steps">${r.steps.map((s) => `<li>${esc(s.text)}${s.locked ? `<span class="tag x2">비용 2배</span>` : ""}
+        <span class="ps-num">평균 ${times(s.cycles)}번 · ${kuva(s.kuva)}쿠바</span></li>`).join("")}</ol>
+      ${(r.others || []).map((o) => `<div class="plan-alt">${esc(o.label)} 평균 <b>${kuva(o.kuva)}</b>쿠바 (${times(o.cycles)}번)</div>`).join("")}
+      ${r.excluded?.length ? `<div class="plan-alt">리벤에 그냥 뜨지 않아 계산에서 뺀 목표: ${r.excluded.map((e) => `${esc(e.label)}(${esc(e.why)})`).join(", ")}</div>` : ""}
+      <p class="fine">도중에 목표가 다 뜨면 그 단계에서 바로 끝입니다(평균에 포함). 등급은 이 계산에만 씁니다 — 판정 창의 '목표 달성'은 등급을 보지 않습니다.
+        ${esc(r.assume)} 마이너스는 잠그지 않고, 접합에는 쿠바가 들지 않는다고 봅니다.</p>`;
+  }
+
   function onRecClick(e) {
     const c = e.target.closest(".chip");
-    if (!c || c.dataset.kind === "ok") return;
+    if (!c) return;
     const tag = c.dataset.tag;
+    if (c.dataset.kind === "want") {  // 원하는 마이너스: 여러 개 (그중 하나면 됨)
+      const w = new Set(SESSION.want || []);
+      w.has(tag) ? w.delete(tag) : w.add(tag);
+      return saveSession({ want: [...w] });
+    }
     if (c.dataset.kind === "target") {
       const t = new Set(SESSION.targets);
       if (t.has(tag)) t.delete(tag);
@@ -563,7 +662,7 @@
     if (!g.ok) return `<div class="grade-box bad">${title ? `<div class="gb-title">${esc(title)}</div>` : ""}${esc(g.message || "판정하지 못했습니다.")}</div>`;
     const rows = g.rows.map((r) => {
       if (r.error) return `<tr class="err"><td colspan="4">${esc(r.label)} — ${esc(r.error)}</td></tr>`;
-      const mark = r.target ? `<span class="mk hit" title="목표">✓</span>` : r.unwanted ? `<span class="mk bad" title="피할 마이너스">!</span>` : "";
+      const mark = r.target ? `<span class="mk hit" title="목표">✓</span>` : r.wanted ? `<span class="mk hit" title="원하는 마이너스">✓</span>` : r.unwanted ? `<span class="mk bad" title="피할 마이너스">!</span>` : "";
       return `<tr class="${r.curse ? "curse" : ""}">
         <td>${mark}${r.curse ? "−" : "+"} ${esc(r.label)}${r.warn ? `<div class="warn-t">${esc(r.warn)}</div>` : ""}</td>
         <td class="num">${esc(valText(r))}<div class="rng">${esc(rangeText(r))}</div></td>

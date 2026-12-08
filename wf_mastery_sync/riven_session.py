@@ -8,7 +8,7 @@ import json
 import threading
 import time
 
-from . import ocr, paths, riven
+from . import ocr, paths, riven, riven_plan
 from .library import load_curated
 
 _names: dict[str, str] | None = None
@@ -46,17 +46,22 @@ def info(name: str) -> dict | None:
             "options": riven.stat_options(w["riven"]), "splices": riven.splice_targets(w["riven"])}
 
 
-def evaluate(g: dict, targets: list[str], avoid: list[str], need: int, splice: str = "") -> dict:
-    """판정 결과(g)에 목표 표시와 한 줄 평가를 붙인다. splice = 접합 목표 옵션 (두 재료가 같이 나오면 알림)."""
+def evaluate(g: dict, targets: list[str], avoid: list[str], need: int, splice: str = "", want: list[str] | None = None) -> dict:
+    """판정 결과(g)에 목표 표시와 한 줄 평가를 붙인다. splice = 접합 목표 옵션 (두 재료가 같이 나오면 알림),
+    want = 원하는 마이너스 (고르면 마이너스가 그중 하나로 붙어야 목표 달성)."""
     if not g.get("ok"):
         return g
     hit = 0
     bad = []
+    want = list(want or [])
+    want_hit = False
     for r in g["rows"]:
         if r.get("error"):
             continue
         r["target"] = (not r["curse"]) and r["tag"] in targets
-        r["unwanted"] = r["curse"] and r["tag"] in avoid
+        r["wanted"] = r["curse"] and r["tag"] in want
+        r["unwanted"] = r["curse"] and r["tag"] in avoid and not r["wanted"]
+        want_hit = want_hit or r["wanted"]
         hit += 1 if r["target"] else 0
         if r["unwanted"]:
             bad.append(r["label"])
@@ -70,7 +75,7 @@ def evaluate(g: dict, targets: list[str], avoid: list[str], need: int, splice: s
     elif g.get("outOfRange"):
         g["goal"] = False
         g["verdict"] = "숫자가 나올 수 있는 범위를 벗어났습니다. 옵션·숫자·랭크를 다시 확인해 주세요."
-    elif hit >= need and not bad:
+    elif hit >= need and not bad and (want_hit or not want):
         g["goal"] = True
         g["verdict"] = f"목표 달성! (목표 옵션 {hit}개)" + (" · 수치도 좋습니다" if best == len(grades) else "")
     else:
@@ -78,6 +83,8 @@ def evaluate(g: dict, targets: list[str], avoid: list[str], need: int, splice: s
         parts = [f"목표 옵션 {hit}/{need}"]
         if bad:
             parts.append(f"피할 마이너스: {', '.join(bad)}")
+        if want and not want_hit:
+            parts.append("원하는 마이너스 없음")
         g["verdict"] = " · ".join(parts)
     if splice:
         for s in g.get("splices") or []:
@@ -126,9 +133,12 @@ class RivenSession:
         d.setdefault("weapon", "")
         d.setdefault("targets", [])
         d.setdefault("avoid", [])
+        d.setdefault("want", [])  # 원하는 마이너스 (리벤 탭 '괜찮은 마이너스'에서 고름)
         d.setdefault("need", 0)
         d.setdefault("splice", "")
         d.setdefault("pos", None)
+        d.setdefault("grade", 40)  # 순환 계산 등급 (40 중옵 이상 · 70 상옵 이상 · 90 최상옵)
+        d.setdefault("cycles", 0)  # 순환 계산: 이 리벤을 지금까지 돌린 횟수
         return d
 
     def _save(self) -> None:
@@ -141,7 +151,8 @@ class RivenSession:
         ok, why = ocr.available()
         w = self.cfg["weapon"]
         return {"weapon": w, "weaponKo": ko_names().get(w, w) if w else "", "targets": self.cfg["targets"],
-                "avoid": self.cfg["avoid"], "need": self.cfg["need"], "splice": self.cfg["splice"], "last": self.last,
+                "avoid": self.cfg["avoid"], "want": self.cfg["want"], "need": self.cfg["need"], "splice": self.cfg["splice"], "last": self.last,
+                "grade": self.cfg["grade"], "cycles": self.cfg["cycles"],
                 "overlay": bool(self.overlay and self.overlay.running),
                 "hotkey": bool(self.overlay and self.overlay.hotkey_ok),
                 "ocr": {"ok": ok, "message": why}, "reading": self.reading}
@@ -160,13 +171,22 @@ class RivenSession:
                         self.cfg["targets"] = []
                     if "avoid" not in body and w:
                         self.cfg["avoid"] = [x["tag"] for x in riven.recommend(w)["badNeg"]]
+                    if "want" not in body:
+                        self.cfg["want"] = []
                     if "splice" not in body:
                         self.cfg["splice"] = ""
+                    if "cycles" not in body:
+                        self.cfg["cycles"] = 0
                     self.last = None
             if "targets" in body:
                 self.cfg["targets"] = [str(t) for t in body["targets"]][:6]
             if "avoid" in body:
                 self.cfg["avoid"] = [str(t) for t in body["avoid"]][:20]
+                if "want" not in body:
+                    self.cfg["want"] = [t for t in self.cfg["want"] if t not in self.cfg["avoid"]]
+            if "want" in body:
+                self.cfg["want"] = [str(t) for t in body["want"]][:20]
+                self.cfg["avoid"] = [t for t in self.cfg["avoid"] if t not in self.cfg["want"]]
             if "need" in body:
                 self.cfg["need"] = max(0, min(3, int(body["need"] or 0)))
             if "splice" in body:
@@ -174,9 +194,20 @@ class RivenSession:
                 tag = str(body["splice"] or "")
                 ok = w and any(t["tag"] == tag for t in riven.splice_targets(w["riven"]))
                 self.cfg["splice"] = tag if ok else ""
+            if "grade" in body:
+                g = int(body["grade"] or 40)
+                self.cfg["grade"] = g if g in (40, 70, 90) else 40
+            if "cycles" in body:
+                self.cfg["cycles"] = max(0, min(99999, int(body["cycles"] or 0)))
             self._save()
         self._push()
         return self.state()
+
+    def plan(self) -> dict:
+        """순환 계산 (평균 순환 횟수·쿠바 + 잠금·접합 전략)"""
+        c = self.cfg
+        return riven_plan.plan(c["weapon"], c["targets"], c["need"], c["avoid"], c["splice"], c["grade"], c["cycles"],
+                               c["want"])
 
     # ------------------------------------------------------------------ 판정
     def grade(self, lines: list[dict], rank=None, weapon: str | None = None) -> dict:
@@ -185,7 +216,7 @@ class RivenSession:
             return {"ok": False, "message": "먼저 무기를 골라 주세요."}
         g = riven.grade(w["riven"], lines, None if rank in (None, "", "auto") else int(rank))
         g["splices"] = riven.splices(w["riven"], g)
-        return evaluate(g, self.cfg["targets"], self.cfg["avoid"], self.cfg["need"], self.cfg.get("splice", ""))
+        return evaluate(g, self.cfg["targets"], self.cfg["avoid"], self.cfg["need"], self.cfg.get("splice", ""), self.cfg["want"])
 
     def read_screen(self) -> dict:
         """화면을 읽어 리벤 옵션을 찾고 판정한다 (F9 / 읽기 버튼)."""
@@ -247,6 +278,8 @@ class RivenSession:
             sp = next((t for t in riven.splice_targets(rt) if t["tag"] == self.cfg.get("splice")), None)
             if sp:  # 판정 창 위쪽 '목표' 줄에 접합 목표와 재료도
                 labels.append(f"접합 {sp['label']} ({' / '.join('+'.join(r) for r in sp['recipes'])})")
+            if self.cfg.get("want"):
+                labels.append("마이너스 " + "·".join(riven.label(t, rt) for t in self.cfg["want"]))
         last = self.last or {}
         p = {"weapon": ko_names().get(w, w) if w else "", "targetsText": ", ".join(labels), "pos": self.cfg.get("pos")}
         if self.notice:

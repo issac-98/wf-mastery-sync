@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import gzip
 import json
+import math
 import re
 import threading
 import time
@@ -36,7 +37,15 @@ _data: dict | None = None
 def data() -> dict:
     global _data
     if _data is None:
-        _data = json.loads((paths.DATA_DIR / "world.json").read_text(encoding="utf-8"))
+        d = json.loads((paths.DATA_DIR / "world.json").read_text(encoding="utf-8"))
+        try:  # 나이트웨이브·아르키메디아 한국어 + 빠진 세력 이름 (tools/build_worldtext.py, build_mobile 도 같게 합침)
+            extra = json.loads((paths.DATA_DIR / "worldtext.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            extra = {}
+        d["factions"] = {**d.get("factions", {}), **(extra.get("factions") or {})}
+        d["nightwave"] = extra.get("nightwave") or {}
+        d["conquest"] = extra.get("conquest") or {}
+        _data = d
     return _data
 
 
@@ -273,6 +282,27 @@ def _rewards(reward: dict | None) -> list[str]:
     return out
 
 
+def _inv_rewards(reward) -> list[dict]:
+    """침공 보상 → [{name, n, u}] (u = 게임 내부 이름 소문자 — 무기 부품이면 컬렉션과 맞춰 마스터 표시)"""
+    out = []
+    for c in (reward.get("countedItems") or []) if isinstance(reward, dict) else []:
+        if not isinstance(c, dict):
+            continue
+        t = str(c.get("ItemType") or "")
+        n = c.get("ItemCount")
+        out.append({"name": item_name(t), "n": 1 if n is None else n, "u": t.lower()})
+    return out
+
+
+def _cq_name(cq: dict, box: str, tag) -> dict:
+    """아르키메디아 편차·위험·개인 변수 → {name, desc} (worldtext.json conquest, 모르는 것은 영어 낱말로)"""
+    tag = str(tag or "")
+    hit = (cq.get(box) or {}).get((cq.get("alias") or {}).get(tag, tag))
+    if isinstance(hit, list) and len(hit) >= 2:
+        return {"name": hit[0], "desc": hit[1]}
+    return {"name": _CAMEL.sub(" ", tag).replace("_", " ").strip(), "desc": ""}
+
+
 _ARCHONS = {"amar": "집정관 아마르", "nira": "집정관 나이라", "boreal": "집정관 보리얼"}  # 게임 공식 한국어
 
 
@@ -418,8 +448,76 @@ def parse(ws: dict, arb_rows: list[tuple[int, str]] | None = None, now: float | 
             cetus = {"expiry": ms(s.get("Expiry"))}
             break
 
+    # 침공: 끝난 것은 뺌. pct = 공격 쪽 진행 % (warframestat 과 같은 식, 인페스티드 공격이면 방어 쪽만 보상)
+    invasions = []
+    for i in ws.get("Invasions") or []:
+        if not isinstance(i, dict) or i.get("Completed"):
+            continue
+        goal, cnt = i.get("Goal"), i.get("Count")
+        if not isinstance(goal, (int, float)) or not isinstance(cnt, (int, float)) or goal <= 0 or abs(cnt) >= goal:
+            continue
+        att = str(i.get("Faction") or "")
+        inf = att == "FC_INFESTATION"
+        pct = (1 + cnt / goal) * (100 if inf else 50)
+        invasions.append({"node": node(str(i.get("Node") or ""))["name"], "att": faction(att),
+                          "def": faction(str(i.get("DefenderFaction") or "")), "inf": inf,
+                          "pct": max(0, min(100, math.floor(pct + 0.5))),
+                          "attR": _inv_rewards(i.get("AttackerReward")), "defR": _inv_rewards(i.get("DefenderReward"))})
+
+    # 나이트웨이브 과제: 일일 → 주간 → 엘리트 주간 (진행도는 공식 자료에 없음)
+    nightwave = None
+    si = ws.get("SeasonInfo")
+    if isinstance(si, dict):
+        table = d.get("nightwave") or {}
+        items = []
+        for c in si.get("ActiveChallenges") or []:
+            if not isinstance(c, dict):
+                continue
+            exp = ms(c.get("Expiry"))
+            if exp and exp < now_ms:
+                continue
+            path = str(c.get("Challenge") or "")
+            tail = path.rsplit("/", 1)[-1]
+            kind = "d" if c.get("Daily") else "e" if "/WeeklyHard/" in path else "w"
+            hit = table.get(tail)
+            if isinstance(hit, list) and len(hit) >= 3:
+                name, desc, st = hit[0], hit[1], hit[2]
+            else:
+                name, desc, st = _CAMEL.sub(" ", re.sub(r"^Season(Daily|WeeklyHard|Weekly)", "", tail)).strip(), "", 0
+            items.append({"kind": kind, "name": name, "desc": desc, "standing": st, "expiry": exp})
+        items.sort(key=lambda x: ("dwe".index(x["kind"]), x["expiry"] or 0))
+        nightwave = {"season": si.get("Season"), "expiry": ms(si.get("Expiry")), "items": items}
+
+    # 아르키메디아: 심층(CT_LAB)·템포럴(CT_HEX) — 미션마다 편차·위험(엘리트에서 더해지는 위험은 hard), 개인 변수
+    archimedea = []
+    cq = d.get("conquest") or {}
+    for c in ws.get("Conquests") or []:
+        if not isinstance(c, dict):
+            continue
+        exp = ms(c.get("Expiry"))
+        if exp and exp < now_ms:
+            continue
+        box = {"CT_LAB": "lab", "CT_HEX": "hex"}.get(c.get("Type"))
+        if not box:
+            continue
+        missions = []
+        for m in c.get("Missions") or []:
+            if not isinstance(m, dict):
+                continue
+            diffs = {x.get("type"): x for x in m.get("difficulties") or [] if isinstance(x, dict)}
+            nm, hd = diffs.get("CD_NORMAL") or {}, diffs.get("CD_HARD") or {}
+            risks = [str(r) for r in nm.get("risks") or []]
+            extra = [str(r) for r in hd.get("risks") or [] if str(r) not in risks]
+            missions.append({"mission": mission(str(m.get("missionType") or "")), "faction": faction(str(m.get("faction") or "")),
+                             "dev": _cq_name(cq, box, nm.get("deviation") or hd.get("deviation")),
+                             "risks": [_cq_name(cq, "risk", r) for r in risks], "hard": [_cq_name(cq, "risk", r) for r in extra]})
+        archimedea.append({"kind": box, "expiry": exp, "missions": missions,
+                           "vars": [_cq_name(cq, "pers", v) for v in c.get("Variables") or []]})
+    archimedea.sort(key=lambda a: a["kind"] != "lab")
+
     return {"time": (ws.get("Time") or int(now)) * 1000, "fissures": fissures, "alerts": alerts,
-            "arbitration": arb, "sortie": sortie, "archon": archon, "baro": baro, "circuit": circuit, "cetus": cetus}
+            "arbitration": arb, "sortie": sortie, "archon": archon, "baro": baro, "circuit": circuit, "cetus": cetus,
+            "invasions": invasions, "nightwave": nightwave, "archimedea": archimedea}
 
 
 def get(force: bool = False) -> dict:

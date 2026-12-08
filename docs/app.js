@@ -1318,11 +1318,11 @@
     } catch (e) {
       W.error = e.message;
     }
-    if (!W.data || Date.now() - W.at > 10 * 60000 || !("circuit" in W.data)) {  // 예전 PC가 올린 것엔 순환로·낮밤이 없음 → 함수가 붙여 줌
+    if (!W.data || Date.now() - W.at > 10 * 60000 || !("archimedea" in W.data)) {  // 예전 PC가 올린 것엔 순환로·낮밤·침공·나이트웨이브·아르키메디아가 없음 → 함수가 붙여 줌
       try {
         const base = String(META.supabase.url || "").replace(/\/$/, "");
         const r = await (await fetch(`${base}/functions/v1/world`)).json();
-        if (r?.data && (Number(r.fetched_at) > W.at || (W.data && !("circuit" in W.data) && "circuit" in r.data))) {
+        if (r?.data && (Number(r.fetched_at) > W.at || (W.data && !("archimedea" in W.data) && "archimedea" in r.data))) {
           W.data = r.data; W.at = Number(r.fetched_at); W.error = "";
         }
       } catch { /* 예전 서버 것 그대로 */ }
@@ -1455,15 +1455,70 @@
         <div class="circ-list">${hard.map((x) => `<span class="circ-it ${x.g ? `good${x.g >= 2 ? 2 : 1}` : ""}">${x.o ? `<b class="circ-o">${x.o}순위</b> ` : ""}${esc(x.name)}${good(x)}</span>`).join("")}</div>
         <div class="fine">순위·추천은 2026 인카논 티어표 기준입니다.</div>`;
     }
+    // 아르키메디아 (PC extra.js renderArchimedea 와 같게 — 휴대폰은 설명을 '설명 보기'에)
+    const arch = (Array.isArray(d.archimedea) ? d.archimedea : []).filter((x) => !x.expiry || x.expiry > now);
+    const cqc = (x, cls = "") => `<span class="cq ${cls}">${esc(x.name)}</span>`;
+    const cqd = (x) => (x.desc ? `<div class="cq-desc"><b>${esc(x.name)}</b> ${esc(x.desc)}</div>` : "");
+    const archHtml = arch.length ? arch.map((x) => {
+      const all = [...(x.missions || []).flatMap((m) => [m.dev, ...(m.risks || []), ...(m.hard || [])]), ...(x.vars || [])].filter(Boolean);
+      const seen = new Set();
+      return `<div class="arch-block"><div class="arch-h"><b>${x.kind === "lab" ? "심층 아르키메디아" : "템포럴 아르키메디아"}</b>${x.expiry ? ` <span class="fine">바뀌기까지 ${until(x.expiry)}</span>` : ""}</div>
+        <ol class="stages">${(x.missions || []).map((m) => `<li><b>${esc(m.mission)}</b> <span class="tag">${esc(m.faction)}</span>
+          <div class="cq-line"><span class="cq-k">편차</span>${cqc(m.dev, "dev")}</div>
+          <div class="cq-line"><span class="cq-k">위험</span>${(m.risks || []).map((r) => cqc(r)).join("")}${(m.hard || []).length ? `<span class="cq-k">엘리트 +</span>${m.hard.map((r) => cqc(r, "hard")).join("")}` : ""}</div></li>`).join("")}</ol>
+        ${(x.vars || []).length ? `<div class="cq-line"><span class="cq-k">개인 변수</span>${x.vars.map((r) => cqc(r)).join("")}</div>` : ""}
+        <details class="cq-more"><summary>설명 보기</summary>${all.filter((r) => !seen.has(r.name) && seen.add(r.name)).map(cqd).join("")}</details></div>`;
+    }).join("") : `<div class="fine">아르키메디아 정보가 없습니다.</div>`;
+    // 침공 (무기 설계도·부품은 내 마스터리 표시 — PC 서버 invasion_marks 와 같은 규칙)
+    const inv = Array.isArray(d.invasions) ? d.invasions : [];
+    const imark = (x) => ({ ...x, ...invMark(x) });
+    const invs = inv.map((i) => ({ ...i, attR: (i.attR || []).map(imark), defR: (i.defR || []).map(imark) }));
+    const iwant = invs.flatMap((i) => [...i.attR, ...i.defR]).filter((x) => x.m === "todo" || x.m === "prog");
+    const ipill = (x) => (x.m === "todo" ? ` <span class="pill prog">마스터 안 함</span>` : x.m === "prog" ? ` <span class="pill prog">랭크 ${x.rank ?? 0}</span>`
+      : x.m === "done" ? ` <span class="pill done">✔</span>` : "");
+    const irw = (xs) => xs.map((x) => `<span class="${x.m === "todo" || x.m === "prog" ? "inv-want" : ""}">${esc(x.name)}${x.n > 1 ? ` ×${x.n}` : ""}${ipill(x)}</span>`).join(", ");
+    const invHtml = invs.length ? `${iwant.length ? `<div class="baro-todo">마스터 안 한 무기 부품: ${[...new Set(iwant.map((x) => x.name))].map(esc).join(", ")}</div>` : ""}
+      ${invs.map((i) => `<div class="inv-row"><b>${esc(i.node)}</b>
+        <div class="inv-bar"><span style="width:${i.pct}%"></span></div>
+        <div class="inv-sides"><div>${esc(i.att)} <span class="fine">${i.pct}%</span>${i.attR.length ? `<div class="reward">${irw(i.attR)}</div>` : ""}</div>
+          <div class="inv-def">${esc(i.def)} <span class="fine">${100 - i.pct}%</span>${i.defR.length ? `<div class="reward">${irw(i.defR)}</div>` : ""}</div></div></div>`).join("")}`
+      : `<div class="fine">지금은 침공이 없습니다.</div>`;
+    // 나이트웨이브 과제 (PC extra.js renderNightwave 와 같게)
+    const nw = d.nightwave, nwItems = (nw?.items || []).filter((x) => !x.expiry || x.expiry > now);
+    const nwHtml = nwItems.length ? [["d", "일일"], ["w", "주간"], ["e", "엘리트 주간"]].map(([k, label]) => {
+      const xs = nwItems.filter((x) => x.kind === k);
+      if (!xs.length) return "";
+      return `<div class="circ-h">${label}${k !== "d" && xs[0].expiry ? ` <span class="fine">· 바뀌기까지 ${until(xs[0].expiry)}</span>` : ""}</div>
+        ${xs.map((x) => `<div class="nw-row"><div><b>${esc(x.name)}</b>${x.desc ? `<div class="fine">${esc(x.desc)}</div>` : ""}</div>
+          <div class="nw-end">${x.standing ? `<span class="tag">${num(x.standing)} 평판</span>` : ""}${k === "d" ? `<div class="fine">${until(x.expiry)}</div>` : ""}</div></div>`).join("")}`;
+    }).join("") + `<div class="fine">진행도는 게임에서 확인해 주세요.</div>` : `<div class="fine">나이트웨이브 정보가 없습니다.</div>`;
     el.innerHTML = head
       + wPanel("균열", "", fisHtml)
       + wPanel("중재", cur ? until(cur.expiry) : "", arbHtml)
       + wPanel("낮·밤·날씨", "", cyHtml)
       + wPanel("출격", s ? until(s.expiry) : "", soHtml)
       + wPanel("집정관 사냥", ar ? until(ar.expiry) : "", arHtml)
+      + wPanel("아르키메디아", "", archHtml)
       + wPanel("얼럿", alerts.length ? `${alerts.length}개` : "", alHtml)
+      + wPanel("침공", invs.length ? `${invs.length}곳` : "", invHtml)
       + wPanel("두비리 순환로", c ? `바뀌기까지 ${until(c.expiry)}` : "", ciHtml)
+      + wPanel("나이트웨이브", nw?.expiry > now ? `시즌 끝까지 ${until(nw.expiry)}` : "", nwHtml)
       + wPanel("바로 키티어", baSub, baHtml);
+  }
+  // 침공 보상 무기 설계도·부품 → 내 마스터리 (PC server.invasion_marks 와 같은 규칙: 마지막 낱말을 뺀 낱말 묶음 = 컬렉션 한국어 이름 낱말 묶음)
+  let INV_BY = null, INV_SRC = null;
+  const wordsKey = (s) => String(s || "").split(/\s+/).filter(Boolean).sort().join(" ");
+  function invMark(x) {
+    if (!x || !String(x.u || "").includes("/recipes/") || !S.data?.snapshot) return {};
+    if (INV_SRC !== ITEMS) {
+      INV_BY = {};
+      INV_SRC = ITEMS;
+      for (const it of ITEMS) if (it.s !== "exalted" && it.s !== "warframe" && !isFounder(it)) INV_BY[wordsKey(it.ko || it.en)] = it;
+    }
+    const it = INV_BY[wordsKey(String(x.name || "").split(/\s+/).filter(Boolean).slice(0, -1).join(" "))];
+    const m = it ? part(it, null) : null;
+    if (!m || !["mastered", "progress", "none", "check40"].includes(m.status)) return {};
+    return { key: it.k, m: m.status === "mastered" || m.status === "check40" ? "done" : m.status === "progress" ? "prog" : "todo", rank: m.rank };
   }
 
   // ------------------------------------------------------------------ 알림 (PC notify.py 와 같은 규칙)

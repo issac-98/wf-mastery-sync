@@ -214,7 +214,7 @@ class Overlay:
             for r in g["rows"]:
                 if r.get("error"):
                     continue
-                mark = "✓ " if r.get("target") else ("✗ " if r.get("unwanted") else "")
+                mark = "✓ " if r.get("target") or r.get("wanted") else ("✗ " if r.get("unwanted") else "")
                 sign = "−" if r["curse"] else "+"
                 line = tk.Frame(col, bg=BG)
                 line.pack(fill="x")

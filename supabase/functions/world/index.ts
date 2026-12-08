@@ -21,7 +21,10 @@ const UA = { "User-Agent": "wf-helper (friends tool)", Accept: "application/json
 type Names = { nodes: Record<string, { name: string; enemy: string; type: string }>; missions: Record<string, string>;
   factions: Record<string, string>; tiers: Record<string, string>; modifiers: Record<string, string>;
   modifierDesc: Record<string, string>; bosses: Record<string, { name?: string; faction?: string }>; lang: Record<string, string>;
-  arbyTiers: Record<string, string>; circuit?: Record<string, [string, string, number]> };
+  arbyTiers: Record<string, string>; circuit?: Record<string, [string, string, number]>;
+  nightwave?: Record<string, [string, string, number]>;  // = PC data/worldtext.json (build_mobile 이 합침)
+  conquest?: { lab?: Record<string, [string, string]>; hex?: Record<string, [string, string]>; risk?: Record<string, [string, string]>;
+    pers?: Record<string, [string, string]>; alias?: Record<string, string> } };
 const NAMES = NAMES_JSON as unknown as Names;
 let ARBYS: [number, string][] = [], arbysAt = 0;
 let TIERS: Record<string, string> | null = null;
@@ -201,7 +204,78 @@ function parse(ws: any, rows: [number, string][], tiers: Record<string, string>,
   for (const s of ws.SyndicateMissions || []) {
     if (s && typeof s === "object" && s.Tag === "CetusSyndicate" && ms(s.Expiry)) { cetus = { expiry: ms(s.Expiry) }; break; }
   }
-  return { time: (ws.Time || Math.floor(now / 1000)) * 1000, fissures, alerts, arbitration: arb, sortie, archon, baro, circuit, cetus };
+  const camel = (s: string) => s.replace(/(?<=[a-z])(?=[A-Z])/g, " ");
+  // 침공 (PC world.py 와 같게): 끝난 것은 뺌, pct = 공격 쪽 진행 %
+  const invRewards = (r: any) => {
+    const out: any[] = [];
+    for (const c of r && typeof r === "object" && !Array.isArray(r) ? r.countedItems || [] : []) {
+      if (!c || typeof c !== "object") continue;
+      const t = String(c.ItemType || "");
+      out.push({ name: itemName(t), n: c.ItemCount ?? 1, u: t.toLowerCase() });
+    }
+    return out;
+  };
+  const invasions: any[] = [];
+  for (const i of ws.Invasions || []) {
+    if (!i || typeof i !== "object" || i.Completed) continue;
+    const goal = i.Goal, cnt = i.Count;
+    if (typeof goal !== "number" || typeof cnt !== "number" || goal <= 0 || Math.abs(cnt) >= goal) continue;
+    const att = String(i.Faction || ""), inf = att === "FC_INFESTATION";
+    const pct = (1 + cnt / goal) * (inf ? 100 : 50);
+    invasions.push({ node: node(String(i.Node || "")).name, att: faction(att), def: faction(String(i.DefenderFaction || "")), inf,
+      pct: Math.max(0, Math.min(100, Math.floor(pct + 0.5))), attR: invRewards(i.AttackerReward), defR: invRewards(i.DefenderReward) });
+  }
+  // 나이트웨이브 과제: 일일 → 주간 → 엘리트 주간
+  let nightwave = null;
+  const si = ws.SeasonInfo;
+  if (si && typeof si === "object" && !Array.isArray(si)) {
+    const table = d.nightwave || {};
+    const items: any[] = [];
+    for (const c of si.ActiveChallenges || []) {
+      if (!c || typeof c !== "object") continue;
+      const exp = ms(c.Expiry);
+      if (!live(exp)) continue;
+      const path = String(c.Challenge || ""), tail = path.split("/").pop() || "";
+      const kind = c.Daily ? "d" : path.includes("/WeeklyHard/") ? "e" : "w";
+      const hit = table[tail];
+      const [name, desc, st] = Array.isArray(hit) && hit.length >= 3 ? hit
+        : [camel(tail.replace(/^Season(Daily|WeeklyHard|Weekly)/, "")).trim(), "", 0];
+      items.push({ kind, name, desc, standing: st, expiry: exp });
+    }
+    items.sort((a, b) => "dwe".indexOf(a.kind) - "dwe".indexOf(b.kind) || (a.expiry || 0) - (b.expiry || 0));
+    nightwave = { season: si.Season ?? null, expiry: ms(si.Expiry), items };
+  }
+  // 아르키메디아: 심층(CT_LAB)·템포럴(CT_HEX)
+  const cq: any = d.conquest || {};
+  const cqName = (box: string, tag: any) => {
+    tag = String(tag || "");
+    const hit = (cq[box] || {})[(cq.alias || {})[tag] ?? tag];
+    if (Array.isArray(hit) && hit.length >= 2) return { name: hit[0], desc: hit[1] };
+    return { name: camel(tag).replaceAll("_", " ").trim(), desc: "" };
+  };
+  const archimedea: any[] = [];
+  for (const c of ws.Conquests || []) {
+    if (!c || typeof c !== "object") continue;
+    const exp = ms(c.Expiry);
+    if (!live(exp)) continue;
+    const box = ({ CT_LAB: "lab", CT_HEX: "hex" } as Record<string, string>)[c.Type];
+    if (!box) continue;
+    const missions: any[] = [];
+    for (const m of c.Missions || []) {
+      if (!m || typeof m !== "object") continue;
+      const diffs: Record<string, any> = {};
+      for (const x of m.difficulties || []) if (x && typeof x === "object") diffs[x.type] = x;
+      const nm = diffs.CD_NORMAL || {}, hd = diffs.CD_HARD || {};
+      const risks = (nm.risks || []).map((r: any) => String(r));
+      const extra = (hd.risks || []).map((r: any) => String(r)).filter((r: string) => !risks.includes(r));
+      missions.push({ mission: mission(String(m.missionType || "")), faction: faction(String(m.faction || "")),
+        dev: cqName(box, nm.deviation || hd.deviation), risks: risks.map((r: string) => cqName("risk", r)), hard: extra.map((r: string) => cqName("risk", r)) });
+    }
+    archimedea.push({ kind: box, expiry: exp, missions, vars: (c.Variables || []).map((v: any) => cqName("pers", v)) });
+  }
+  archimedea.sort((a, b) => Number(a.kind !== "lab") - Number(b.kind !== "lab"));
+  return { time: (ws.Time || Math.floor(now / 1000)) * 1000, fissures, alerts, arbitration: arb, sortie, archon, baro, circuit, cetus,
+    invasions, nightwave, archimedea };
 }
 
 // ---------------------------------------------------------------- 받기 → 정리 → 올리기
@@ -245,13 +319,17 @@ Deno.serve(async (req) => {
   let cur: { fetched_at: number; data: any } | null = null;
   try { cur = await readCache(); } catch (e) { console.error("read", e); /* 서버 표를 못 읽어도 새로 만들어서 돌려줌 */ }
   if (cur?.data && Date.now() - cur.fetched_at < FRESH) {
-    if (cur.data && typeof cur.data === "object" && !("circuit" in cur.data)) {
-      // 예전 PC(2.28 이하)가 올린 것엔 두비리 순환로·낮밤이 없음 → 그것만 직접 만들어 붙임 (서버 표는 그대로)
+    const NEW_KEYS = ["circuit", "cetus", "invasions", "nightwave", "archimedea"];
+    if (cur.data && typeof cur.data === "object" && NEW_KEYS.some((k) => !(k in cur!.data))) {
+      // 예전 PC가 올린 것엔 두비리 순환로·낮밤(2.28 이하)·침공·나이트웨이브·아르키메디아(2.30 이하)가 없음
+      // → 빠진 것만 직접 만들어 붙임 (서버 표는 그대로)
       try {
         building ||= build().finally(() => { building = null; });
         const w = await building;
-        return json({ ...cur, data: { ...cur.data, circuit: w.data.circuit, cetus: w.data.cetus }, source: "cache+" });
-      } catch (e) { console.error("circuit", e); }
+        const add: Record<string, unknown> = {};
+        for (const k of NEW_KEYS) if (!(k in cur.data)) add[k] = w.data[k];
+        return json({ ...cur, data: { ...cur.data, ...add }, source: "cache+" });
+      } catch (e) { console.error("cache+", e); }
     }
     return json({ ...cur, source: "cache" });
   }

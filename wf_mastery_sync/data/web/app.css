@@ -450,6 +450,8 @@ table.baro td:nth-child(n+2), table.baro th:nth-child(n+2) { text-align: right; 
 .chip.ok .stars { color: var(--ok); }
 .chip.avoid.on { background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 50%, transparent); color: var(--warn); font-weight: 600; }
 .chip.avoid .stars { color: var(--warn); }
+.chip.want .stars { color: var(--ok); }
+.chip.want.on { background: var(--ok-soft); border-color: color-mix(in srgb, var(--ok) 50%, transparent); color: var(--ok); font-weight: 600; }
 .chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .sub-h { margin: 14px 0 6px; font-weight: 600; font-size: 13px; }
 .sub-h small { color: var(--muted); font-weight: 500; margin-left: 4px; }
@@ -487,6 +489,22 @@ table.grade-t tr.err td { color: var(--bad); }
 .sp-row.hit b { color: var(--ok); }
 .splice-need { margin-top: 10px; font-size: 13px; line-height: 1.6; }
 .sp-pair { display: inline-block; padding: 1px 8px; border-radius: 99px; background: var(--surface-2); border: 1px solid var(--border); font-weight: 600; }
+/* 리벤 순환 계산 */
+.plan-ctl { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; font-size: 13px; }
+.plan-ctl input { width: 90px; margin-left: 6px; }
+.plan-ctl select { margin-left: 6px; }
+.plan-goal { margin-top: 10px; font-size: 13px; color: var(--muted); }
+.plan-goal b { color: var(--text); }
+.plan-sum { display: flex; flex-wrap: wrap; gap: 8px 22px; margin: 10px 0 4px; padding: 10px 14px; border-radius: 10px; background: var(--surface-2); font-size: 13px; color: var(--muted); }
+.plan-sum b { color: var(--text); font-size: 16px; font-variant-numeric: tabular-nums; margin-right: 3px; }
+.plan-sum .p90 { flex-basis: 100%; }
+.plan-sum .p90 b { font-size: 13px; }
+.plan-steps { margin: 12px 0 0; padding-left: 22px; display: grid; gap: 8px; font-size: 13px; line-height: 1.55; }
+.plan-steps .ps-num { display: block; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.plan-steps .tag { margin-left: 6px; }
+.plan-steps .tag.x2 { background: var(--warn-soft); color: var(--warn); font-weight: 600; }
+.plan-alt { margin-top: 10px; font-size: 12.5px; color: var(--muted); }
+.plan-alt b { color: var(--text); font-variant-numeric: tabular-nums; }
 .grade-box.goal .verdict { color: var(--ok); }
 .g { display: inline-block; padding: 1px 8px; border-radius: 99px; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .g-best { background: color-mix(in srgb, var(--tier-s) 22%, transparent); color: var(--tier-s); }
@@ -1130,3 +1148,24 @@ button.rv-chip { cursor: pointer; }
 /* 집정관 사냥: 이번 주 샤드 색 */
 .archon-shard { display: inline-flex; align-items: center; gap: 7px; margin-left: 8px; font-weight: 500; font-size: 13px; color: var(--muted); }
 .circ-o { font-size: 12px; color: var(--accent-strong); margin-right: 2px; font-variant-numeric: tabular-nums; }
+/* 침공·나이트웨이브·아르키메디아 (2.31.0) */
+.inv-row { padding: 8px 0; border-top: 1px solid var(--border); }
+.inv-row:first-of-type, .baro-todo + .inv-row { border-top: 0; padding-top: 0; }
+.inv-bar { height: 6px; border-radius: 99px; background: var(--surface-2); overflow: hidden; margin: 5px 0; }
+.inv-bar span { display: block; height: 100%; background: var(--accent); }
+.inv-sides { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; font-size: 13px; }
+.inv-def { text-align: right; }
+.inv-sides .reward { color: var(--accent); font-size: 12.5px; }
+.inv-want { font-weight: 700; }
+.nw-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; padding: 6px 0; border-top: 1px solid var(--border); }
+.circ-h + .nw-row { border-top: 0; }
+.nw-row .mod { color: var(--muted); font-size: 12.5px; }
+.nw-end { text-align: right; }
+.arch-block + .arch-block { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+.arch-h { margin-bottom: 6px; }
+.cq-line { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin-top: 4px; font-size: 13px; }
+.cq-k { font-size: 11.5px; color: var(--muted); margin-right: 2px; }
+.cq-k:not(:first-child) { margin-left: 6px; }
+.cq { padding: 2px 8px; border-radius: 8px; background: var(--surface-2); cursor: help; }
+.cq.dev { background: var(--accent-soft); font-weight: 600; }
+.cq.hard { outline: 1px solid var(--bad); }

@@ -160,6 +160,9 @@ def main() -> None:
     world = json.loads((paths.DATA_DIR / "world.json").read_text(encoding="utf-8"))
     world["arbyTiers"] = json.loads((paths.DATA_DIR / "arby_tiers.json").read_text(encoding="utf-8"))["tiers"]
     world["circuit"] = circuit_table(rows)
+    wt = json.loads((paths.DATA_DIR / "worldtext.json").read_text(encoding="utf-8"))  # 나이트웨이브·아르키메디아 (tools/build_worldtext.py) — PC world.data() 와 같게
+    world["factions"] = {**world.get("factions", {}), **wt.get("factions", {})}
+    world["nightwave"], world["conquest"] = wt.get("nightwave") or {}, wt.get("conquest") or {}
     (paths.DATA_DIR / "circuit.json").write_text(json.dumps({"_": "tools/build_mobile.py circuit_table 이 만듦 (두비리 순환로 이름 → [한국어, 열쇠, 좋은 인카논]"
                                                                    ", rank = 컬렉션 열쇠 → 인카논 추천 순위)",
                                                               "names": world["circuit"], "rank": irank}, ensure_ascii=False, indent=0), encoding="utf-8")

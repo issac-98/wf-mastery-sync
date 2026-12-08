@@ -333,6 +333,32 @@ class AppState:
             items.append(it)
         return {**w, "baro": {**b, "items": items}}
 
+    def invasion_marks(self, w: dict) -> dict:
+        """침공 보상 중 무기 설계도·부품에 내 마스터리 표시 (m·key·rank, 휴대폰 docs/app.js invMark 와 같은 규칙):
+        이름의 마지막 낱말(배럴·설계도…)을 뺀 낱말 묶음 = 컬렉션 한국어 이름의 낱말 묶음 ('트윈 바이퍼즈 레이스 배럴' = '레이스 트윈 바이퍼즈').
+        게임 동기화 전이면 표시 안 함"""
+        inv = w.get("invasions") if isinstance(w, dict) else None
+        if not inv or self.profile is None:
+            return w
+        by: dict[str, dict] = {}
+        for r in self.view_rows():
+            if r["slot"] in ("exalted", "warframe") or r.get("founder"):
+                continue
+            by[" ".join(sorted(str(r.get("ko") or r["en"]).split()))] = r
+
+        def mark(x):
+            if not isinstance(x, dict) or "/recipes/" not in str(x.get("u") or ""):
+                return x
+            r = by.get(" ".join(sorted(str(x.get("name") or "").split()[:-1])))
+            st = r.get("status") if r else None
+            if st not in ("mastered", "progress", "none", "check40"):
+                return x
+            return {**x, "key": r["key"], "m": "done" if st in ("mastered", "check40") else "prog" if st == "progress" else "todo",
+                    "rank": r.get("rank")}
+        out = [{**i, "attR": [mark(x) for x in i.get("attR") or []], "defR": [mark(x) for x in i.get("defR") or []]}
+               if isinstance(i, dict) else i for i in inv]
+        return {**w, "invasions": out}
+
     def mxp_info(self, full: bool = False) -> dict | None:
         """마스터리 XP 합계·다음 MR까지 (mxp.py). full 이면 행성별 노드 진행도·쉽게 채울 수 있는 것 추천까지"""
         snap = self.mastery_snapshot()
@@ -559,7 +585,7 @@ def make_handler(app: AppState, token: str):
                 if url.path == "/api/update/status":
                     return self._json(update.progress())
                 if url.path == "/api/world":
-                    return self._json(app.circuit_marks(app.baro_marks(world.get(force=q.get("force", ["0"])[0] == "1"))))
+                    return self._json(app.invasion_marks(app.circuit_marks(app.baro_marks(world.get(force=q.get("force", ["0"])[0] == "1")))))
                 if url.path == "/api/chores":
                     return self._json(chores.state())
                 if url.path == "/api/mxp":  # 다음 MR까지 (mxp.py)
@@ -575,6 +601,8 @@ def make_handler(app: AppState, token: str):
                     return self._json({"ok": True, **res})
                 if url.path == "/api/riven/session":
                     return self._json(app.riven.state())
+                if url.path == "/api/riven/plan":
+                    return self._json(app.riven.plan())
                 if url.path == "/api/relic/state":
                     return self._json(app.relic.state())
                 if url.path == "/api/mobile":  # 휴대폰에서 보기 (주소 + 계정 번호, QR 코드용)

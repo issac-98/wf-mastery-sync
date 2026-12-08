@@ -13,7 +13,7 @@
   PC와 같은 비밀번호(또는 게임 닉네임)로 연결해 컬렉션·체크·숙제·월드·커뮤니티·알림을 쓴다. 빌드 도구 없음(순수 HTML/JS/CSS).
 - **안드로이드 앱**: `android/` (휴대폰 웹앱을 감싼 WebView 앱, 버전은 따로 — 아래 '안드로이드 앱').
 - **디스코드 봇 '스토커'**: Edge Function `discord-build` (`/빌드`·`/다운로드`·`/월드`) — 아래 '디스코드 봇'.
-- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.30.2), Supabase 설정 **v20** (`supabase/setup.sql` 맨 위),
+- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.31.0), Supabase 설정 **v20** (`supabase/setup.sql` 맨 위),
   안드로이드 1.6.0.
 - UI·주석·커밋 설명은 한국어. 화면 문구는 "~입니다·~됩니다"(2.18.0부터, 사용자가 "~해요"는 AI 같다고 함), 부탁은 "~해 주세요"·"~하세요" 그대로.
   디스코드 봇 `/다운로드` 맨 아래 줄 "문제나 버그가 있으면 양윤석한테 카톡하셈"은 사용자가 정한 문구라 그대로. 컴퓨터를 잘 모르는 친구도 쓰게 선택지는 적게.
@@ -27,7 +27,7 @@ build_exe.bat
 
 :: 따로 할 때
 python -m pip install -r requirements.txt pyinstaller pytest
-python -m pytest -q tests                 :: 전부 통과해야 함 (지금 66개)
+python -m pytest -q tests                 :: 전부 통과해야 함 (지금 68개)
 python -m PyInstaller --noconfirm --clean wf-mastery-sync.spec
 python tools\make_release.py              :: release\wf-mastery-sync-v<버전>-windows.zip + SHA256SUMS.txt
 python tools\build_mobile.py              :: docs\data\*.json (휴대폰용 고정 데이터) — 버전 올릴 때마다
@@ -37,6 +37,7 @@ python tools\build_riven_attrs.py         :: data\riven_attrs.json (리벤 옵�
 python tools\build_honoria.py <export-plus 폴더>  :: data\honoria.json (아너리아) — 새 아너리아가 나오면 (목표 숫자·얻는 법은 위키 보고 NEED·HOW에), 그다음 build_mobile
 python tools\build_mxp.py <export-plus 폴더>      :: data\mxp.json (다음 MR까지: 노드 마스터리·행성 순서·장비 예외·K-드라이브 덱) — 새 노드·장비가 나오면, 그다음 build_mobile
 python tools\build_relics.py <WFCD all json 폴더> <export-plus 폴더>  :: data\relics.json (성유물 보상: 공식 한국어 이름·두캇·마켓 slug·컬렉션 열쇠) — 새 프라임이 나오면
+python tools\build_worldtext.py <export-plus 폴더> [oracle ko.json]  :: data\worldtext.json (나이트웨이브 과제·아르키메디아 조건 한국어) — 새 시즌·새 조건이 나오면, 그다음 build_mobile
 ```
 
 - 이 PC: 파이썬 3.12를 사용자 계정에 설치(winget, 2026-12-02), 가상환경 `.venv` (`.venv\Scripts\python.exe`). Node·JDK·안드로이드 SDK 없음.
@@ -80,7 +81,8 @@ python tools\build_relics.py <WFCD all json 폴더> <export-plus 폴더>  :: dat
   - 월드·숙제 알림: PC `alerts.py` ↔ 안드로이드 `Notify.kt`(`worldAlerts`·`choresDue`) ↔ `push/rules.js`
     (바로 키티어 '마스터 안 한 것' `baro_index`·`baro_todo` ↔ `baroIndex`·`baroTodo`, 표 = `library.mastery_index` = 휴대폰 `data/mastery.json`)
   - 빌드 칸 규칙: PC `builds.js` ↔ 휴대폰 `docs/app.js` '빌드 글쓰기'(`fits`·`toSlots`·`fromSlots`·`drain`, `PLAIN`·`normalKeys`)
-  - 월드 정리: PC `world.py` `parse()` ↔ Edge Function `world`
+  - 월드 정리: PC `world.py` `parse()` ↔ Edge Function `world` (침공·나이트웨이브·아르키메디아도 — 무작위 401경우 같음, 비교는 TS 에서 타입만 지운 JS 를 브라우저로)
+  - 침공 무기 부품 마스터 표시: PC `server.invasion_marks` ↔ 휴대폰 `invMark` (마지막 낱말 뺀 낱말 묶음 = 컬렉션 한국어 이름 낱말 묶음)
   - 마스터리 계산: `library._mastery`·`mastery.judge` ↔ 휴대폰 `mxJudge`, 프로필 정리 `profile.py` `parse()` ↔ Edge Function `profile` (도전 과제 진행도 `challenges` ↔ `ch`)
   - 아너리아 자동 체크: PC `honoria.auto`·`rows`·`progress` ↔ 휴대폰 `honAuto`·`honProg`·`snapFromProfile`의 `hon` (무작위 400경우 같음)
   - 다음 MR까지: PC `mxp.py` `default_spec`·`calc`·`adjust40`·`summary`·`recommend`·`HARD`·`kdrive_cands`·`node_view` ↔ 휴대폰 `mxpSpec`·`mxpCalc`·`mxpAdj40`·`mxpSummary`·`mxpRec`·`MXP_HARD`·`mxpNodes`
@@ -309,6 +311,30 @@ python tools\build_relics.py <WFCD all json 폴더> <export-plus 폴더>  :: dat
 - 2.30.2 (설정 변경 없음, Edge Function `discord-build` 다시 배포): 월드 집정관 사냥 이름 옆 샤드 색(`ARCHON_SHARD`, 아마르 적색·나이라 황색·보리얼 청색,
   게임 공식 '적색 집정관 샤드' 등) · 두비리 순환로 강철의 길 인카논 5개를 1~5순위로(`INCARNON_RANK` 45개: axeetech 2026-09 + 빠진 18개는 shacknews 2025-01 등급으로).
   타우포지드 확률(기본 20%, 같은 색 보통이 나올 때마다 +20%)은 연속 횟수를 게임 자료로 알 수 없어서 안 넣음 — 사용자가 '자동 안 되면 색만'이라고 함.
+
+- 2.31.0 (설정 변경 없음, Edge Function `world` 다시 배포 — names.json 도 바뀜) 월드에 침공·나이트웨이브·아르키메디아:
+  - 번역표 `data/worldtext.json`(`tools/build_worldtext.py`): 나이트웨이브 = export-plus ExportNightwave + dict.ko (`|COUNT|` 채움, 경로 끝 이름이 열쇠),
+    아르키메디아 = calamity-inc/wf.browse.oracle `dicts/ko.json` `/Lotus/Language/Conquest/…`(편차 lab·hex, 위험 risk, 개인 변수 pers, `<DT_…>` 지움, `|val|`은 browse.wf 값),
+    월드 이름 ≠ 자료 이름은 `alias`(Undersupplied → MaxAmmo, DullBlades → ComboCountChance), 한국어가 아직 없는 개인 변수 6개(AnemicShields 등, 업데이트 44)는
+    영어 설명을 옮긴 `EXTRA_PERS`, 세력 FC_MITW 속삭임·FC_TECHROT 테크병·FC_SCALDRA 스칼드라. `world.data()`·`build_mobile`(names.json)이 world.json 위에 합침
+    — build_world_data 가 world.json 을 새로 만들어도 남음.
+  - `parse()`: `invasions`[{node, att, def, inf, pct(공격 쪽 %, warframestat 식), attR·defR [{name, n, u}]}] (끝난 것 뺌),
+    `nightwave`{season, expiry, items[{kind d·w·e, name, desc, standing, expiry}]} (진행도는 공식 자료에 없음),
+    `archimedea`[{kind lab·hex, expiry, missions[{mission, faction, dev, risks, hard(엘리트에서 더해지는 위험)}], vars}] (심층 먼저, 모르는 이름은 영어 낱말로).
+  - 예전 PC(2.30 이하)가 올린 월드엔 세 칸이 없음 → 휴대폰은 `archimedea`가 없으면 함수를 부르고, 함수는 빠진 칸만 만들어 붙임(`cache+`).
+    **함수를 다시 배포하기 전에 docs 를 올리면 휴대폰은 세 칸이 '정보가 없습니다'** — 함수 먼저.
+  - 화면: PC 왼쪽 균열 아래 아르키메디아(이름에 마우스 = 설명)·나이트웨이브, 오른쪽 얼럿 아래 침공 /
+    휴대폰 집정관 사냥 아래 아르키메디아('설명 보기'), 얼럿 아래 침공, 순환로 아래 나이트웨이브.
+  - 리벤 순환 계산 (PC 리벤 탭 '접합 목표' 아래 '순환 계산', 설계 `design/2026-12-08-riven-cycle-calculator.md`): `riven_plan.py` `plan()` ·
+    `/api/riven/plan` · 세션 `grade`(40·70·90)·`cycles`(돌린 횟수, 무기 바꾸면 0). 목표 = 리벤 탭 목표 + 접합 목표(꼭 포함, 목표 하나로 셈),
+    '전부'는 화면처럼 3개까지. 자연히 뜨는 옵션 = `stats_for` − 접합 결과 옵션(`splice_only`) − 25% 미만 물리 피해. 가정(배치 4가지 각 25%,
+    옵션 같은 확률, 마이너스 안 잠금, 접합 0쿠바, 접합은 카운터 안 움직임)은 파일 위 상수. 경우를 직접 셈(무작위 없음) → 상태(처음·접합·잠금·
+    접합+잠금 × 배치) 사슬, 10번째 순환부터 3,500 고정이라 그 뒤는 연립방정식. 후보(잠금 유무 × 받아들일 배치 4가지) 중 평균 쿠바가 가장 적은 것.
+    10명 중 9명은 분포를 따라가다 6,000걸음 뒤는 줄어드는 비율로 이어 셈. 확인: 무작위 60경우를 실제 옵션 이름으로 모든 경우를 센 다른
+    계산과 평균 같음, 90% 지점은 정확한 분포와 1% 안. 판정 창의 '목표 달성'은 등급을 안 봄(접합은 재료만 같이 떠도 알림).
+  - 원하는 마이너스: 리벤 탭 '괜찮은 마이너스' 칩을 여러 개 고름 → 세션 `want`(무기 바꾸면 지움, 고르면 `avoid`에서 빠짐).
+    판정 창 '목표 달성'(`evaluate(…, want)`)과 계산기 모두 마이너스가 그중 하나여야 끝(마이너스 없는 리벤은 안 됨, 줄 표시 `wanted` ✓).
+    계산기는 마이너스 종류 bad·want·n 묶음으로 셈 (다른 계산과 80경우 같음).
 
 ## 디스코드 봇 (끝남, 봇 이름 '스토커')
 

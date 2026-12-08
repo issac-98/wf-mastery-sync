@@ -2822,6 +2822,85 @@ def test_favs():
         os.environ.pop("WFMS_NO_WINDOW", None)
 
 
+def test_riven_plan():
+    """리벤 순환 계산: 손으로 셀 수 있는 가짜 무기로 확률·평균·10명 중 9명, 같은 입력 같은 결과, 안 되는 목표 안내"""
+    import time as _t
+    from wf_mastery_sync import riven, riven_plan as rp, riven_session
+
+    old_data, old_rec = riven._data, list(riven.SPLICE_RECIPES)
+
+    def fake(tags, recipes=()):
+        stats = {t: {"value": 0.01, "pct": True, "en": t, "reverse": False} for t in tags}
+        riven._data = {"stats": {"rifle": stats}, "weapons": [{"name": "Fake", "riven": "rifle"}]}
+        riven.SPLICE_RECIPES[:] = list(recipes)
+
+    try:
+        # 옵션 4개(A~D), 목표 A 하나, 중옵 이상(60%): 배치마다 A가 뜰 확률 2/4·3/4 → 한 번에 (0.3 + 0.45) / 2 = 0.375
+        fake(["A", "B", "C", "D"])
+        r = rp.plan("Fake", ["A"], 0, [], "", 40, 9)  # 10번째 순환부터 = 늘 3,500
+        assert r["ok"] and not r["lock"] and len(r["steps"]) == 1
+        assert r["cycles"] == round(1 / 0.375, 1) and r["kuva"] == round(3500 / 0.375)
+        assert r["p90"]["cycles"] == 5  # 1 - 0.625^5 ≥ 0.9 > 1 - 0.625^4
+        r0 = rp.plan("Fake", ["A"], 0, [], "", 40, 0)
+        assert r0["kuva"] == round(sum(0.625 ** (k - 1) * rp.price(k) for k in range(1, 400)))
+        assert rp.plan("Fake", ["A"], 0, [], "", 40, 0) == r0  # 같은 입력 → 같은 결과
+        # 피할 마이너스 B: 마이너스가 B면 안 끝남 → 배치별 0.3·0.2·0.45·0.3 → 0.3125 (잠금 없이)
+        r = rp.plan("Fake", ["A"], 0, ["B"], "", 40, 9)
+        nolock = r["kuva"] if not r["lock"] else r["others"][0]["kuva"]
+        assert nolock == round(3500 / 0.3125)
+        # 원하는 마이너스 B: 마이너스가 붙는 배치만, 그 마이너스가 B → 배치별 0·0.3×1/3·0·0.45×1/3 → 0.0625
+        r = rp.plan("Fake", ["A"], 0, [], "", 40, 9, ["B"])
+        nolock = r["kuva"] if not r["lock"] else r["others"][0]["kuva"]
+        assert nolock == round(3500 / 0.0625) and "마이너스: B" in r["goal"]
+        assert not rp.plan("Fake", ["A"], 0, [], "", 40, 9, ["NOPE"])["ok"]
+        # 접합: X+Y → S, 목표 = 접합 옵션 하나. 둘 다 뜨고 하나라도 중옵 이상(1 - 0.4²) → 배치별 1/6·1/2·1/2·1 × 0.84
+        fake(["X", "Y", "Z", "W", "S"], [("S", "X", "Y")])
+        r = rp.plan("Fake", [], 0, [], "S", 40, 9)
+        p = (1 / 6 + 1 / 2 + 1 / 2 + 1) / 4 * 0.84
+        assert r["ok"] and r["steps"][0].get("splice") and r["kuva"] == round(3500 / p)
+        assert "재료(X + Y)" in r["steps"][0]["text"] and r["goal"].startswith("S(접합)")
+    finally:
+        riven._data, riven.SPLICE_RECIPES[:] = old_data, old_rec
+
+    # 실제 무기: 1초 안, 접합 먼저, 잠금이 더 싸면 '잠금 없이' 비교 줄
+    t0 = _t.time()
+    r = rp.plan("Kuva Zarr", ["WeaponCritDamageMod", "WeaponFireIterationsMod"], 0, [], "WeaponWeakpointCriticalChance", 70, 0)
+    assert _t.time() - t0 < 1
+    assert r["ok"] and r["need"] == 3 and r["steps"][0].get("splice") and r["lock"]
+    assert [s["locked"] for s in r["steps"]] == [False, False, True]
+    assert r["others"][0]["label"].startswith("잠금 없이") and r["others"][0]["kuva"] > r["kuva"]
+    assert r["p90"]["cycles"] > r["cycles"] and r["p90"]["kuva"] > r["kuva"]
+    # 안 되는 목표
+    r = rp.plan("Kuva Zarr", ["WeaponWeakpointDamage", "WeaponCritDamageMod"], 0, [], "", 40, 0)
+    assert not r["ok"] and "접합으로만" in r["message"]
+    assert rp.plan("Kuva Zarr", [], 0, [], "", 40, 0)["empty"]
+    # '전부'는 화면처럼 3개까지
+    r = rp.plan("Kuva Zarr", ["WeaponCritDamageMod", "WeaponFireIterationsMod", "WeaponCritChanceMod", "WeaponDamageAmountMod"], 0, [], "", 40, 0)
+    assert r["ok"] and r["need"] == 3
+    # 세션: 등급·돌린 횟수 저장, 무기를 바꾸면 돌린 횟수는 0
+    with TempAppData():
+        s = riven_session.RivenSession()
+        s.configure({"weapon": "Kuva Zarr", "targets": ["WeaponCritDamageMod"]})
+        st = s.configure({"grade": 70, "cycles": 12})
+        assert st["grade"] == 70 and st["cycles"] == 12
+        assert s.configure({"grade": 55})["grade"] == 40
+        assert riven_session.RivenSession().cfg["cycles"] == 12
+        assert s.plan()["ok"] and s.plan()["startCycles"] == 12
+        # 원하는 마이너스: 피할 마이너스에서 빠지고, 판정 창 '목표 달성'은 마이너스가 그중 하나여야
+        st = s.configure({"avoid": ["WeaponZoomFovMod", "WeaponReloadSpeedMod"], "want": ["WeaponZoomFovMod"]})
+        assert st["want"] == ["WeaponZoomFovMod"] and st["avoid"] == ["WeaponReloadSpeedMod"]
+        assert "마이너스 확대율" in s._payload()["targetsText"]
+        s.configure({"targets": ["WeaponCritChanceMod"]})
+        lines = [{"tag": "WeaponCritChanceMod", "value": 157.9}, {"tag": "WeaponFireIterationsMod", "value": 100},
+                 {"tag": "WeaponDamageAmountMod", "value": 195.3}]
+        r = s.grade(lines + [{"tag": "WeaponReloadSpeedMod", "value": -46.0}], None)
+        assert not r["goal"] and "원하는 마이너스 없음" in r["verdict"]
+        r = s.grade(lines + [{"tag": "WeaponZoomFovMod", "value": -50}], None)
+        assert r["goal"] and [x["tag"] for x in r["rows"] if x.get("wanted")] == ["WeaponZoomFovMod"]
+        assert "마이너스: 확대율" in s.plan()["goal"]
+        assert s.configure({"weapon": "Soma"})["cycles"] == 0
+
+
 def test_riven_prices():
     """리벤 시세 (2.20.0): 무기 이름 → 마켓 리벤 slug, 경매 목록 정리 (supabase/functions/market-price 와 같은 규칙)"""
     from wf_mastery_sync import market, server
@@ -3049,6 +3128,14 @@ def test_mastery_xp_baro_and_syndicate_honoria():
         marks = [(i.get("m"), i.get("key"), i["name"]) for i in app.baro_marks(w)["baro"]["items"]]
         assert marks[:3] == [("todo", "lex", "렉스"), ("prog", "braton", "브래튼"), ("done", "rhino", "라이노")] and marks[3][0] is None
         assert "m" not in w["baro"]["items"][0]  # 원래 월드는 그대로
+        # 침공: 무기 설계도·부품만 (마지막 낱말을 뺀 이름 = 컬렉션 이름, 낱말 순서 상관없음)
+        iw = {"invasions": [{"node": "x", "attR": [{"name": "렉스 배럴", "n": 1, "u": "/lotus/types/recipes/weapons/weaponparts/lexbarrel"}],
+                             "defR": [{"name": "브래튼 설계도", "n": 1, "u": "/lotus/types/recipes/weapons/bratonblueprint"},
+                                      {"name": "렉스 배럴", "n": 1, "u": "/lotus/types/items/lexbarrel"},  # 설계도·부품이 아님
+                                      {"name": "필드론", "n": 3, "u": "/lotus/types/items/research/energycomponent"}]}]}
+        im = app.invasion_marks(iw)["invasions"][0]
+        assert (im["attR"][0]["m"], im["attR"][0]["key"]) == ("todo", "lex") and (im["defR"][0]["m"], im["defR"][0]["key"]) == ("prog", "braton")
+        assert "m" not in im["defR"][1] and "m" not in im["defR"][2] and "m" not in iw["invasions"][0]["attR"][0]
     assert honoria.load()  # 자료가 있음
 
 
@@ -3194,6 +3281,64 @@ def test_circuit_and_cycles():
     assert [(x["k"], x["o"]) for x in ranked] == [("burston", 1), ("lex", 2), ("ack & brunt", 3)]
     assert world.rank_hard([{"name": "새 무기", "k": ""}, {"name": "버스튼", "k": "burston"}], rank.get) == \
         [{"name": "버스튼", "k": "burston", "o": 1}, {"name": "새 무기", "k": ""}]  # 표에 없으면 뒤로, 순위 없음
+
+
+def test_invasions_nightwave_archimedea():
+    """2.31.0 월드 침공·나이트웨이브·아르키메디아 (world.parse = Edge Function world)"""
+    import time as _t
+    from wf_mastery_sync import world
+    now = int(_t.time() * 1000)
+    dt = lambda ms: {"$date": {"$numberLong": str(ms)}}  # noqa: E731
+    cnt = lambda t, n: {"countedItems": [{"ItemType": t, "ItemCount": n}]}  # noqa: E731
+    ws = {
+        "Invasions": [
+            {"Faction": "FC_CORPUS", "DefenderFaction": "FC_GRINEER", "Node": "SolNode181", "Count": 36280, "Goal": 41000, "Completed": False,
+             "AttackerReward": cnt("/Lotus/Types/Items/Research/EnergyComponent", 3), "DefenderReward": cnt("/Lotus/Types/Items/Research/ChemComponent", 3)},
+            {"Faction": "FC_INFESTATION", "DefenderFaction": "FC_CORPUS", "Node": "SolNode51", "Count": -24858, "Goal": 30000,
+             "AttackerReward": [], "DefenderReward": cnt("/Lotus/Types/Items/Research/BioComponent", 1)},
+            {"Faction": "FC_GRINEER", "DefenderFaction": "FC_CORPUS", "Node": "SolNode1", "Count": 0, "Goal": 1000, "Completed": True},  # 끝남
+            {"Faction": "FC_GRINEER", "DefenderFaction": "FC_CORPUS", "Node": "SolNode1", "Count": -1000, "Goal": 1000},  # 다 참
+        ],
+        "SeasonInfo": {"Season": 18, "Expiry": dt(now + 9 * 86400_000), "ActiveChallenges": [
+            {"Challenge": "/Lotus/Types/Challenges/Seasons/WeeklyHard/SeasonWeeklyHardHighGround", "Expiry": dt(now + 86400_000)},
+            {"Challenge": "/Lotus/Types/Challenges/Seasons/Weekly/SeasonWeeklyUseForma", "Expiry": dt(now + 86400_000)},
+            {"Daily": True, "Challenge": "/Lotus/Types/Challenges/Seasons/Daily/SeasonDailyBulletJump", "Expiry": dt(now + 3600_000)},
+            {"Daily": True, "Challenge": "/Lotus/Types/Challenges/Seasons/Daily/SeasonDailyNewThing", "Expiry": dt(now + 1800_000)},
+            {"Daily": True, "Challenge": "/Lotus/Types/Challenges/Seasons/Daily/SeasonDailyOld", "Expiry": dt(now - 1000)}]},  # 지난 것
+        "Conquests": [
+            {"Type": "CT_HEX", "Expiry": dt(now + 86400_000), "Variables": ["AnemicShields", "Gearless", "BrandNew"], "Missions": [
+                {"faction": "FC_TECHROT", "missionType": "MT_ENDLESS_CAPTURE", "difficulties": [
+                    {"type": "CD_NORMAL", "deviation": "HighScalingLegacyte", "risks": ["FactionSwarm_Techrot"]},
+                    {"type": "CD_HARD", "deviation": "HighScalingLegacyte", "risks": ["FactionSwarm_Techrot", "VoidAberration"]}]}]},
+            {"Type": "CT_LAB", "Expiry": dt(now + 86400_000), "Variables": ["Undersupplied", "DullBlades", "ShieldDelay"], "Missions": [
+                {"faction": "FC_MITW", "missionType": "MT_DEFENSE", "difficulties": [
+                    {"type": "CD_NORMAL", "deviation": "LostInTranslation", "risks": ["AntiMaterialWeapons"]},
+                    {"type": "CD_HARD", "deviation": "LostInTranslation", "risks": ["AntiMaterialWeapons", "Voidburst"]}]}]},
+            {"Type": "CT_OTHER", "Expiry": dt(now + 86400_000), "Missions": []}],
+    }
+    w = world.parse(ws, now=now / 1000)
+    inv = w["invasions"]
+    assert [(i["att"], i["def"], i["pct"], i["inf"]) for i in inv] == [("코퍼스", "그리니어", 94, False), ("인페스티드", "코퍼스", 17, True)]
+    assert inv[0]["attR"] == [{"name": "필드론", "n": 3, "u": "/lotus/types/items/research/energycomponent"}] and inv[1]["attR"] == []
+    nw = w["nightwave"]
+    assert nw["season"] == 18 and [(x["kind"], x["name"]) for x in nw["items"]] == [
+        ("d", "New Thing"), ("d", "트램폴린"), ("w", "극성화"), ("e", "고지를 점하라")]
+    assert nw["items"][1]["desc"] == "불릿 점프 150회 수행하기." and nw["items"][1]["standing"] == 1000 and nw["items"][3]["standing"] == 7000
+    a = w["archimedea"]
+    assert [x["kind"] for x in a] == ["lab", "hex"]  # 심층 먼저
+    lab, hexa = a
+    assert lab["missions"][0]["faction"] == "속삭임" and lab["missions"][0]["dev"]["name"] == "글리프 인플레이션"
+    assert [x["name"] for x in lab["missions"][0]["risks"]] == ["지휘하는 컬버린"] and [x["name"] for x in lab["missions"][0]["hard"]] == ["사후 급류"]
+    assert [x["name"] for x in lab["vars"]] == ["물자 부족", "무딘 칼날", "무기력한 실드"] and "500%" in lab["vars"][2]["desc"]
+    assert hexa["missions"][0]["mission"] == "레가사이트 수확" and hexa["missions"][0]["faction"] == "테크병"
+    assert [x["name"] for x in hexa["vars"]] == ["빈약한 실드", "소모품 금지령", "Brand New"] and hexa["vars"][2]["desc"] == ""
+    assert "<" not in json.dumps(w["archimedea"], ensure_ascii=False)  # <DT_POISON_COLOR> 같은 표시 지움
+    empty = world.parse({}, now=now / 1000)
+    assert empty["invasions"] == [] and empty["nightwave"] is None and empty["archimedea"] == []
+    # Edge Function world names.json = world.json + worldtext.json (build_mobile)
+    names = json.loads((ROOT / "supabase" / "functions" / "world" / "names.json").read_text(encoding="utf-8"))
+    assert names["nightwave"] == world.data()["nightwave"] and names["conquest"] == world.data()["conquest"]
+    assert names["factions"]["FC_TECHROT"] == "테크병"
 
 
 def test_relic_reward_screen():

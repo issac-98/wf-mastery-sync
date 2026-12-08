@@ -553,3 +553,26 @@ button.rv-chip { cursor: pointer; }
 .pill.inc1 { color: #8a5a00; background: #fff3cd; }
 
 .circ-o { font-size: 12px; color: var(--accent-strong); margin-right: 2px; font-variant-numeric: tabular-nums; }
+/* 침공·나이트웨이브·아르키메디아 (2.31.0) */
+.inv-row { padding: 8px 0; border-top: 1px solid var(--border); }
+.inv-row:first-child, .baro-todo + .inv-row { border-top: 0; padding-top: 0; }
+.inv-bar { height: 6px; border-radius: 99px; background: var(--surface-2); overflow: hidden; margin: 5px 0; }
+.inv-bar span { display: block; height: 100%; background: var(--accent); }
+.inv-sides { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; font-size: 13px; }
+.inv-def { text-align: right; }
+.inv-sides .reward { font-size: 12.5px; }
+.inv-want { font-weight: 700; }
+.nw-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; padding: 6px 0; border-top: 1px solid var(--border); }
+.circ-h + .nw-row { border-top: 0; }
+.nw-end { text-align: right; }
+.arch-block + .arch-block { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+.cq-line { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin-top: 4px; font-size: 13px; }
+.cq-k { font-size: 11.5px; color: var(--muted); margin-right: 2px; }
+.cq-k:not(:first-child) { margin-left: 6px; }
+.cq { padding: 2px 8px; border-radius: 8px; background: var(--surface-2); }
+.cq.dev { background: var(--accent-soft); font-weight: 600; }
+.cq.hard { outline: 1px solid var(--bad); }
+.cq-more { margin-top: 8px; font-size: 13px; }
+.cq-more summary { color: var(--accent-strong); cursor: pointer; }
+.cq-desc { margin-top: 6px; color: var(--muted); }
+.cq-desc b { color: var(--text); }
