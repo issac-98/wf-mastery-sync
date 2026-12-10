@@ -22,7 +22,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from . import __version__, catalog_update, chores, eelog, library, login, paths, profile as prof, store, winutil, world
-from . import alerts, cloudsync, diag, favs, honoria, hotkey, market, modscan, mxp, net, notify, ocr, relic, riven_session, settings, share, stats, update
+from . import alerts, cloudsync, codex, diag, favs, honoria, hotkey, market, modscan, mxp, net, notify, ocr, relic, riven_session, settings, share, stats, update
 from .catalog import Catalog
 
 WEB_DIR = paths.DATA_DIR / "web"
@@ -588,6 +588,10 @@ def make_handler(app: AppState, token: str):
                     return self._json(app.invasion_marks(app.circuit_marks(app.baro_marks(world.get(force=q.get("force", ["0"])[0] == "1")))))
                 if url.path == "/api/chores":
                     return self._json(chores.state())
+                if url.path == "/api/codex":  # 모드·아케인 도감 (codex.py, data/codex.json)
+                    return self._json({"ok": True, **codex.data()})
+                if url.path == "/api/codex/src":  # 도감 [전부 보기]
+                    return self._json({"ok": True, "src": codex.full_sources(q.get("n", [""])[0][:80])})
                 if url.path == "/api/mxp":  # 다음 MR까지 (mxp.py)
                     return self._json({"ok": True, "mxp": app.mxp_info(full=True)})
                 if url.path == "/api/stats":  # 친구 컬렉션 통계 (마스터 완료만)

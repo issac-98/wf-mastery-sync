@@ -1169,3 +1169,42 @@ button.rv-chip { cursor: pointer; }
 .cq { padding: 2px 8px; border-radius: 8px; background: var(--surface-2); cursor: help; }
 .cq.dev { background: var(--accent-soft); font-weight: 600; }
 .cq.hard { outline: 1px solid var(--bad); }
+
+/* ------------------------------------------------------------------ 모드·아케인 도감 (codex.js) */
+.cx-tools { margin-bottom: 10px; }
+.cx-count { color: var(--muted); font-size: 13px; }
+.cx-chips { margin-bottom: 14px; }
+.cx-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 14px; align-items: start; }
+.cx-list { display: flex; flex-direction: column; gap: 2px; padding: 8px; max-height: calc(100vh - 230px); overflow: auto; }
+.cx-row { display: flex; flex-direction: column; gap: 2px; text-align: left; border: 0; background: transparent; color: inherit;
+  padding: 8px 10px; border-radius: 8px; cursor: pointer; font: inherit; }
+.cx-row:hover { background: var(--surface-2); }
+.cx-row.on { background: var(--accent-soft); }
+.cx-name { display: flex; align-items: baseline; gap: 8px; }
+.cx-eff { color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cx-rar { font-size: 11.5px; color: var(--faint); }
+.cx-rar.r-r { color: var(--tier-a); }
+.cx-rar.r-l { color: var(--tier-s); }
+.cx-rar.r-u { color: var(--tier-b); }
+.cx-more { margin: 8px auto; }
+.cx-none { color: var(--muted); padding: 18px 8px; text-align: center; }
+.cx-detail { position: sticky; top: 12px; }
+.cx-d-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.cx-d-head h2 { margin: 0; font-size: 20px; }
+.cx-en { color: var(--faint); font-size: 13px; }
+.cx-meta { color: var(--muted); font-size: 13px; margin-top: 4px; }
+.cx-s { margin: 10px 0 4px; padding: 10px 12px; background: var(--surface-2); border-radius: 8px; }
+.cx-detail h3 { font-size: 14px; margin: 14px 0 6px; }
+.cx-srcs { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.cx-src { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; padding: 6px 8px; border-radius: 8px; background: var(--surface-2); font-size: 13px; }
+.cx-src.ev { opacity: .7; }
+.cx-k { font-size: 11px; color: var(--muted); border: 1px solid var(--border); border-radius: 99px; padding: 0 6px; }
+.cx-w { flex: 1 1 auto; min-width: 0; }
+.cx-c { color: var(--accent-strong); }
+.cx-x { color: var(--muted); font-size: 12px; }
+.cx-ev { font-size: 11px; color: var(--warn); }
+.cx-u { flex-basis: 100%; color: var(--muted); font-size: 12px; }
+.cx-u summary { cursor: pointer; }
+.cx-h { color: var(--muted); margin: 6px 0; }
+.cx-price { display: flex; align-items: center; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
+@media (max-width: 900px) { .cx-grid { grid-template-columns: 1fr; } .cx-detail { position: static; } .cx-list { max-height: 50vh; } }

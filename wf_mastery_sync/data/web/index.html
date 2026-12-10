@@ -20,6 +20,7 @@
     <button type="button" data-view="collection" class="on">컬렉션</button>
     <button type="button" data-view="build">빌드</button>
     <button type="button" data-view="stats">통계</button>
+    <button type="button" data-view="codex">도감</button>
     <button type="button" data-view="world">월드</button>
     <button type="button" data-view="riven">리벤</button>
     <button type="button" data-view="chores">숙제<span class="tab-n" id="choresBadge" hidden></span></button>
@@ -127,6 +128,33 @@
       </div>
       <div id="fsItemOut"></div>
     </section>
+  </div>
+</main>
+
+<!-- 모드·아케인 도감 (codex.js) -->
+<main class="view" id="view-codex" hidden>
+  <div class="view-head">
+    <h1>도감 <small>모드·아케인의 효과와 얻는 곳</small></h1>
+    <div class="cx-kind seg" role="group" aria-label="도감 종류">
+      <button type="button" data-kind="mods" class="on">모드</button>
+      <button type="button" data-kind="arcanes">아케인</button>
+    </div>
+  </div>
+  <section class="toolbar cx-tools">
+    <div class="search">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="cxQ" type="search" placeholder="이름으로 찾기 (한글·영문)" autocomplete="off">
+    </div>
+    <select id="cxRar" aria-label="희귀도">
+      <option value="">희귀도 전체</option><option value="c">일반</option><option value="u">고급</option>
+      <option value="r">희귀</option><option value="l">전설</option>
+    </select>
+    <span class="cx-count" id="cxCount"></span>
+  </section>
+  <div class="chips cx-chips" id="cxChips"></div>
+  <div class="cx-grid">
+    <section class="panel cx-list" id="cxList"></section>
+    <section class="panel cx-detail" id="cxDetail"></section>
   </div>
 </main>
 
@@ -600,5 +628,6 @@
 <script src="/static/extra.js"></script>
 <script src="/static/builds.js"></script>
 <script src="/static/stats.js"></script>
+<script src="/static/codex.js"></script>
 </body>
 </html>

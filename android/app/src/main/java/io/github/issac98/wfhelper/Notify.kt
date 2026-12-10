@@ -513,7 +513,7 @@ object Notify {
             val ux = if (snap != null && (w?.optJSONObject("baro")?.optJSONArray("items")?.length() ?: 0) > 0) baroUx(ctx, now) else null
             items += worldAlerts(w, p, now, snap, ux)
         }
-        if (data != null) items += choresDue(data.optJSONObject("chores"), p, now)
+        // 숙제 알림은 PC 만 (2.32.0, 사용자가 정함 — 휴대폰은 숙제 탭이 없음). choresDue 는 남겨 둠
         // 이미 띄운 것 빼기 (key 마다 한 번, 2주 지난 기록은 지움)
         val sent = prefs.getString("wsent", null)?.let { JSONObject(it) } ?: JSONObject()
         val out = items.filter { !sent.has(it.key) }

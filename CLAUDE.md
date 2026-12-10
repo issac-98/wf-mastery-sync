@@ -10,11 +10,11 @@
 - **배포·업데이트**: GitHub Releases(`issac-98/wf-mastery-sync`)에 `…-windows.zip`을 붙이면 프로그램이 새 버전을 알아채고 [업데이트] 버튼을 띄운다.
 - **커뮤니티·동기화**: Supabase(PostgREST) — 공개(publishable) 키만 쓰고, 쓰기는 전부 `supabase/setup.sql`의 `wf_…` 함수(SECURITY DEFINER)로.
 - **휴대폰 웹앱**: `docs/` (GitHub Pages: `main` 브랜치 `/docs`, 주소 https://issac-98.github.io/wf-mastery-sync/).
-  PC와 같은 비밀번호(또는 게임 닉네임)로 연결해 컬렉션·체크·숙제·월드·커뮤니티·알림을 쓴다. 빌드 도구 없음(순수 HTML/JS/CSS).
+  PC와 같은 비밀번호(또는 게임 닉네임)로 연결해 컬렉션·체크·도감·월드·커뮤니티·알림을 쓴다 (숙제는 2.32.0부터 PC만). 빌드 도구 없음(순수 HTML/JS/CSS).
 - **안드로이드 앱**: `android/` (휴대폰 웹앱을 감싼 WebView 앱, 버전은 따로 — 아래 '안드로이드 앱').
 - **디스코드 봇 '스토커'**: Edge Function `discord-build` (`/빌드`·`/다운로드`·`/월드`) — 아래 '디스코드 봇'.
-- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.31.0), Supabase 설정 **v20** (`supabase/setup.sql` 맨 위),
-  안드로이드 1.6.0.
+- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.32.0), Supabase 설정 **v20** (`supabase/setup.sql` 맨 위),
+  안드로이드 1.7.0.
 - UI·주석·커밋 설명은 한국어. 화면 문구는 "~입니다·~됩니다"(2.18.0부터, 사용자가 "~해요"는 AI 같다고 함), 부탁은 "~해 주세요"·"~하세요" 그대로.
   디스코드 봇 `/다운로드` 맨 아래 줄 "문제나 버그가 있으면 양윤석한테 카톡하셈"은 사용자가 정한 문구라 그대로. 컴퓨터를 잘 모르는 친구도 쓰게 선택지는 적게.
 - 업데이트 소식: 새 버전마다 `wf_mastery_sync/data/changelog.json` 맨 위에 짧은 반말·명사형(예: "~추가", "~가능")으로 적고 `build_mobile.py`.
@@ -27,7 +27,7 @@ build_exe.bat
 
 :: 따로 할 때
 python -m pip install -r requirements.txt pyinstaller pytest
-python -m pytest -q tests                 :: 전부 통과해야 함 (지금 68개)
+python -m pytest -q tests                 :: 전부 통과해야 함 (지금 72개)
 python -m PyInstaller --noconfirm --clean wf-mastery-sync.spec
 python tools\make_release.py              :: release\wf-mastery-sync-v<버전>-windows.zip + SHA256SUMS.txt
 python tools\build_mobile.py              :: docs\data\*.json (휴대폰용 고정 데이터) — 버전 올릴 때마다
@@ -37,6 +37,7 @@ python tools\build_riven_attrs.py         :: data\riven_attrs.json (리벤 옵�
 python tools\build_honoria.py <export-plus 폴더>  :: data\honoria.json (아너리아) — 새 아너리아가 나오면 (목표 숫자·얻는 법은 위키 보고 NEED·HOW에), 그다음 build_mobile
 python tools\build_mxp.py <export-plus 폴더>      :: data\mxp.json (다음 MR까지: 노드 마스터리·행성 순서·장비 예외·K-드라이브 덱) — 새 노드·장비가 나오면, 그다음 build_mobile
 python tools\build_relics.py <WFCD all json 폴더> <export-plus 폴더>  :: data\relics.json (성유물 보상: 공식 한국어 이름·두캇·마켓 slug·컬렉션 열쇠) — 새 프라임이 나오면
+python tools\build_codex.py <WFCD json 폴더(+all.slim.json)> <export-plus 폴더> [market items.json]  :: data\codex.json·codex_src.json (모드·아케인 도감) — 새 모드·아케인이 나오면, 그다음 build_mobile
 python tools\build_worldtext.py <export-plus 폴더> [oracle ko.json]  :: data\worldtext.json (나이트웨이브 과제·아르키메디아 조건 한국어) — 새 시즌·새 조건이 나오면, 그다음 build_mobile
 ```
 
@@ -79,6 +80,7 @@ python tools\build_worldtext.py <export-plus 폴더> [oracle ko.json]  :: data\w
     (사람 태그 `TAG_CH`·`tag_names`/`tagNames`·`tagged` 도 — 웹 푸시는 `push/index.ts`가 SQL로 같은 조건을 읽음)
   - 사람 태그 글쓰기·강조: PC `builds.js` ↔ 휴대폰 `docs/app.js` (`TAG_RE`·`withTags`·`tagInput`·`tagPick`, 고르기 목록 PC `share.tag_people` ↔ 휴대폰 `tagNameList`)
   - 월드·숙제 알림: PC `alerts.py` ↔ 안드로이드 `Notify.kt`(`worldAlerts`·`choresDue`) ↔ `push/rules.js`
+    (숙제 알림은 2.32.0부터 PC만 — 웹 푸시 `push/index.ts`·안드로이드 1.7.0 은 `choresDue`를 안 부름, 함수는 남겨 둠)
     (바로 키티어 '마스터 안 한 것' `baro_index`·`baro_todo` ↔ `baroIndex`·`baroTodo`, 표 = `library.mastery_index` = 휴대폰 `data/mastery.json`)
   - 빌드 칸 규칙: PC `builds.js` ↔ 휴대폰 `docs/app.js` '빌드 글쓰기'(`fits`·`toSlots`·`fromSlots`·`drain`, `PLAIN`·`normalKeys`)
   - 월드 정리: PC `world.py` `parse()` ↔ Edge Function `world` (침공·나이트웨이브·아르키메디아도 — 무작위 401경우 같음, 비교는 TS 에서 타입만 지운 JS 를 브라우저로)
@@ -106,6 +108,7 @@ python tools\build_worldtext.py <export-plus 폴더> [oracle ko.json]  :: data\w
   - 파운더리 제외(엑스칼리버 프라임·라토 프라임·스카나 프라임): PC `library.FOUNDER`·`hide_founder`(설정 `founderOff`) ↔ 휴대폰 `FOUNDER`·`isFounder`·`part(…, raw)`(`wfm.founder`).
     화면·비교 목록에서만 빼고, 올리는 완료 목록·휴대폰용 snapshot 은 그대로
   - 빌드·커뮤니티 탭 나누기: PC `builds.js` `setMode`(`feed.mode`, 서버 `board=-build` → `neq.build`) ↔ 휴대폰 `docs/app.js` `setMode`·`curTab`(`C.mode`, 칩 `data-m`)
+  - 모드·아케인 도감: PC `data/web/codex.js` ↔ 휴대폰 `docs/app.js` (`CX_RARITY`~`cxMeta`: `cxMatch`·`cxSkel`·`cxLoose`·`cxSrcHtml` 글자 그대로 같게), 자료는 둘 다 `data/codex.json`·`codex_src.json`
   - 확인 방법: 파이썬으로 무작위 경우 수백 개를 만들어 브라우저에서 JS 코드를 그대로 돌려 비교 (알림 600개, 즐겨찾기 593개 모두 같음).
     시각 비교는 서버 시각 ms(1ms 아래 버림)로 해서 파이썬과 JS가 같은 결과를 내게 한다.
 - 커뮤니티에 게임 화면·기록(버그 신고)이 공개되는 건 괜찮다고 함 — 친구끼리만 쓰는 도구.
@@ -336,6 +339,19 @@ python tools\build_worldtext.py <export-plus 폴더> [oracle ko.json]  :: data\w
     판정 창 '목표 달성'(`evaluate(…, want)`)과 계산기 모두 마이너스가 그중 하나여야 끝(마이너스 없는 리벤은 안 됨, 줄 표시 `wanted` ✓).
     계산기는 마이너스 종류 bad·want·n 묶음으로 셈 (다른 계산과 80경우 같음).
 
+- 2.32.0 (설정 변경 없음, Edge Function `push` 다시 배포, 안드로이드 1.7.0) 모드·아케인 도감 (설계 `design/2026-12-10-mod-arcane-codex.md`):
+  - 자료 `tools/build_codex.py` → `data/codex.json`(목록 + 얻는 곳 상위 5곳, 약 665KB·압축 113KB) · `codex_src.json`(5곳 넘는 것의 전체, 영문 소문자 이름 → 줄).
+    목록 = WFCD @wfcd/items Mods·Arcanes(+ i18n ko), 얻는 곳 = 공식 드롭표 all.slim.json + export-plus 상점(ExportVendors·ExportSyndicates `favours`).
+    규칙은 `codex.py`: 포커스·세트 보너스·리벤·Flawed·초보자용 뺌, 같은 이름은 최대 랭크 큰 것. 줄 = {w, k, c, x?, e?(이벤트), u?(묶은 적 이름)} —
+    같은 장소는 높은 확률 하나, 같은 확률·같은 세력의 적 3종 이상은 '그리니어 적 4종' 한 줄, 순서 = 확률 높은 순 → 상점 → 이벤트(`EVENT_RE`, 이벤트 상점은 한 줄).
+    `h` = baro(Primed·Amalgam 얻는 곳 없음) · pet(동반자 기본 모드) · none · event. 상점 이름은 `VENDORS`(공식 이름 못 찾은 것은 뜻으로),
+    나이트웨이브는 가장 최근 시즌 상점만. 드롭표 확률이 NaN 인 줄은 c=None(브라우저 JSON 이 못 읽음), 적 세력 영어는 `fix_faction`,
+    '처치'로 잘못 보이는 장소(시마리스 = 상점, 언더크로프트 포털·디센디아 보상·중재·악몽 = 미션 등)는 `PLACE_FIX`, 상점 줄은 확률 없음.
+    찾기는 이름(한·영, 띄어쓰기 무시)이 정확히 맞는 것이 없으면 한글 자음 뼈대(`cxSkel`, 소리 없는 ㅇ 빼고)로 '비슷한 이름'(세레이션 → 서레이션, 스플릿챔버 → 스플릿 체임버).
+    보유 여부는 안 셈(사용자가 정함). 시세는 판매 최저가(≈ 랭크 0) — PC `/api/market/prices`(영문 이름), 휴대폰 `market-price?s=<t>`.
+  - PC 맨 위 탭 '도감'(`codex.js`, `/api/codex`·`/api/codex/src?n=`), 휴대폰 아래 탭 숙제 자리에 '도감'(상세는 아래 시트).
+    휴대폰 숙제 화면·알림 설정 줄은 숨김(설정값 `alerts.chores`·저장 공간 `chores`는 그대로 → PC·예전 버전 영향 없음), `#open=chores` → 컬렉션.
+
 ## 디스코드 봇 (끝남, 봇 이름 '스토커')
 
 - 디스코드 앱 ID `1577176576003539066`(공개 ID). Message Content Intent 켬, 공개 봇 켬(꺼면 서버 주인 친구가 못 넣음), 설치 링크 '없음'.
@@ -354,7 +370,7 @@ python tools\build_worldtext.py <export-plus 폴더> [oracle ko.json]  :: data\w
   `ESC[200~`…를 붙여서 `token()`이 토큰 글자만 남김. **토큰을 PowerShell 프롬프트에 그대로 붙이면 화면에 남아 대화로 들어옴** → 그러면 Reset Token
   (2026-12-03에 한 번 그랬음). 'Enter 한 번만'이라고 안내.
 
-## 안드로이드 앱 (`android/`, 앱 버전은 PC와 따로: `android/app/build.gradle.kts`의 versionName, 지금 1.6.0)
+## 안드로이드 앱 (`android/`, 앱 버전은 PC와 따로: `android/app/build.gradle.kts`의 versionName, 지금 1.7.0 — 아직 빌드 안 함)
 
 - **형태**: 휴대폰 웹앱(GitHub Pages)을 WebView로 감싼 앱 "WF 도우미" (`io.github.issac98.wfhelper`, 안드로이드 8.0+, targetSdk 34 —
   35로 올리면 안드로이드 15가 화면을 상태 표시줄 밑까지 늘려서 웹 위쪽이 가려짐). 우리 사이트만 열고 다른 링크는 브라우저로.

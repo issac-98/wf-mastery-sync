@@ -807,13 +807,9 @@
   function render() {
     renderTop();
     if (!LOGIN) return;
-    $("#choreN").hidden = true;
+    if (ui.view === "codex") renderCodex();  // 도감은 게임 기록이 없어도 봄
     if (!S.data) { $("#list").innerHTML = `<div class="empty">불러오는 중…</div>`; return; }
-    const todo = choreTodo();
-    $("#choreN").hidden = !todo;
-    $("#choreN").textContent = todo;
     if (ui.view === "collection") renderCollection();
-    if (ui.view === "chores") renderChores();
     if (ui.view === "settings") renderSettings();
     if (ui.view === "world") renderWorld();
     if (ui.view === "community") renderPosts();
@@ -1165,8 +1161,147 @@
     $("#sheet").hidden = !on;
     $("#sheetBack").hidden = !on;
     document.body.style.overflow = on ? "hidden" : "";
-    if (!on) { delete $("#sheet").dataset.tab; delete $("#sheet").dataset.post; delete $("#sheet").dataset.notify; delete $("#sheet").dataset.stats; delete $("#sheet").dataset.mxp; C.cur = null; }
+    if (!on) { delete $("#sheet").dataset.tab; delete $("#sheet").dataset.post; delete $("#sheet").dataset.notify; delete $("#sheet").dataset.stats; delete $("#sheet").dataset.mxp; delete $("#sheet").dataset.codex; C.cur = null; }
   }
+
+  // ------------------------------------------------------------------ 모드·아케인 도감 (2.32.0, data/codex.json · codex_src.json = build_mobile 이 PC 자료 복사)
+  // 같은 규칙 (PC data/web/codex.js ↔ 휴대폰 docs/app.js): CX_RARITY … cxMeta 까지 글자 하나까지 같게
+  const CX_RARITY = { c: "일반", u: "고급", r: "희귀", l: "전설", p: "특수" };
+  const CX_KIND = { mission: "미션", enemy: "적 처치", bounty: "현상금", shop: "상점", quest: "퀘스트", relic: "성유물", other: "기타" };
+  const CX_SPECIAL = { baro: "바로 키티어가 가끔 가져옵니다.", pet: "동반자를 얻을 때 같이 오는 기본 모드입니다.",
+    none: "알려진 얻는 곳이 없습니다.", event: "기간 한정 이벤트 때만 얻을 수 있습니다." };
+  const CX_POL = { mad: "마두라이", vaz: "바자린", nar: "나라몬", zen: "제누릭", una: "우나이루", pen: "펜자가", umb: "움브라", any: "만능" };
+  const cxNorm = (s) => String(s || "").toLowerCase().replace(/\s+/g, "");
+  function cxMatch(row, q, g, r) {
+    if (g && row.g !== g) return false;
+    if (r && row.r !== r) return false;
+    if (!q) return true;
+    return cxNorm(row.k).includes(q) || cxNorm(row.n).includes(q);
+  }
+  // 한글 자음 뼈대 (소리 없는 ㅇ 빼고): '세레이션'·'서레이션', '챔버'·'체임버'가 같아짐. 정확히 맞는 것이 없을 때만 씀 ('비슷한 이름')
+  const CX_CHO = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ", CX_JONG = " ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊㅋㅌㅍㅎ";
+  function cxSkel(s) {
+    let o = "";
+    for (const ch of String(s || "")) {
+      const c = ch.charCodeAt(0) - 0xac00;
+      if (c < 0 || c > 11171) continue;
+      const cho = CX_CHO[Math.floor(c / 588)], jong = CX_JONG[c % 28];
+      if (cho !== "ㅇ") o += cho;
+      if (jong !== " ") o += jong;
+    }
+    return o;
+  }
+  function cxLoose(row, sk, g, r) {
+    if (g && row.g !== g) return false;
+    if (r && row.r !== r) return false;
+    return sk.length >= 3 && cxSkel(row.k).includes(sk);
+  }
+  const cxPct = (c) => (c == null ? "" : `${Number(Number(c).toFixed(2))}%`);
+  function cxSrcHtml(x, esc) {
+    const names = x.u ? `<details class="cx-u"><summary>이름 보기</summary>${x.u.map(esc).join(", ")}</details>` : "";
+    return `<li class="cx-src${x.e ? " ev" : ""}"><span class="cx-k">${CX_KIND[x.k] || ""}</span><span class="cx-w">${esc(x.w)}</span>`
+      + (x.c != null ? `<b class="cx-c">${cxPct(x.c)}</b>` : "")
+      + (x.x ? `<span class="cx-x">${esc(x.x)}</span>` : "")
+      + (x.e ? `<span class="cx-ev">이벤트 때만</span>` : "") + names + `</li>`;
+  }
+  function cxMeta(row, groups) {
+    const g = (groups.find((x) => x[0] === row.g) || [row.g, row.g])[1];
+    return [g, CX_RARITY[row.r], row.p !== undefined ? (CX_POL[row.p] || "극성 없음") : "", row.d !== undefined ? `소모 ${row.d}` : "",
+      row.m ? `최대 랭크 ${row.m}` : ""].filter(Boolean).join(" · ");
+  }
+  // 여기까지 같은 규칙
+  const CX = { d: null, err: "", kind: "mods", g: "", r: "", q: "", limit: 100, pick: null, full: null, price: "" };
+  function renderCodex() {
+    if (!CX.d) {
+      $("#cxList").innerHTML = `<div class="empty">${CX.err || "불러오는 중…"}</div>`;
+      if (!CX.err && !CX.loading) {
+        CX.loading = true;
+        fetch("data/codex.json").then((r) => r.json()).then((d) => { CX.d = d; })
+          .catch(() => { CX.err = "도감 자료를 불러오지 못했습니다."; })
+          .finally(() => { CX.loading = false; if (ui.view === "codex") renderCodex(); });
+      }
+      return;
+    }
+    $$("#view-codex [data-cxkind]").forEach((b) => b.classList.toggle("on", b.dataset.cxkind === CX.kind));
+    $("#cxChips").innerHTML = [["", "전체"], ...CX.d.groups[CX.kind]].map(([id, name]) =>
+      `<button type="button" class="${CX.g === id ? "on" : ""}" data-cxg="${id}">${esc(name)}</button>`).join("");
+    const q = cxNorm(CX.q);
+    let list = CX.d[CX.kind].filter((x) => cxMatch(x, q, CX.g, CX.r)), loose = false;
+    if (!list.length && q) {  // 정확히 맞는 것이 없으면 비슷한 이름 (PC codex.js rows 와 같게)
+      const sk = cxSkel(q);
+      list = CX.d[CX.kind].filter((x) => cxLoose(x, sk, CX.g, CX.r));
+      loose = list.length > 0;
+    }
+    $("#cxCount").textContent = `${loose ? "비슷한 이름 " : ""}${list.length.toLocaleString()}개`;
+    $("#cxList").innerHTML = list.length
+      ? list.slice(0, CX.limit).map((x) => `<button type="button" class="cx-row" data-cxn="${esc(x.n)}">
+          <span class="cx-name"><b>${esc(x.k)}</b><span class="cx-rar r-${x.r}">${esc(CX_RARITY[x.r] || "")}</span></span>
+          <span class="cx-eff">${esc(x.s || "")}</span></button>`).join("")
+        + (list.length > CX.limit ? `<button type="button" class="btn small cx-more" data-cxmore>더 보기 (${(list.length - CX.limit).toLocaleString()}개 남음)</button>` : "")
+      : `<div class="empty">찾는 ${CX.kind === "mods" ? "모드" : "아케인"}가 없습니다.</div>`;
+  }
+  function openCodex(name) {
+    CX.pick = CX.d[CX.kind].find((x) => x.n === name) || null;
+    if (!CX.pick) return;
+    CX.price = "";
+    $("#sheet").dataset.codex = "1";
+    renderCodexSheet();
+    showSheet(true);
+  }
+  function renderCodexSheet() {
+    if (!$("#sheet").dataset.codex || !CX.pick) return;
+    const x = CX.pick, key = x.n.toLowerCase();
+    const all = CX.full && CX.full[key];
+    const src = all || x.src;
+    $("#sheetBody").innerHTML = `<div class="sh-row"><h2 id="sheetTitle">${esc(x.k)}</h2><button class="close" type="button" data-act="close" aria-label="닫기">×</button></div>
+      <div class="cx-en">${esc(x.n)}</div>
+      <div class="cx-meta">${esc(cxMeta(x, CX.d.groups[CX.kind]))}</div>
+      ${x.s ? `<p class="cx-s">${esc(x.s)}</p>` : ""}
+      <h3 class="cx-h3">얻는 곳${x.ns ? ` <span class="fine">${x.ns > 5 && !all ? "확률 높은 5곳" : `${x.ns}곳`}</span>` : ""}</h3>
+      ${src.length ? `<ul class="cx-srcs">${src.map((s) => cxSrcHtml(s, esc)).join("")}</ul>` : ""}
+      ${x.h ? `<p class="cx-h">${esc(CX_SPECIAL[x.h] || "")}</p>` : ""}
+      ${x.ns > 5 && !all ? `<button type="button" class="btn small" data-cxall>전부 보기 (${x.ns}곳)</button>` : ""}
+      ${x.t ? `<div class="cx-price"><button type="button" class="btn small" data-cxprice>시세 보기</button><span>${CX.price}</span></div>` : ""}
+      <p class="fine">확률은 공식 드롭표 기준입니다. 미션은 로테이션 한 번, 적은 한 마리, 현상금은 한 단계마다의 확률입니다.</p>`;
+  }
+  async function codexAll() {
+    if (!CX.full) {
+      try { CX.full = await (await fetch("data/codex_src.json")).json(); } catch { return toast("얻는 곳을 불러오지 못했습니다."); }
+    }
+    renderCodexSheet();
+  }
+  async function codexPrice() {
+    const x = CX.pick;
+    CX.price = "불러오는 중…";
+    renderCodexSheet();
+    try {
+      const base = String(META.supabase.url || "").replace(/\/$/, "");
+      const r = await fetch(`${base}/functions/v1/market-price?s=${encodeURIComponent(x.t)}`);
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const p = ((await r.json()).prices || {})[x.t];
+      if (CX.pick !== x) return;  // 기다리는 사이 다른 항목을 열었으면 버림
+      CX.price = p ? `판매 최저가 <b>${p.sell == null ? "없음" : `${num(p.sell)}p`}</b> <a href="${MK_SITE + x.t}" target="_blank" rel="noopener">마켓 ↗</a>` : "시세를 불러오지 못했습니다.";
+    } catch {
+      if (CX.pick !== x) return;
+      CX.price = "시세를 불러오지 못했습니다.";
+    }
+    renderCodexSheet();
+  }
+  document.addEventListener("click", (e) => {
+    const k = e.target.closest("[data-cxkind]");
+    if (k && k.dataset.cxkind !== CX.kind) { CX.kind = k.dataset.cxkind; CX.g = ""; CX.r = ""; $("#cxRar").value = ""; CX.limit = 100; renderCodex(); return; }
+    const g = e.target.closest("[data-cxg]");
+    if (g) { CX.g = g.dataset.cxg; CX.limit = 100; renderCodex(); return; }
+    if (e.target.closest("[data-cxmore]")) { CX.limit += 100; renderCodex(); return; }
+    const n = e.target.closest("[data-cxn]");
+    if (n) { openCodex(n.dataset.cxn); return; }
+    if (e.target.closest("[data-cxall]")) { codexAll(); return; }
+    if (e.target.closest("[data-cxprice]")) { codexPrice(); return; }
+  });
+  document.addEventListener("input", (e) => {
+    if (e.target.id === "cxQ") { CX.q = e.target.value; CX.limit = 100; renderCodex(); }
+    if (e.target.id === "cxRar") { CX.r = e.target.value; CX.limit = 100; renderCodex(); }
+  });
 
   // ------------------------------------------------------------------ 숙제 (PC chores.py 와 같은 규칙)
   const utcDate = (d) => d.toISOString().slice(0, 10);
@@ -3143,7 +3278,6 @@
       ${chk("reward", "좋은 보상 얼럿 (포르마·카탈리스트·리액터 등)")}
       ${chk("baro", "바로 키티어 도착")}
       ${chk("circuit", "두비리 순환로 (마스터 안 한 워프레임·좋은 인카논이 나온 주)")}
-      ${chk("chores", "주간 숙제 마감 12시간 전 (남은 것이 있을 때)")}
       <p class="fine">이 설정은 PC 프로그램·다른 휴대폰과 같이 씁니다.</p>
       ${push}`;
   }
@@ -3155,7 +3289,7 @@
       <div class="set-row"><span>워프레임</span><span>${esc(snap?.name || "?")}${snap?.mr != null ? ` · MR ${snap.mr}` : ""}</span></div>
       <div class="set-row"><span>계정 번호</span><span>${esc(LOGIN.id.slice(0, 4))}…${esc(LOGIN.id.slice(-4))}</span></div>
       <div class="set-row"><span>게임 동기화</span><span>${snap?.at ? `${ago(snap.at)}${snap.src === "phone" ? " (휴대폰)" : " (PC)"}` : "아직 없음"}</span></div>
-      <div class="set-row"><span>체크·숙제 맞추기</span><span>${S.error ? "오류" : S.dirty ? "저장 중…" : "켜짐"}</span></div>
+      <div class="set-row"><span>체크 맞추기</span><span>${S.error ? "오류" : S.dirty ? "저장 중…" : "켜짐"}</span></div>
       <div class="set-row"><span>버전</span><span>${esc(META.version)} (${esc(META.built)})</span></div>
       ${window.WfmAndroid ? `<div class="set-row"><span>앱 버전</span><span>${esc(appCall("version") || "?")}</span></div>` : ""}
       <div class="links"><button class="btn primary" type="button" data-act="game-sync" ${GAME.busy ? "disabled" : ""}>${GAME.busy ? "불러오는 중…" : "게임 기록 불러오기"}</button></div>
@@ -3519,7 +3653,7 @@
     if (!id) return;
     if (id === "news") { if (NEWS) openNews(); else newsWant = true; return; }  // 업데이트 소식 알림
     if (!META || !LOGIN || !S.data) { appPost = String(id); return; }
-    if (id === "world" || id === "chores") { showSheet(false); setView(id); return; }  // 월드·숙제 알림
+    if (id === "world" || id === "chores") { showSheet(false); setView(id === "chores" ? "collection" : id); return; }  // 월드 알림 (예전 숙제 알림은 컬렉션으로)
     setView("community");
     openPost(String(id));
   };

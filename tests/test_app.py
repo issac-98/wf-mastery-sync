@@ -3405,3 +3405,102 @@ def test_relic_reward_screen():
     assert r["cards"][0]["sell"] == 12 and r["cards"][0]["need"] == {"m": "todo", "rank": 0} and r["cards"][1]["ducats"] == 0
     note = s.report_note()
     assert "[카드 1] 읽은 글자 '보어 프라임 스톡' → 보어 프라임 스톡" in note
+
+
+# ---------------------------------------------------------------- 모드·아케인 도감 (2.32.0)
+
+def _drop(place, chance, item="Test Mod"):
+    return {"place": place, "item": item, "rarity": "Rare", "chance": chance}
+
+
+def test_codex_sources():
+    from wf_mastery_sync import codex
+    lines = codex.summarize([_drop("Lancer", 2), _drop("Trooper", 2), _drop("Butcher", 2), _drop("Heavy Gunner", 2),
+                             _drop("Mercury/Apollodorus (<b>Survival</b>), Rotation B", 7.69),
+                             _drop("Mercury/Apollodorus (<b>Survival</b>), Rotation B", 3.0),  # 같은 곳은 높은 것 하나
+                             _drop("Electric Crawler", 0.5),
+                             _drop("Earth/Cetus (Level 15 - 25 Plague Star), Rotation A", 20)], [])
+    assert lines[0]["k"] == "mission" and lines[0]["c"] == 7.69
+    assert lines[1]["k"] == "enemy" and lines[1]["w"] == "그리니어 적 4종" and len(lines[1]["u"]) == 4 and lines[1]["c"] == 2
+    assert lines[2]["c"] == 0.5 and "u" not in lines[2]
+    assert lines[-1].get("e") == 1 and len(lines) == 4  # 이벤트는 맨 뒤
+    assert codex.special("Primed Continuity", []) == "baro"
+    assert codex.special("Arcane Shield", []) == "none"
+    assert codex.special("Some Mod", [lines[-1]]) == "event"
+    assert codex.special("Serration", lines) == ""
+    assert codex.special("Amalgam Serration", []) == "baro"
+    assert codex.special("Repo Audit", [], "companion") == "pet" and codex.special("Repo Audit", lines, "companion") == ""
+    assert codex.line("Derelict Vault", 5)["k"] == "mission"  # 적이 아니라 오로킨 유적 금고
+    sim = codex.line("Cephalon Simaris", 100)
+    assert sim["k"] == "shop" and "시마리스" in sim["w"] and sim["c"] is None  # 드롭표의 시마리스 = 상점, 상점은 확률 없음
+    assert codex.line("Arbitrations, Rotation C", 2)["w"] == "중재, 로테이션 C"
+    assert codex.line("Nightmare Mode Rewards, Rotation A", 2)["w"] == "악몽 미션 보상, 로테이션 A"
+    assert codex.line("Duviri Static Undercroft Portal (Steel Path)", 2)["k"] == "mission"
+    assert codex.line("Orb Vallis - Spaceport Enemies", 2)["w"] == "오브 협곡 Spaceport 구역의 적"
+    assert codex.line("Eidolon Teralyst (Capture)", 2)["w"] == "Eidolon Teralyst 포획"
+    assert codex.line("The Descendia: Infernum 6 and 13 Arcane Rewards (Steel Path)", 2)["k"] == "mission"
+    assert codex.fix_faction("데이모스 삭숨 처치 (Infestation 적)") == "데이모스 삭숨 처치 (인페스티드 적)"
+    assert codex.fix_faction("무언가 처치 (Dummy 적)") == "무언가 처치"
+    assert codex.stat_text({"levelStats": [{"stats": ["A", "B", "B"]}]}) == "A / B"
+    assert codex.stat_text({"levelStats": [{"stats": ["효과\n+1 아케인 부활", "+1 아케인 부활"]}]}) == "효과 +1 아케인 부활"
+    assert codex.line("Lancer", "NaN")["c"] is None  # 드롭표에 확률이 NaN 인 줄도 있음 (Mawbound Director)
+    # 상점은 드롭 뒤, 드롭이 없으면 맨 앞
+    shop = [{"w": "세팔론 시마리스 상점", "x": "25,000 평판"}]
+    mixed = codex.summarize([_drop("Lancer", 1)], shop)
+    assert [x["k"] for x in mixed] == ["enemy", "shop"]
+    # 이벤트 상점은 가격이 달라도 한 줄
+    evs = codex.summarize([], [{"w": "기간 한정 이벤트 상점", "x": "A 22", "e": 1}, {"w": "기간 한정 이벤트 상점", "x": "B 12", "e": 1}])
+    assert len(evs) == 1 and evs[0]["e"] == 1
+    # 드롭표의 시마리스(상점)와 상점표의 시마리스는 한 줄 (가격 있는 쪽)
+    sim2 = codex.summarize([_drop("Cephalon Simaris", 100)], [{"w": "세팔론 시마리스 상점", "x": "평판 100,000"}])
+    assert sim2 == [{"w": "세팔론 시마리스 상점", "k": "shop", "c": None, "x": "평판 100,000"}]
+
+
+def test_codex_vendor_only():
+    from wf_mastery_sync import codex
+    got = codex.summarize([], [{"w": "스테일러스 상점 (랭크 3)", "x": "25,000 평판"}])
+    assert got == [{"w": "스테일러스 상점 (랭크 3)", "k": "shop", "c": None, "x": "25,000 평판"}]
+
+
+def test_codex_data_file():
+    from wf_mastery_sync import codex, paths
+    p, ps = paths.DATA_DIR / "codex.json", paths.DATA_DIR / "codex_src.json"
+    assert p.stat().st_size < 700 * 1024 and ps.stat().st_size < 1536 * 1024
+    d = json.loads(p.read_text(encoding="utf-8"))
+    assert len(d["mods"]) >= 1200 and len(d["arcanes"]) >= 160
+    ids = {k: {g for g, _ in v} for k, v in d["groups"].items()}
+    for kind in ("mods", "arcanes"):
+        assert all(r["g"] in ids[kind] for r in d[kind])
+    by = {r["n"]: r for r in d["mods"] + d["arcanes"]}
+    assert "Affinity Spike" not in by and not any(n.lower().endswith("setmod") for n in by)
+    s = by["Serration"]
+    assert s["k"] == "서레이션" and s["t"] == "serration" and s["src"] and s["ns"] > 5 and s["h"] == ""
+    assert by["Abating Link"]["src"][0]["k"] == "shop"
+    assert by["Arcane Energize"]["m"] == 5
+    assert by["Primed Continuity"]["h"] == "baro" and by["Repo Audit"]["h"] == "pet"
+    assert "NaN" not in p.read_text(encoding="utf-8") and "NaN" not in ps.read_text(encoding="utf-8")  # 브라우저 JSON 이 못 읽음
+    src = json.loads(ps.read_text(encoding="utf-8"))
+    assert len(src["serration"]) == s["ns"]
+    assert all(len(r["src"]) <= 5 for r in d["mods"])
+    assert codex.GROUPS == d["groups"]
+
+
+def test_codex_api():
+    from wf_mastery_sync import server
+    with TempAppData() as d:
+        os.environ["LOCALAPPDATA"] = str(d)
+        app = server.AppState()
+        httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.make_handler(app, "tok"))
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        base = f"http://127.0.0.1:{httpd.server_address[1]}"
+        try:
+            r = _call(base, "tok", "/api/codex")
+            assert r["ok"] and len(r["mods"]) > 1000 and len(r["arcanes"]) > 150 and r["groups"]["mods"][0][0] == "warframe"
+            s = _call(base, "tok", "/api/codex/src?n=serration")
+            assert s["ok"] and len(s["src"]) > 5
+            assert _call(base, "tok", "/api/codex/src?n=no+such+mod") == {"ok": True, "src": []}
+            with urllib.request.urlopen(base + "/static/codex.js", timeout=5) as resp:
+                js = resp.read().decode("utf-8")
+            assert "function cxMatch" in js and "function cxSrcHtml" in js
+        finally:
+            httpd.shutdown()

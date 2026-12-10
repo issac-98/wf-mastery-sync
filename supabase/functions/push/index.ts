@@ -8,7 +8,7 @@
 //  - 배포: supabase functions deploy push --no-verify-jwt
 import postgres from "npm:postgres@3.4.5";
 import * as webpush from "jsr:@negrel/webpush@0.5.0";
-import { alClean, baroIndex, choresDue, communityItems, nClean, nFloor, tagNames, worldAlerts } from "./rules.js";
+import { alClean, baroIndex, communityItems, nClean, nFloor, tagNames, worldAlerts } from "./rules.js";
 
 const sql = postgres(Deno.env.get("SUPABASE_DB_URL") || "", { prepare: false, max: 2, idle_timeout: 20 });
 const GAP = 4 * 60_000;            // 이보다 짧은 간격으로는 다시 안 돎
@@ -115,7 +115,7 @@ async function itemsFor(owner: string, data: any, w: any, now: number, ux: any):
   const p = alClean(d.alerts);
   const out: Item[] = [
     ...worldAlerts(w, p, now, d.snapshot && typeof d.snapshot === "object" ? d.snapshot : null, ux).map((x: any) => ({ ...x, at: 1, kind: "world", open: "world" })),
-    ...choresDue(d.chores, p, now).map((x: any) => ({ ...x, at: 1, kind: "chores", open: "chores" })),
+    // 숙제 알림은 PC 만 (2.32.0, 사용자가 정함 — 휴대폰은 숙제 탭이 없음). rules.js choresDue 는 남겨 둠
   ];
   const st = nClean(d.notify);
   if (st.base) {  // 웹 화면에서 알림을 한 번도 안 봤으면 기준 시각이 없음 (안드로이드와 같음)
