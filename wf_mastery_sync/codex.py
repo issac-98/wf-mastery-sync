@@ -1,4 +1,4 @@
-"""모드·아케인 도감 — 얻는 곳 정리 (설계 design/2026-12-10-mod-arcane-codex.md)
+"""모드·아케인·자원 도감 — 얻는 곳 정리 (설계 design/2026-12-10-mod-arcane-codex.md, 자원은 2.33.0)
 
 tools/build_codex.py 가 이 함수들로 data/codex.json(목록 + 얻는 곳 상위 5곳)·data/codex_src.json(전체 얻는 곳)을 만든다.
 화면(PC data/web/codex.js ↔ 휴대폰 docs/app.js)은 만들어진 파일을 그대로 그린다.
@@ -30,6 +30,8 @@ GROUPS = {
              ["railjack", "레일잭"], ["plexus", "플렉서스"], ["posture", "자세"], ["peculiar", "특수"], ["tektolyst", "텍톨리스트"]],
     "arcanes": [["warframe", "워프레임"], ["primary", "주무기"], ["secondary", "보조무기"], ["melee", "근접"],
                 ["operator", "오퍼레이터"], ["amp", "앰프"], ["zaw", "자우"], ["kitgun", "킷건"]],
+    "res": [["basic", "일반 자원"], ["railjack", "레일잭 자원"], ["gem", "광석·보석"], ["plant", "식물·버섯"],
+            ["region", "지역 자원"], ["shard", "집정관 샤드"]],
 }
 RARITY = {"Common": "c", "Uncommon": "u", "Rare": "r", "Legendary": "l", "Peculiar": "p", "Amalgam": "l"}
 
@@ -84,7 +86,10 @@ PLACE_FIX = [
     (r"Orb Vallis - (.+) Enemies", lambda m: (f"오브 협곡 {m[1]} 구역의 적", "enemy")),
     (r"(Eidolon \w+) \(Capture\)", lambda m: (f"{m[1]} 포획", "enemy")),
     (r"The Descendia: (.+) Arcane Rewards( \(Steel Path\))?",
-     lambda m: (f"디센디아 {m[1].replace(' and ', '·')} 아케인 보상" + (" (강철의 길)" if m[2] else ""), "mission")),
+     lambda m: (f"디센디아 {m[1].replace(' and ', '·').replace(' Triple', '')} 아케인 보상" + (" (강철의 길)" if m[2] else ""), "mission")),
+    (r"(Deep|Temporal) Archimedea (Silver|Gold|Legendary) Rewards",
+     lambda m: (f"{'심층' if m[1] == 'Deep' else '템포럴'} 아르키메디아 {({'Silver': '은', 'Gold': '금', 'Legendary': '전설'})[m[2]]} 보상", "mission")),
+    (r"Entrati Netracell Coffer( \(.*\))?", lambda m: ("네트라셀 보상 상자", "mission")),
 ]
 
 
@@ -132,11 +137,20 @@ def _enemy_name(w: str) -> str:
     return re.sub(r" 처치 \([^()]+\)$", "", w)
 
 
+def drop_name(item: str) -> tuple[str, int]:
+    """드롭표 물건 이름 → (영문 소문자 이름, 개수). 자원은 '3X Cetus Wisp' 처럼 개수가 앞에 붙음"""
+    m = re.fullmatch(r"(\d[\d,]*)X (.+)", (item or "").strip())
+    return (m.group(2).lower(), int(m.group(1).replace(",", ""))) if m else ((item or "").strip().lower(), 1)
+
+
 def summarize(drops: list[dict], shop: list[dict]) -> list[dict]:
     """drops = 드롭표 항목 [{place, item, rarity, chance}], shop = [{w, x[, e]}] → 정리된 줄 목록"""
     best: dict[str, dict] = {}
     for d in drops:
         ln = line(d["place"], d.get("chance"), d.get("rarity"))
+        n = drop_name(d.get("item", ""))[1]
+        if n > 1:
+            ln["x"] = (ln["x"] + " · " if ln.get("x") else "") + f"{n:,}개"
         old = best.get(ln["w"])
         if old is None or (ln["c"] or 0) > (old["c"] or 0):
             best[ln["w"]] = ln
@@ -185,6 +199,90 @@ def row(m: dict, ko: dict, lines: list[dict], slug: str) -> dict:
     return out
 
 
+# ---------------------------------------------------------------- 자원 (2.33.0)
+
+# '행성별 보기' 장소 (스타 차트 순 → 특수 지역 → 오픈월드 → 레일잭)
+PLACES = [["mercury", "수성"], ["venus", "금성"], ["earth", "지구"], ["lua", "루아"], ["mars", "화성"], ["phobos", "포보스"],
+          ["ceres", "세레스"], ["jupiter", "목성"], ["europa", "유로파"], ["saturn", "토성"], ["uranus", "천왕성"],
+          ["neptune", "해왕성"], ["pluto", "명왕성"], ["sedna", "세드나"], ["eris", "에리스"], ["void", "보이드"],
+          ["deimos", "데이모스"], ["kuva", "쿠바 요새"], ["zariman", "자리만"], ["duviri", "두비리"], ["poe", "아이돌론의 평원"],
+          ["vallis", "오브 협곡"], ["cambion", "캠비온 퇴적지"], ["albrecht", "알브레히트의 연구실"], ["hollvania", "1999 (홀바니아)"],
+          ["tau", "다크 리프랙토리"], ["railjack", "레일잭"]]
+# 지역 이름 (그 앞뒤의 행성 이름 '지구 내 …', '… (지구)', '금성, 포르투나 아래의 …' 은 같이 지움 — 오픈월드 자원이 행성 칸에 섞이지 않게)
+_REGIONS = [("poe", "지구", "아이돌론의 평원|시터스"), ("vallis", "금성", "포르투나 아래의 지하 광산|오브 협곡|포르투나|지하 광산"),
+            ("cambion", "데이모스", "캠비온 퇴적지|네크랄리스크"), ("albrecht", "데이모스", "알브레히트의 연구실"),
+            ("kuva", "", "쿠바 요새"), ("zariman", "", "자리만"), ("duviri", "", "두비리"), ("hollvania", "", "1999|홀바니아"),
+            ("tau", "", "다크 리프랙토리")]
+_PLANET = {ko: i for i, ko in PLACES[:17]}
+
+
+def res_places(text: str) -> list[str]:
+    """게임 공식 한국어 '획득 가능 장소' 글 → 장소 열쇠 (PLACES 순서)"""
+    t = text or ""
+    if "레일잭" in t or "프록시마" in t:  # 프록시마의 행성 이름은 그 행성 미션이 아님
+        return ["railjack"]
+    got = set()
+    for key, planet, words in _REGIONS:
+        pre = rf"(?:{planet}\s*(?:,|내|의)?\s*)?" if planet else ""
+        post = rf"(?:\s*\({planet}\))?" if planet else ""
+        t, n = re.subn(rf"{pre}(?:{words}){post}", " ", t)
+        if n:
+            got.add(key)
+    t = re.sub(r"그라넘 보이드|보이드 균열", " ", t)  # 보이드 행성이 아님
+    got.update(i for ko, i in _PLANET.items() if ko in t)
+    return [i for i, _ in PLACES if i in got]
+
+
+def res_drop_ok(place: str) -> bool:
+    """자원 얻는 곳에서 뺄 드롭표 줄 — 콘클레이브(PvP) 보상은 자원을 모으러 가는 곳이 아니라서"""
+    return "Conclave" not in (place or "")
+
+
+def res_loc(desc: str) -> str:
+    """공식 한국어 설명에서 '획득 가능 장소:' 뒤 글"""
+    m = re.search(r"획득 가능 장소\s*[:：]\s*(.+)", desc or "", re.S)
+    return re.sub(r"\s+", " ", m.group(1)).strip() if m else ""
+
+
+def res_group(m: dict) -> str:
+    u = m.get("uniqueName") or ""
+    if "/ArchonCrystal" in u:
+        return "shard"
+    if "/RailjackMiscItems/" in u:
+        return "railjack"
+    if m.get("type") == "Gem":
+        return "gem"
+    if m.get("type") == "Plant" or "/MushroomJournal/" in u:
+        return "plant"
+    if "/Items/MiscItems/" in u or "/Items/Research/" in u:
+        return "basic"
+    return "region"
+
+
+def res_include(m: dict, loc: str, has_src: bool) -> bool:
+    """자원 후보 (WFCD Resources.json 전부 + Misc.json 의 Resource·Misc) 중 도감에 넣을 것.
+    Misc 는 공식 '획득 가능 장소'가 있거나 집정관 샤드만 (음악·장식·위젯 빼기), 이름이 한 낱말로 붙은 내부 이름은 뺌"""
+    name = m.get("name") or ""
+    if not name or re.fullmatch(r"[A-Z][a-z]{11,}", name):
+        return False
+    if m.get("type") == "Misc":
+        return bool(loc) or "/ArchonCrystal" in (m.get("uniqueName") or "")
+    return bool(loc) or has_src
+
+
+def res_row(m: dict, ko: dict, lines: list[dict], slug: str, loc: str) -> dict:
+    """codex.json 자원 한 줄 — s = 공식 '획득 가능 장소' 글, pl = 장소 열쇠"""
+    k = ko.get(m["uniqueName"]) or {}
+    out = {"n": m["name"], "k": k.get("name") or m["name"], "g": res_group(m), "r": "", "m": 0, "s": loc[:140]}
+    pl = res_places(loc)
+    if pl:
+        out["pl"] = pl
+    out.update({"t": slug, "src": [{kk: v for kk, v in x.items() if kk != "u"} | ({"n": len(x["u"])} if "u" in x else {})
+                                   for x in lines[:5]],
+                "ns": len(lines), "h": "" if lines or loc else "none"})
+    return out
+
+
 # ---------------------------------------------------------------- PC 서버가 돌려주는 것 (파일을 한 번 읽어 기억)
 
 _files: dict[str, dict] = {}
@@ -210,5 +308,5 @@ def full_sources(name_en: str) -> list[dict]:
     if got is not None:
         return got
     d = data()
-    row = next((r for r in d["mods"] + d["arcanes"] if r["n"].lower() == key), None)
+    row = next((r for r in d["mods"] + d["arcanes"] + d.get("res", []) if r["n"].lower() == key), None)
     return row["src"] if row else []

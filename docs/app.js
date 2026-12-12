@@ -1173,7 +1173,7 @@
   const CX_POL = { mad: "마두라이", vaz: "바자린", nar: "나라몬", zen: "제누릭", una: "우나이루", pen: "펜자가", umb: "움브라", any: "만능" };
   const cxNorm = (s) => String(s || "").toLowerCase().replace(/\s+/g, "");
   function cxMatch(row, q, g, r) {
-    if (g && row.g !== g) return false;
+    if (g && row.g !== g && !(row.pl || []).includes(g)) return false;  // 자원은 g = 장소(행성별 보기)
     if (r && row.r !== r) return false;
     if (!q) return true;
     return cxNorm(row.k).includes(q) || cxNorm(row.n).includes(q);
@@ -1192,10 +1192,12 @@
     return o;
   }
   function cxLoose(row, sk, g, r) {
-    if (g && row.g !== g) return false;
+    if (g && row.g !== g && !(row.pl || []).includes(g)) return false;  // 자원은 g = 장소(행성별 보기)
     if (r && row.r !== r) return false;
     return sk.length >= 3 && cxSkel(row.k).includes(sk);
   }
+  const CX_KINDS = { mods: "모드", arcanes: "아케인", res: "자원" };
+  const cxChipList = (d, kind) => (kind === "res" ? d.places || [] : d.groups[kind]);  // 자원은 종류 대신 장소 칩
   const cxPct = (c) => (c == null ? "" : `${Number(Number(c).toFixed(2))}%`);
   function cxSrcHtml(x, esc) {
     const names = x.u ? `<details class="cx-u"><summary>이름 보기</summary>${x.u.map(esc).join(", ")}</details>` : "";
@@ -1223,7 +1225,8 @@
       return;
     }
     $$("#view-codex [data-cxkind]").forEach((b) => b.classList.toggle("on", b.dataset.cxkind === CX.kind));
-    $("#cxChips").innerHTML = [["", "전체"], ...CX.d.groups[CX.kind]].map(([id, name]) =>
+    $("#cxRar").hidden = CX.kind === "res";  // 자원은 희귀도 없음
+    $("#cxChips").innerHTML = [["", "전체"], ...cxChipList(CX.d, CX.kind)].map(([id, name]) =>
       `<button type="button" class="${CX.g === id ? "on" : ""}" data-cxg="${id}">${esc(name)}</button>`).join("");
     const q = cxNorm(CX.q);
     let list = CX.d[CX.kind].filter((x) => cxMatch(x, q, CX.g, CX.r)), loose = false;
@@ -1238,7 +1241,7 @@
           <span class="cx-name"><b>${esc(x.k)}</b><span class="cx-rar r-${x.r}">${esc(CX_RARITY[x.r] || "")}</span></span>
           <span class="cx-eff">${esc(x.s || "")}</span></button>`).join("")
         + (list.length > CX.limit ? `<button type="button" class="btn small cx-more" data-cxmore>더 보기 (${(list.length - CX.limit).toLocaleString()}개 남음)</button>` : "")
-      : `<div class="empty">찾는 ${CX.kind === "mods" ? "모드" : "아케인"}가 없습니다.</div>`;
+      : `<div class="empty">찾는 ${CX_KINDS[CX.kind]}${CX.kind === "mods" ? "가" : "이"} 없습니다.</div>`;
   }
   function openCodex(name) {
     CX.pick = CX.d[CX.kind].find((x) => x.n === name) || null;
@@ -1256,7 +1259,7 @@
     $("#sheetBody").innerHTML = `<div class="sh-row"><h2 id="sheetTitle">${esc(x.k)}</h2><button class="close" type="button" data-act="close" aria-label="닫기">×</button></div>
       <div class="cx-en">${esc(x.n)}</div>
       <div class="cx-meta">${esc(cxMeta(x, CX.d.groups[CX.kind]))}</div>
-      ${x.s ? `<p class="cx-s">${esc(x.s)}</p>` : ""}
+      ${x.s ? `<p class="cx-s">${CX.kind === "res" ? "<b>획득 가능 장소</b> " : ""}${esc(x.s)}</p>` : ""}
       <h3 class="cx-h3">얻는 곳${x.ns ? ` <span class="fine">${x.ns > 5 && !all ? "확률 높은 5곳" : `${x.ns}곳`}</span>` : ""}</h3>
       ${src.length ? `<ul class="cx-srcs">${src.map((s) => cxSrcHtml(s, esc)).join("")}</ul>` : ""}
       ${x.h ? `<p class="cx-h">${esc(CX_SPECIAL[x.h] || "")}</p>` : ""}

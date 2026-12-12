@@ -1,11 +1,11 @@
-"""모드·아케인 도감 자료 → wf_mastery_sync/data/codex.json (목록 + 얻는 곳 상위 5곳) · codex_src.json (전체 얻는 곳)
+"""모드·아케인·자원 도감 자료 → wf_mastery_sync/data/codex.json (목록 + 얻는 곳 상위 5곳) · codex_src.json (전체 얻는 곳)
 
 사용법: python tools/build_codex.py <WFCD 폴더> <export-plus 폴더> [market items.json]
-  WFCD 폴더: @wfcd/items 패키지의 data/json (Mods.json, Arcanes.json, i18n/ko.json) + 같은 폴더에 all.slim.json
+  WFCD 폴더: @wfcd/items 패키지의 data/json (Mods.json, Arcanes.json, Resources.json, Misc.json, i18n/ko.json) + 같은 폴더에 all.slim.json
              (https://raw.githubusercontent.com/WFCD/warframe-drop-data/gh-pages/data/all.slim.json)
   export-plus 폴더: ExportVendors.json, ExportSyndicates.json, ExportResources.json, dict.ko.json
   market items.json: https://api.warframe.market/v2/items 를 받아 둔 것 (없으면 인터넷에서 한 번 받음)
-새 모드·아케인이 나오면 다시 실행하고 그다음 build_mobile.py.
+새 모드·아케인·자원이 나오면 다시 실행하고 그다음 build_mobile.py.
 규칙은 wf_mastery_sync/codex.py (설계 design/2026-12-10-mod-arcane-codex.md).
 """
 from __future__ import annotations
@@ -45,6 +45,18 @@ VENDORS = {
     "AspirantZorbaVendorManifest": "지망생 조르바",
     "TeshinHardModeVendorManifest": "테신 강철의 길 명예 상점",
     "AcrithisVendorManifest": "아크리시스 상점",
+    # 자원 (2.33.0) — 상인 이름을 게임 자료에서 못 찾은 것은 하는 일로
+    "Ostron/ProspectorVendorManifest": "시터스 채광 상인",
+    "Solaris/ProspectorVendorManifest": "포르투나 채광 상인",
+    "Deimos/ProspectorVendorManifest": "데이모스 채광 상인",
+    "Deimos/EntratiFragmentVendorProductsManifest": "네크랄리스크 엔트라티 상점",
+    "EntratiLabs/EntratiLabVendorManifest": "알브레히트의 연구실 상점",
+    "EntratiLabs/EntratiLabsDisruptionVendorManifest": "알브레히트의 연구실 혼란 상점",
+    "Hubs/IronwakeDondaVendorManifest": "아이언 웨이크 상점",
+    "Hubs/MelicaVendorManifest": "멜리카 상점",
+    "TheHex/AmirNightwaveVendorManifest": "아미르 상점 (1999)",
+    "TheHex/Temple1999VendorManifest": "템플 상점 (1999)",
+    "Zariman/ArchimedeanVendorManifest": "자리만 아르키메디아 상점",
 }
 EVENT_VENDORS = {"AmbulasEventVendorManifest", "DeimosHalloweenVendorManifest", "DuviriMurmurInvasionVendorManifest",
                  "DuviriMurmurPostEventVendorManifest", "EntratiEventVendorManifest", "FortunaValentinesVendorManifest",
@@ -129,8 +141,19 @@ def main(wfcd: Path, export: Path, market_file: str | None) -> None:
             best[m["name"]] = m
     by_item: dict[str, list[dict]] = defaultdict(list)
     for d in drops:
-        by_item[d["item"].lower()].append(d)
-    shop, unknown = shops(ve, sy, res, dko, {m["uniqueName"] for m in best.values()})
+        by_item[codex.drop_name(d["item"])[0]].append(d)  # 자원은 '3X 이름'
+    # 자원: 같은 이름이 여럿(튜토리얼용 등)이면 한국어 이름·획득 장소가 있는 것, 상점은 모두 모음
+    cand = load(wfcd, "Resources.json") + [m for m in load(wfcd, "Misc.json") if m.get("type") in ("Resource", "Misc")]
+    rbest: dict[str, dict] = {}
+    rnames: dict[str, set[str]] = defaultdict(set)
+    loc_of = {m["uniqueName"]: codex.res_loc((ko.get(m["uniqueName"]) or {}).get("description", "")) for m in cand}
+    for m in cand:
+        rnames[m["name"]].add(m["uniqueName"])
+        score = (bool((ko.get(m["uniqueName"]) or {}).get("name")), bool(loc_of[m["uniqueName"]]), -len(m["uniqueName"]))
+        old = rbest.get(m["name"])
+        if old is None or score > old[0]:
+            rbest[m["name"]] = (score, m)
+    shop, unknown = shops(ve, sy, res, dko, {m["uniqueName"] for m in best.values()} | {u for v in rnames.values() for u in v})
     slugs = {x.get("i18n", {}).get("en", {}).get("name", "").lower(): x["slug"] for x in load_items(market_file)}
 
     rows = {"mods": [], "arcanes": []}
@@ -146,15 +169,32 @@ def main(wfcd: Path, export: Path, market_file: str | None) -> None:
         rows["mods" if not codex.is_arcane(m) else "arcanes"].append(r)
         if len(lines) > 5:
             full[m["name"].lower()] = lines
+    rows["res"] = []
+    for name, (_, m) in rbest.items():
+        sh = [x for u in sorted(rnames[name]) for x in shop.get(u, [])]
+        sh = [x for i, x in enumerate(sh) if x not in sh[:i]]
+        dr = [x for x in by_item.get(name.lower(), []) if codex.res_drop_ok(x["place"])]
+        loc = loc_of[m["uniqueName"]]
+        if not codex.res_include(m, loc, bool(dr or sh)):
+            continue
+        lines = codex.summarize(dr, sh)
+        for x in lines:
+            if re.search(r"[A-Za-z]{4,}", re.sub(r"\([^)]*\)", "", x["w"])) and x["k"] != "relic":
+                english_left[x["w"]] += 1
+        slug = slugs.get(name.lower(), "") if m.get("tradable") else ""
+        rows["res"].append(codex.res_row(m, ko, lines, slug, loc))
+        if len(lines) > 5:
+            full[name.lower()] = lines
     order = {g: i for kind in codex.GROUPS.values() for i, (g, _) in enumerate(kind)}
     for kind in rows:
         rows[kind].sort(key=lambda r: (order.get(r["g"], 99), r["k"]))
     out = {"_": "tools/build_codex.py 가 만듦 (WFCD 목록·공식 드롭표·export-plus 상점). 규칙 wf_mastery_sync/codex.py",
-           "groups": codex.GROUPS, **rows}
+           "groups": codex.GROUPS, "places": codex.PLACES, **rows}
     OUT.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":"), allow_nan=False), encoding="utf-8")
     OUT_SRC.write_text(json.dumps(full, ensure_ascii=False, separators=(",", ":"), allow_nan=False), encoding="utf-8")
-    hs = Counter(r["h"] for k in rows for r in rows[k])
+    hs = Counter(r["h"] for k in ("mods", "arcanes") for r in rows[k])
     print(f"모드 {len(rows['mods'])}개, 아케인 {len(rows['arcanes'])}개, 얻는 곳 없음·바로·이벤트 {dict(hs)}")
+    print(f"자원 {len(rows['res'])}개, 종류 {dict(Counter(r['g'] for r in rows['res']))}, 장소 없는 것 {sum(1 for r in rows['res'] if not r.get('pl'))}개")
     print(f"codex.json {OUT.stat().st_size // 1024}KB, codex_src.json {OUT_SRC.stat().st_size // 1024}KB")
     if unknown:
         print("이름을 모르는 상점 (VENDORS 에 넣기):", dict(unknown))

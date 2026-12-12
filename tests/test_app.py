@@ -3462,10 +3462,47 @@ def test_codex_vendor_only():
     assert got == [{"w": "스테일러스 상점 (랭크 3)", "k": "shop", "c": None, "x": "25,000 평판"}]
 
 
+def test_codex_res_places():
+    """자원 '행성별 보기' — 게임 공식 한국어 '획득 가능 장소' 글에서 장소 열쇠 (오픈월드는 그 행성 대신, 레일잭은 프록시마라 행성 빼고)"""
+    from wf_mastery_sync import codex
+    assert codex.res_places("수성, 지구, 루아, 해왕성 및 보이드") == ["mercury", "earth", "lua", "neptune", "void"]
+    assert codex.res_places("지구 내 아이돌론의 평원") == ["poe"]
+    assert codex.res_places("아이돌론의 평원 (지구) 내 파란 광맥 및 썸퍼에게서 찾을 수 있습니다") == ["poe"]
+    assert codex.res_places("아이돌론의 평원 (지구) 및 오브 협곡 (금성) 의 나르메르 의뢰") == ["poe", "vallis"]
+    assert codex.res_places("금성, 포르투나 아래의 지하 광산.") == ["vallis"]
+    assert codex.res_places("금성의 지하 광산 의뢰") == ["vallis"]
+    assert codex.res_places("캠비온 퇴적지 (데이모스) 내 노란색 병변") == ["cambion"]
+    assert codex.res_places("알브레히트의 연구실 (데이모스) 및 자리만") == ["zariman", "albrecht"]
+    assert codex.res_places("금성, 해왕성 및 명왕성 프록시마의 레일잭 미션") == ["railjack"]
+    assert codex.res_places("레일잭 미션") == ["railjack"]
+    assert codex.res_places("1999 (홀바니아)") == ["hollvania"]
+    assert codex.res_places("금성, 세레스 및 쿠바 요새") == ["venus", "ceres", "kuva"]
+    assert codex.res_places("보이드 균열 미션") == [] and codex.res_places("그라넘 보이드 (코퍼스 함선 타일셋) 의 에런트 스펙터") == []
+    assert codex.res_places("") == []
+    ids = [i for i, _ in codex.PLACES]
+    assert len(ids) == len(set(ids))
+
+
+def test_codex_res_count():
+    """자원 드롭표 이름 앞 '3X ' 는 개수 → 줄 설명에 'n개'"""
+    from wf_mastery_sync import codex
+    lines = codex.summarize([_drop("Earth/Cetus (Level 30 - 50 Cetus Bounty), Rotation A", 10.11, "3X Cetus Wisp"),
+                             _drop("Saturn/Annihilation (Conclave), Rotation B", 0.67, "Cetus Wisp")], [])
+    assert lines[0]["c"] == 10.11 and "3개" in lines[0]["x"]
+    assert "x" not in lines[1] or "개" not in lines[1]["x"]
+    assert codex.drop_name("3X Cetus Wisp") == ("cetus wisp", 3) and codex.drop_name("Ferrite") == ("ferrite", 1)
+    assert codex.line("Deep Archimedea Gold Rewards", 17.5)["w"] == "심층 아르키메디아 금 보상"
+    assert codex.line("Temporal Archimedea Legendary Rewards", 1)["k"] == "mission"
+    assert codex.line("Entrati Netracell Coffer (Level 0 - 100)", 17.5) == {"w": "네트라셀 보상 상자", "k": "mission", "c": 17.5}
+    assert codex.line("The Descendia: Infernum 20 Triple Arcane Rewards", 3.7)["w"] == "디센디아 Infernum 20 아케인 보상"
+    assert not codex.res_drop_ok("Saturn/Lunaro (<b>Conclave</b>), Rotation B") and not codex.res_drop_ok("Conclave, Mistral")
+    assert codex.res_drop_ok("Earth/Cervantes (Caches), Rotation B")
+
+
 def test_codex_data_file():
     from wf_mastery_sync import codex, paths
     p, ps = paths.DATA_DIR / "codex.json", paths.DATA_DIR / "codex_src.json"
-    assert p.stat().st_size < 700 * 1024 and ps.stat().st_size < 1536 * 1024
+    assert p.stat().st_size < 800 * 1024 and ps.stat().st_size < 1536 * 1024  # 자원을 넣어 760KB (gzip 126KB)
     d = json.loads(p.read_text(encoding="utf-8"))
     assert len(d["mods"]) >= 1200 and len(d["arcanes"]) >= 160
     ids = {k: {g for g, _ in v} for k, v in d["groups"].items()}
@@ -3483,6 +3520,17 @@ def test_codex_data_file():
     assert len(src["serration"]) == s["ns"]
     assert all(len(r["src"]) <= 5 for r in d["mods"])
     assert codex.GROUPS == d["groups"]
+    # 자원 (2.33.0)
+    assert len(d["res"]) >= 230 and d["places"] == codex.PLACES
+    pl = {i for i, _ in d["places"]}
+    assert all(r["g"] in ids["res"] for r in d["res"]) and all(set(r.get("pl", [])) <= pl for r in d["res"])
+    rb = {r["n"]: r for r in d["res"]}
+    f = rb["Ferrite"]
+    assert f["k"] == "페라이트" and f["pl"] == ["mercury", "earth", "lua", "neptune", "void"] and f["g"] == "basic" and f["s"]
+    assert rb["Nyth"]["pl"] == ["poe"] and rb["Nyth"]["g"] == "gem"
+    assert rb["Nitain Extract"]["src"] and any(x["k"] == "shop" for x in json.loads(ps.read_text(encoding="utf-8")).get("nitain extract", rb["Nitain Extract"]["src"]))
+    assert not any(r["n"].lower().endswith(("fusionbundle", "dogtag")) for r in d["res"])
+    assert len([r for r in d["res"] if r["n"] == "Salvage"]) == 1
 
 
 def test_codex_api():
@@ -3496,6 +3544,8 @@ def test_codex_api():
         try:
             r = _call(base, "tok", "/api/codex")
             assert r["ok"] and len(r["mods"]) > 1000 and len(r["arcanes"]) > 150 and r["groups"]["mods"][0][0] == "warframe"
+            assert len(r["res"]) > 230 and r["places"][0] == ["mercury", "수성"]
+            assert _call(base, "tok", "/api/codex/src?n=ferrite")["src"]
             s = _call(base, "tok", "/api/codex/src?n=serration")
             assert s["ok"] and len(s["src"]) > 5
             assert _call(base, "tok", "/api/codex/src?n=no+such+mod") == {"ok": True, "src": []}

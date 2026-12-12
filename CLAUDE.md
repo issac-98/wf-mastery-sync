@@ -13,7 +13,7 @@
   PC와 같은 비밀번호(또는 게임 닉네임)로 연결해 컬렉션·체크·도감·월드·커뮤니티·알림을 쓴다 (숙제는 2.32.0부터 PC만). 빌드 도구 없음(순수 HTML/JS/CSS).
 - **안드로이드 앱**: `android/` (휴대폰 웹앱을 감싼 WebView 앱, 버전은 따로 — 아래 '안드로이드 앱').
 - **디스코드 봇 '스토커'**: Edge Function `discord-build` (`/빌드`·`/다운로드`·`/월드`) — 아래 '디스코드 봇'.
-- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.32.0), Supabase 설정 **v20** (`supabase/setup.sql` 맨 위),
+- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.33.0), Supabase 설정 **v20** (`supabase/setup.sql` 맨 위),
   안드로이드 1.7.0.
 - UI·주석·커밋 설명은 한국어. 화면 문구는 "~입니다·~됩니다"(2.18.0부터, 사용자가 "~해요"는 AI 같다고 함), 부탁은 "~해 주세요"·"~하세요" 그대로.
   디스코드 봇 `/다운로드` 맨 아래 줄 "문제나 버그가 있으면 양윤석한테 카톡하셈"은 사용자가 정한 문구라 그대로. 컴퓨터를 잘 모르는 친구도 쓰게 선택지는 적게.
@@ -27,7 +27,7 @@ build_exe.bat
 
 :: 따로 할 때
 python -m pip install -r requirements.txt pyinstaller pytest
-python -m pytest -q tests                 :: 전부 통과해야 함 (지금 72개)
+python -m pytest -q tests                 :: 전부 통과해야 함 (지금 74개)
 python -m PyInstaller --noconfirm --clean wf-mastery-sync.spec
 python tools\make_release.py              :: release\wf-mastery-sync-v<버전>-windows.zip + SHA256SUMS.txt
 python tools\build_mobile.py              :: docs\data\*.json (휴대폰용 고정 데이터) — 버전 올릴 때마다
@@ -37,7 +37,7 @@ python tools\build_riven_attrs.py         :: data\riven_attrs.json (리벤 옵�
 python tools\build_honoria.py <export-plus 폴더>  :: data\honoria.json (아너리아) — 새 아너리아가 나오면 (목표 숫자·얻는 법은 위키 보고 NEED·HOW에), 그다음 build_mobile
 python tools\build_mxp.py <export-plus 폴더>      :: data\mxp.json (다음 MR까지: 노드 마스터리·행성 순서·장비 예외·K-드라이브 덱) — 새 노드·장비가 나오면, 그다음 build_mobile
 python tools\build_relics.py <WFCD all json 폴더> <export-plus 폴더>  :: data\relics.json (성유물 보상: 공식 한국어 이름·두캇·마켓 slug·컬렉션 열쇠) — 새 프라임이 나오면
-python tools\build_codex.py <WFCD json 폴더(+all.slim.json)> <export-plus 폴더> [market items.json]  :: data\codex.json·codex_src.json (모드·아케인 도감) — 새 모드·아케인이 나오면, 그다음 build_mobile
+python tools\build_codex.py <WFCD json 폴더(+all.slim.json)> <export-plus 폴더> [market items.json]  :: data\codex.json·codex_src.json (모드·아케인·자원 도감) — 새 모드·아케인·자원이 나오면, 그다음 build_mobile
 python tools\build_worldtext.py <export-plus 폴더> [oracle ko.json]  :: data\worldtext.json (나이트웨이브 과제·아르키메디아 조건 한국어) — 새 시즌·새 조건이 나오면, 그다음 build_mobile
 ```
 
@@ -108,7 +108,7 @@ python tools\build_worldtext.py <export-plus 폴더> [oracle ko.json]  :: data\w
   - 파운더리 제외(엑스칼리버 프라임·라토 프라임·스카나 프라임): PC `library.FOUNDER`·`hide_founder`(설정 `founderOff`) ↔ 휴대폰 `FOUNDER`·`isFounder`·`part(…, raw)`(`wfm.founder`).
     화면·비교 목록에서만 빼고, 올리는 완료 목록·휴대폰용 snapshot 은 그대로
   - 빌드·커뮤니티 탭 나누기: PC `builds.js` `setMode`(`feed.mode`, 서버 `board=-build` → `neq.build`) ↔ 휴대폰 `docs/app.js` `setMode`·`curTab`(`C.mode`, 칩 `data-m`)
-  - 모드·아케인 도감: PC `data/web/codex.js` ↔ 휴대폰 `docs/app.js` (`CX_RARITY`~`cxMeta`: `cxMatch`·`cxSkel`·`cxLoose`·`cxSrcHtml` 글자 그대로 같게), 자료는 둘 다 `data/codex.json`·`codex_src.json`
+  - 모드·아케인·자원 도감: PC `data/web/codex.js` ↔ 휴대폰 `docs/app.js` (`CX_RARITY`~`cxMeta`: `cxMatch`·`cxSkel`·`cxLoose`·`cxSrcHtml`·`cxChipList` 글자 그대로 같게), 자료는 둘 다 `data/codex.json`·`codex_src.json`
   - 확인 방법: 파이썬으로 무작위 경우 수백 개를 만들어 브라우저에서 JS 코드를 그대로 돌려 비교 (알림 600개, 즐겨찾기 593개 모두 같음).
     시각 비교는 서버 시각 ms(1ms 아래 버림)로 해서 파이썬과 JS가 같은 결과를 내게 한다.
 - 커뮤니티에 게임 화면·기록(버그 신고)이 공개되는 건 괜찮다고 함 — 친구끼리만 쓰는 도구.
@@ -351,6 +351,16 @@ python tools\build_worldtext.py <export-plus 폴더> [oracle ko.json]  :: data\w
     보유 여부는 안 셈(사용자가 정함). 시세는 판매 최저가(≈ 랭크 0) — PC `/api/market/prices`(영문 이름), 휴대폰 `market-price?s=<t>`.
   - PC 맨 위 탭 '도감'(`codex.js`, `/api/codex`·`/api/codex/src?n=`), 휴대폰 아래 탭 숙제 자리에 '도감'(상세는 아래 시트).
     휴대폰 숙제 화면·알림 설정 줄은 숨김(설정값 `alerts.chores`·저장 공간 `chores`는 그대로 → PC·예전 버전 영향 없음), `#open=chores` → 컬렉션.
+
+- 2.33.0 (설정 변경 없음) 도감에 자원 — 사용자가 '기본+희귀+오픈월드'(물고기·음악·묶음 상자 빼고)와 '행성별 보기'를 고름:
+  - 후보 = WFCD Resources.json 전부 + Misc.json 의 Resource·Misc (Misc 는 공식 '획득 가능 장소'가 있거나 집정관 샤드만, 한 낱말로 붙은 내부 이름 빼기),
+    같은 이름(튜토리얼용 샐비지 등)은 한국어 이름·장소가 있는 것 하나 + 상점은 모두 모음. 244개 (`codex.res_include`·`res_group`: 일반·레일잭·광석·보석·식물·버섯·지역·집정관 샤드).
+  - 장소 = 게임 공식 한국어 설명의 '획득 가능 장소:' 글(`res_loc`) → `res_places`(`PLACES` 27곳: 행성 17 → 쿠바 요새·자리만·두비리 → 오픈월드 → 레일잭).
+    오픈월드 이름 앞뒤의 행성('지구 내 …', '… (지구)')은 같이 지움(행성 칸에 안 섞이게), 프록시마·레일잭 글은 레일잭만, '보이드 균열'·'그라넘 보이드'는 보이드 아님.
+    장소 글이 없는 52개(집정관 샤드·차용증서 등)는 '전체'에만. 행 `pl`·`s`(장소 글), 화면은 `cxMatch` 의 g 가 장소면 `pl`로 거름, 칩은 `cxChipList`(자원 = `places`).
+  - 드롭표 '3X 이름'은 개수(`drop_name`, 줄 x 에 'n개' — 아케인도 디센디아 '3배 보상'이 새로 잡혀 36개 줄이 늘어남), 콘클레이브 보상은 자원에서 뺌(`res_drop_ok`),
+    심층·템포럴 아르키메디아 보상·네트라셀 상자 장소 이름 고침. 상점 이름 11개 더(채광 상인 등 — 게임 자료에 이름이 없는 것은 하는 일로).
+  - codex.json 760KB(gzip 126KB) — 테스트 한도 800KB 로 올림. 자원은 시세 없음(거래 안 되는 것이 대부분, slug 있으면 보임).
 
 ## 디스코드 봇 (끝남, 봇 이름 '스토커')
 

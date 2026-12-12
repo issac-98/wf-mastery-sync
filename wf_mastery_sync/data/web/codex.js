@@ -1,5 +1,5 @@
 "use strict";
-// 모드·아케인 도감 (2.32.0): 찾아보기 + 얻는 곳(확률) — /api/codex (codex.py, data/codex.json)
+// 모드·아케인·자원 도감 (2.32.0, 자원 2.33.0): 찾아보기 + 얻는 곳(확률) — /api/codex (codex.py, data/codex.json)
 // 찾기·얻는 곳 줄 그리기(cxMatch·cxSrcHtml …)는 휴대폰 docs/app.js 의 도감과 글자 하나까지 같은 코드 (CLAUDE.md '같은 규칙')
 (() => {
   const { api, esc, $, toast } = window.WF;
@@ -12,7 +12,7 @@
   const CX_POL = { mad: "마두라이", vaz: "바자린", nar: "나라몬", zen: "제누릭", una: "우나이루", pen: "펜자가", umb: "움브라", any: "만능" };
   const cxNorm = (s) => String(s || "").toLowerCase().replace(/\s+/g, "");
   function cxMatch(row, q, g, r) {
-    if (g && row.g !== g) return false;
+    if (g && row.g !== g && !(row.pl || []).includes(g)) return false;  // 자원은 g = 장소(행성별 보기)
     if (r && row.r !== r) return false;
     if (!q) return true;
     return cxNorm(row.k).includes(q) || cxNorm(row.n).includes(q);
@@ -31,10 +31,12 @@
     return o;
   }
   function cxLoose(row, sk, g, r) {
-    if (g && row.g !== g) return false;
+    if (g && row.g !== g && !(row.pl || []).includes(g)) return false;  // 자원은 g = 장소(행성별 보기)
     if (r && row.r !== r) return false;
     return sk.length >= 3 && cxSkel(row.k).includes(sk);
   }
+  const CX_KINDS = { mods: "모드", arcanes: "아케인", res: "자원" };
+  const cxChipList = (d, kind) => (kind === "res" ? d.places || [] : d.groups[kind]);  // 자원은 종류 대신 장소 칩
   const cxPct = (c) => (c == null ? "" : `${Number(Number(c).toFixed(2))}%`);
   function cxSrcHtml(x, esc) {
     const names = x.u ? `<details class="cx-u"><summary>이름 보기</summary>${x.u.map(esc).join(", ")}</details>` : "";
@@ -51,7 +53,7 @@
   // ------------------------------------------------------------------ 여기까지 같은 규칙
 
   let D = null;            // /api/codex
-  let kind = "mods";       // mods | arcanes
+  let kind = "mods";       // mods | arcanes | res
   let grp = "", rar = "", q = "", limit = 200, pick = null, seq = 0;
   const full = {};         // 영문 소문자 → 전체 얻는 곳
 
@@ -83,7 +85,8 @@
   function render() {
     if (!D) return;
     $$cx(".cx-kind button").forEach((b) => b.classList.toggle("on", b.dataset.kind === kind));
-    $("#cxChips").innerHTML = [["", "전체"], ...D.groups[kind]].map(([id, name]) =>
+    $("#cxRar").hidden = kind === "res";  // 자원은 희귀도 없음
+    $("#cxChips").innerHTML = [["", "전체"], ...cxChipList(D, kind)].map(([id, name]) =>
       `<button type="button" class="chip${grp === id ? " target on" : ""}" data-cxg="${id}">${esc(name)}</button>`).join("");
     const list = rows();
     $("#cxCount").textContent = `${loose ? "비슷한 이름 " : ""}${list.length.toLocaleString()}개`;
@@ -92,7 +95,7 @@
           <span class="cx-name"><b>${esc(x.k)}</b><span class="cx-rar r-${x.r}">${esc(CX_RARITY[x.r] || "")}</span></span>
           <span class="cx-eff">${esc(x.s || "")}</span></button>`).join("")
         + (list.length > limit ? `<button type="button" class="btn cx-more" data-cxmore>더 보기 (${(list.length - limit).toLocaleString()}개 남음)</button>` : "")
-      : `<div class="cx-none">찾는 ${kind === "mods" ? "모드" : "아케인"}가 없습니다.</div>`;
+      : `<div class="cx-none">찾는 ${CX_KINDS[kind]}${kind === "mods" ? "가" : "이"} 없습니다.</div>`;
     renderDetail();
   }
 
@@ -103,7 +106,7 @@
     const src = full[x.n.toLowerCase()] || x.src;
     box.innerHTML = `<div class="cx-d-head"><h2>${esc(x.k)}</h2><span class="cx-en">${esc(x.n)}</span></div>
       <div class="cx-meta">${esc(cxMeta(x, D.groups[kind]))}</div>
-      ${x.s ? `<p class="cx-s">${esc(x.s)}</p>` : ""}
+      ${x.s ? `<p class="cx-s">${kind === "res" ? "<b>획득 가능 장소</b> " : ""}${esc(x.s)}</p>` : ""}
       <h3>얻는 곳${x.ns ? ` <span class="h-note">${x.ns > 5 && !full[x.n.toLowerCase()] ? "확률 높은 5곳" : `${x.ns}곳`}</span>` : ""}</h3>
       ${src.length ? `<ul class="cx-srcs">${src.map((s) => cxSrcHtml(s, esc)).join("")}</ul>` : ""}
       ${x.h ? `<p class="cx-h">${esc(CX_SPECIAL[x.h] || "")}</p>` : ""}
