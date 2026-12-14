@@ -7474,6 +7474,13 @@
    "en": "Brysko",
    "desc": "전기 카드를 던지고 사냥개 라이카로 적을 모은 뒤 익절 리볼버로 타우 피해",
    "koSource": "게임 공식 한국어 (WFCD i18n)"
+  },
+  {
+   "slot": "warframe",
+   "ko": "엑스칼리버 움브라",
+   "en": "Excalibur Umbra",
+   "desc": "조종하지 않을 때도 스스로 싸우는 움브라 엑스칼리버 (퀘스트 '희생' 보상)",
+   "koSource": "게임 공식 한국어 (WFCD i18n)"
   }
  ]
 }

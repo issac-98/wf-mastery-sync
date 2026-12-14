@@ -18,6 +18,7 @@ from . import mxp, paths, share
 #  예전 버전은 모르는 열쇠라 안 셈. 전체(all·total)는 마스터 완료만
 SLOTS = [("warframe", "워프레임"), ("primary", "주무기"), ("secondary", "보조무기"), ("melee", "근접무기"),
          ("companion", "동반자"), ("companion_weapon", "동반자 무기"), ("archwing", "아크윙"), ("archweapon", "아크윙 총기"), ("archmelee", "아크윙 근접"),
+         ("amp", "앰프"), ("kitgun", "키트건"), ("zaw", "조우"), ("kdrive", "K-드라이브"), ("necramech", "네크라메크"),  # 2.34.0
          ("honoria", "아너리아"), ("node", "노드 해금"), ("steel", "강철의 길")]
 # 마스터 완료가 아닌 칸 (전체 %·비교 '전체'에서 뺌). 노드(2.28.1)는 'node:<태그>'·'steel:<태그>' (mxp.node_keys)
 EXTRA = {"honoria", "node", "steel"}

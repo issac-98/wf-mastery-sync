@@ -2,7 +2,7 @@
 
 계산 규칙 (휴대폰 docs/app.js mxpCalc·mxpAdj40·mxpRec 와 같게 — 한쪽을 바꾸면 다른 쪽도):
 - 장비: 공식 프로필의 장비별 누적 경험치(XPInfo) → 랭크 = floor(√(경험치 / 단위)), 최대 랭크까지.
-  단위 1000(워프레임·동반자·아크윙·K-드라이브·플렉서스·네크라메크)은 랭크당 200, 단위 500(무기·앰프·킷건·자우)은 100.
+  단위 1000(워프레임·동반자·아크윙·K-드라이브·플렉서스·네크라메크)은 랭크당 200, 단위 500(무기·앰프·키트건·조우)은 100.
   랭크 40 장비(쿠바·테넷·코다·파라세시스·네크라메크)의 31~40 은 포르마로 올려서 경험치로 알 수 없음 → 30까지만 세고,
   컬렉션의 '40 찍음' 체크가 있으면 화면에서 더함(adjust40). 자료 data/mxp.json 의 x (tools/build_mxp.py).
 - 노드 해금(스타 차트): 프로필 Missions 의 노드 처음 완료 = 노드 마스터리(정션 1,000), Tier 1(강철의 길)이면 같은 양 한 번 더.
@@ -24,7 +24,7 @@ NO_MASTERY = ("/kavat/khorakavatpowersuit", "/kavat/khoraprimekavatpowersuit")  
 CREWSHIP = "/lotus/types/game/crewship/"  # 플렉서스(defaultharness) 말고는 마스터리 없음
 INTRINSIC_XP = 1500
 INTRINSIC_MAX = 10
-FRAME_SLOTS = {"warframe", "companion", "archwing", "kdrive"}  # 랭크당 200
+FRAME_SLOTS = {"warframe", "companion", "archwing", "kdrive", "necramech"}  # 랭크당 200
 # 얻기는 쉬워도 랭크 올리기 어려운 것 (추천을 따로 묶음) — 휴대폰 MXP_HARD 와 같게
 HARD = {"archwing": "아크윙 미션에서만 경험치", "archweapon": "아크윙 미션에서 경험치 (지상은 아크건 배치기)",
         "archmelee": "아크윙 미션에서만 경험치", "kdrive": "K-드라이브 트릭·레이스로만 경험치"}
@@ -146,15 +146,16 @@ def node_keys(m: dict | None) -> set[str]:
     return out
 
 
-def adjust40(items: dict, flags: dict, max_of: dict) -> int:
-    """'40 찍음' 체크한 랭크 40 무기: 30까지만 센 것에 남은 랭크 × 100 (snapshot.items 의 랭크 기준)"""
+def adjust40(items: dict, flags: dict, max_of: dict, frame_keys=()) -> int:
+    """'40 찍음' 체크한 랭크 40 무기: 30까지만 센 것에 남은 랭크 × 100 (snapshot.items 의 랭크 기준)
+    — frame_keys(네크라메크처럼 FRAME_SLOTS 칸의 열쇠)는 × 200"""
     add = 0
     for key, f in (flags or {}).items():
         if not (f or {}).get("rank40") or max_of.get(key) != 40:
             continue
         it = items.get(key)
         rank = it[1] if isinstance(it, list) and len(it) > 1 and isinstance(it[1], int) else 0
-        add += (40 - min(rank, 30)) * 100
+        add += (40 - min(rank, 30)) * (200 if key in frame_keys else 100)
     return add
 
 

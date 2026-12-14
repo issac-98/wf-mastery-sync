@@ -90,7 +90,8 @@ class Catalog:
             user = _read(paths.user_catalog())
         except (OSError, ValueError):
             user = None
-        if user and user.get("generatedAt", "") >= bundled.get("generatedAt", ""):
+        # 예전 버전이 만든 목록(schema 없음)은 앰프·키트건 등 조립 장비가 없어서 안 씀 (2.34.0)
+        if user and user.get("schema", 1) >= bundled.get("schema", 1) and user.get("generatedAt", "") >= bundled.get("generatedAt", ""):
             if "렐릭" in json.dumps(user.get("acquisition") or {}, ensure_ascii=False):  # 2.28.0 까지 만든 목록 → 게임 표기 '성유물'
                 user["acquisition"] = json.loads(json.dumps(user["acquisition"], ensure_ascii=False).replace("렐릭", "성유물"))
             return cls(user["items"], user.get("generatedAt", ""), "업데이트한 목록", user.get("acquisition"))

@@ -24,7 +24,8 @@
   };
   const FIELDS = ["owned", "primeOwned", "helminth", "rank40"];
   const SLOT_KO = { warframe: "워프레임", primary: "주무기", secondary: "보조무기", melee: "근접무기", companion: "동반자",
-    companion_weapon: "동반자 무기", archwing: "아크윙", archweapon: "아크윙 총기", archmelee: "아크윙 근접", exalted: "익절 무기", honoria: "아너리아",
+    companion_weapon: "동반자 무기", archwing: "아크윙", archweapon: "아크윙 총기", archmelee: "아크윙 근접",
+    amp: "앰프", kitgun: "키트건", zaw: "조우", kdrive: "K-드라이브", necramech: "네크라메크", exalted: "익절 무기", honoria: "아너리아",
     node: "노드 해금", steel: "강철의 길" };
   const GROUP_KO = { melee: "근접 모드", primary: "주무기 모드", secondary: "보조무기(권총) 모드", archgun: "아크건 모드" };
   const MAIN = new Set(["warframe", "primary", "secondary", "melee"]);
@@ -342,7 +343,7 @@
   const MXP_FRAME = ["/lotus/powersuits/", "/lotus/types/sentinels/", "/lotus/types/friendly/pets/",
     "/lotus/types/vehicles/hoverboard/", "/lotus/types/game/crewship/railjack/defaultharness"];
   const MXP_NO = ["/kavat/khorakavatpowersuit", "/kavat/khoraprimekavatpowersuit"];  // 베나리 (순서도 PC default_spec 과 같게)
-  const MXP_FRAME_SLOTS = ["warframe", "companion", "archwing", "kdrive"];
+  const MXP_FRAME_SLOTS = ["warframe", "companion", "archwing", "kdrive", "necramech"];
   const MXP_HARD = { archwing: "아크윙 미션에서만 경험치", archweapon: "아크윙 미션에서 경험치 (지상은 아크건 배치기)",
     archmelee: "아크윙 미션에서만 경험치", kdrive: "K-드라이브 트릭·레이스로만 경험치" };  // PC mxp.HARD
   function mxpSpec(u) {
@@ -391,7 +392,7 @@
       if (!f?.rank40 || !it || it.s === "warframe" || it.s === "exalted" || it.mx !== 40) continue;
       const r = items?.[k];
       const rank = Array.isArray(r) && Number.isInteger(r[1]) ? r[1] : 0;
-      add += (40 - Math.min(rank, 30)) * 100;
+      add += (40 - Math.min(rank, 30)) * (MXP_FRAME_SLOTS.includes(it.s) ? 200 : 100);  // 네크라메크는 200
     }
     return add;
   }
@@ -440,7 +441,7 @@
       }
     };
     for (const it of ITEMS) {
-      if (it.s === "exalted" || isFounder(it)) continue;
+      if (it.s === "exalted" || it.s === "kdrive" || isFounder(it)) continue;  // K-드라이브는 아래 덱 목록으로 (PC 와 같게)
       const f = flagsOf(it.k);
       if (it.s === "warframe") {
         add(it.k, it.ko, "warframe", part(it, "b"), null, !!f.owned, it.b?.ez);
@@ -522,7 +523,7 @@
       ${m.intr.left ? `<p>인트린직 남은 랭크 ${m.intr.left}개 <span class="mxp-gain">+${fmtN(m.intr.xp)}</span> (랭크당 1,500)</p>` : ""}
       ${nt ? `<p class="fine">행성을 누르면 노드마다 봅니다. 초록 = 깬 노드, 초록 '강' = 강철의 길도 깸</p>${nodes}` : ""}
       <p class="fine" style="margin-top:14px">추정치입니다. 공식 프로필의 장비 경험치·노드 완료·인트린직으로 계산합니다. 랭크 40 장비는 '40 찍음'으로 체크한 것만 40으로 세고,
-        킷건·자우·앰프는 도금한 뒤 올린 랭크만 마스터리가 됩니다.</p>`;
+        키트건·조우·앰프는 도금한 뒤 올린 랭크만 마스터리가 됩니다.</p>`;
   }
   // 바로 키티어 물건 → 내 마스터리 (PC server.baro_marks 와 같은 규칙, 이름 맞추기는 data/mastery.json)
   let BARO_U = null;
@@ -584,7 +585,8 @@
   //  같은 닉네임이 열쇠 두 개로 올라왔으면 게임 동기화가 나중인 것만 (PC 와 열쇠가 다를 수 있음)
   //  아너리아(2.27.0)는 'honoria:<id>' 열쇠로 같은 완료 목록에 (예전 버전은 모르는 열쇠라 안 셈). 전체(all·total)는 마스터 완료만
   //  노드(2.28.1)는 'node:<태그>'·'steel:<태그>' (PC mxp.node_keys ↔ stNodeKeys), 전체 %·비교 '전체'에서 뺌 (ST_EXTRA)
-  const ST_SLOTS = ["warframe", "primary", "secondary", "melee", "companion", "companion_weapon", "archwing", "archweapon", "archmelee", "honoria", "node", "steel"];
+  const ST_SLOTS = ["warframe", "primary", "secondary", "melee", "companion", "companion_weapon", "archwing", "archweapon", "archmelee",
+    "amp", "kitgun", "zaw", "kdrive", "necramech", "honoria", "node", "steel"];  // 조립 장비 5칸은 2.34.0 (예전 버전은 안 올림)
   const ST_EXTRA = ["honoria", "node", "steel"];
   function stNodeKeys() {  // 깬 노드 (snapshot.mxp 의 안 깬 노드 nl·sl 로)
     const m = S.data?.snapshot?.mxp;

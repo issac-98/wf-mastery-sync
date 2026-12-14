@@ -7,10 +7,13 @@ from . import mastery, paths
 from .catalog import Catalog
 from .profile import Profile
 
-SLOTS = ("warframe", "primary", "secondary", "melee", "companion", "companion_weapon", "archwing", "archweapon", "archmelee", "exalted")
+# 2.34.0 조립 장비 칸: amp 앰프(프리즘) · kitgun 키트건(약실) · zaw 조우(타격부) · kdrive K-드라이브(덱) · necramech 네크라메크
+SLOTS = ("warframe", "primary", "secondary", "melee", "companion", "companion_weapon", "archwing", "archweapon", "archmelee",
+         "amp", "kitgun", "zaw", "kdrive", "necramech", "exalted")
 WFCD_SLOT = {"Primary": "primary", "Secondary": "secondary", "Melee": "melee", "Warframes": "warframe",
              "Pets": "companion", "Sentinels": "companion", "SentinelWeapons": "companion_weapon",
-             "Archwing": "archwing", "Arch-Gun": "archweapon", "Arch-Melee": "archmelee"}
+             "Archwing": "archwing", "Arch-Gun": "archweapon", "Arch-Melee": "archmelee",
+             "Amps": "amp", "Kitguns": "kitgun", "Zaws": "zaw", "K-Drives": "kdrive", "Necramechs": "necramech"}
 IMAGE_URL = "https://cdn.warframestat.us/img/{}"
 
 
@@ -19,7 +22,7 @@ _exalted: list | None = None
 
 
 def load_curated() -> dict:
-    """워프레임·무기 (items.json) + 동반자·동반자 무기·아크윙·아크윙 총기·근접 (items_extra.json, 공식 한국어 이름)"""
+    """워프레임·무기 (items.json) + 동반자·동반자 무기·아크윙·아크윙 총기·근접·조립 장비 (items_extra.json, 공식 한국어 이름)"""
     global _curated
     if _curated is None:
         data = json.loads((paths.DATA_DIR / "items.json").read_text(encoding="utf-8"))

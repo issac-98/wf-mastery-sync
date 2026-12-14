@@ -11,6 +11,11 @@
     { id: "archwing", name: "아크윙" },
     { id: "archweapon", name: "아크윙 총기" },
     { id: "archmelee", name: "아크윙 근접" },  // 2.27.2부터 게임처럼 따로 (예전엔 archweapon 에 같이)
+    { id: "amp", name: "앰프" },  // 2.34.0 조립 장비 (마스터리는 부품 하나로: 앰프 = 프리즘, 키트건 = 약실, 조우 = 타격부, K-드라이브 = 덱)
+    { id: "kitgun", name: "키트건" },
+    { id: "zaw", name: "조우" },
+    { id: "kdrive", name: "K-드라이브" },
+    { id: "necramech", name: "네크라메크" },
     { id: "exalted", name: "익절 무기" },  // 워프레임 고유 무기 (숙련도 없음)
     { id: "honoria", name: "아너리아" },  // 칭호 체크리스트 (서버 honoria.py, 열쇠 'honoria:<id>')
   ];
@@ -165,7 +170,7 @@
       ${nt ? `<p class="muted small mxp-legend">행성을 누르면 노드마다 봅니다. <span class="mxp-node on">깬 노드<i class="on">강</i></span> = 강철의 길까지 깸 ·
         <span class="mxp-node on">깬 노드<i>강</i></span> = 일반만 · <span class="mxp-node">안 깬 노드<i>강</i></span></p>${nodes}` : ""}
       <p class="muted small">추정치입니다. 공식 프로필의 장비 경험치·노드 완료·인트린직으로 계산합니다. 랭크 40 장비는 '40 찍음'으로 체크한 것만 40으로 세고,
-        킷건·자우·앰프는 도금한 뒤 올린 랭크만 마스터리가 됩니다.</p>`;
+        키트건·조우·앰프는 도금한 뒤 올린 랭크만 마스터리가 됩니다.</p>`;
     $$("#mxpBody [data-mxp-key]").forEach((b) => (b.onclick = () => { hideModals(); openDetail(b.dataset.mxpKey); }));
   }
 

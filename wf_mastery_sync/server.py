@@ -315,7 +315,7 @@ class AppState:
             return w
         by: dict[str, tuple] = {}
         for r in self.view_rows():
-            if r["slot"] == "exalted" or r.get("founder"):
+            if r["slot"] in ("exalted", "kdrive") or r.get("founder"):  # K-드라이브는 아래 kdrive_cands 로 (얻는 법이 mxp.json 에)
                 continue
             ko = r.get("ko") or r["en"]
             parts = [(r["en"], r["base"], ko), (f"{r['en']} Prime", r.get("prime"), f"{ko} 프라임")] if r["slot"] == "warframe"                 else [(r["en"], r, ko)]
@@ -367,7 +367,8 @@ class AppState:
         flags = store.load()
         rows = self.view_rows()
         max_of = {r["key"]: r.get("maxRank") for r in rows if r["slot"] not in ("warframe", "exalted")}
-        out = mxp.summary(snap["mxp"], snap["mr"], mxp.adjust40(snap["items"], flags, max_of))
+        frame_keys = {r["key"] for r in rows if r["slot"] in mxp.FRAME_SLOTS}
+        out = mxp.summary(snap["mxp"], snap["mr"], mxp.adjust40(snap["items"], flags, max_of, frame_keys))
         if not full or not out:
             return out
         code = self.STATUS_CODE

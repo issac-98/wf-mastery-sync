@@ -13,7 +13,7 @@ import re
 
 from . import acquisition
 
-# ---------------------------------------------------------------- 종류 (게임 표기)
+# ---------------------------------------------------------------- 종류 (게임 표기: Shotgun 산탄총, Claws 클로, Zaw 조우, Kitgun 키트건 — 2.34.0)
 
 MOD_TYPES = {"Warframe Mod": "warframe", "Primary Mod": "primary", "Shotgun Mod": "shotgun", "Secondary Mod": "secondary",
              "Melee Mod": "melee", "Stance Mod": "stance", "Companion Mod": "companion", "Archwing Mod": "archwing",
@@ -24,12 +24,12 @@ ARC_TYPES = {"Warframe Arcane": "warframe", "Arcane": "warframe", "Primary Arcan
              "Shotgun Arcane": "primary", "Secondary Arcane": "secondary", "Melee Arcane": "melee",
              "Operator Arcane": "operator", "Amp Arcane": "amp", "Zaw Arcane": "zaw", "Kitgun Arcane": "kitgun"}
 GROUPS = {
-    "mods": [["warframe", "워프레임"], ["primary", "주무기"], ["shotgun", "샷건"], ["secondary", "보조무기"], ["melee", "근접"],
+    "mods": [["warframe", "워프레임"], ["primary", "주무기"], ["shotgun", "산탄총"], ["secondary", "보조무기"], ["melee", "근접"],
              ["stance", "스탠스"], ["companion", "동반자"], ["archwing", "아크윙"], ["archgun", "아크윙 총기"],
              ["archmelee", "아크윙 근접"], ["parazon", "파라존"], ["kdrive", "K-드라이브"], ["necramech", "네크라메크"],
-             ["railjack", "레일잭"], ["plexus", "플렉서스"], ["posture", "자세"], ["peculiar", "특수"], ["tektolyst", "텍톨리스트"]],
+             ["railjack", "레일잭"], ["plexus", "플렉서스"], ["posture", "클로 스탠스"], ["peculiar", "페큘리어"], ["tektolyst", "텍톨리스트 유물"]],
     "arcanes": [["warframe", "워프레임"], ["primary", "주무기"], ["secondary", "보조무기"], ["melee", "근접"],
-                ["operator", "오퍼레이터"], ["amp", "앰프"], ["zaw", "자우"], ["kitgun", "킷건"]],
+                ["operator", "오퍼레이터"], ["amp", "앰프"], ["zaw", "조우"], ["kitgun", "키트건"]],
     "res": [["basic", "일반 자원"], ["railjack", "레일잭 자원"], ["gem", "광석·보석"], ["plant", "식물·버섯"],
             ["region", "지역 자원"], ["shard", "집정관 샤드"]],
 }
@@ -45,7 +45,8 @@ def include(m: dict) -> bool:
     name = m.get("name") or ""
     if m.get("type") not in MOD_TYPES and m.get("type") not in ARC_TYPES:
         return False
-    if not name or re.fullmatch(r"[A-Za-z]+setmod", name, re.I) or "Riven" in name or name.startswith("Flawed "):
+    if not name or re.fullmatch(r"[A-Za-z]+setmod", name, re.I) or "Riven" in name or name.startswith("Flawed ") \
+            or "SampleAntique" in (m.get("uniqueName") or ""):  # 텍톨리스트 유물 자리 채우기(게임에 없음)
         return False
     return "/Beginner/" not in (m.get("uniqueName") or "")
 

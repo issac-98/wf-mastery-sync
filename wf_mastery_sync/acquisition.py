@@ -301,6 +301,8 @@ OVERRIDES = {
     "excalibur prime": ["파운더 팩 전용이라 지금은 얻을 수 없습니다 (거래도 안 됨)."],
     "lato prime": ["파운더 팩 전용이라 지금은 얻을 수 없습니다 (거래도 안 됨)."],
     "skana prime": ["파운더 팩 전용이라 지금은 얻을 수 없습니다 (거래도 안 됨)."],
+    "mote prism": ["퀘스트 '내면의 전쟁'을 마친 뒤 시터스의 퀼(온코)에게서 무료로 받는 연습용 앰프입니다."],
+    "feverspine": ["캠비온 퇴적지 K-드라이브 레이스 보상 (매일 바뀜)."],
     "excalibur umbra": ["퀘스트 '희생' 완료 보상입니다."],
     "skiajati": ["퀘스트 '희생'에서 엑스칼리버 엄브라와 함께 받습니다."],
     "cinta": ["두비리 자유 탐험에서 에니그마(수수께끼 퍼즐)를 풀면 설계도·부품이 나옵니다. 두비리 패러독스 퀘스트를 끝낸 뒤 할 수 있습니다."],
@@ -489,11 +491,12 @@ def build(items: list[dict], drops: list[dict]) -> dict[str, dict]:
             top = ", ".join(s["where"] for s in drop_direct[:3])
             how.append(f"완제품/설계도를 받는 곳: {top}" + (" 외" if len(drop_direct) > 3 else ""))
         farm_kinds = ("mission", "bounty", "enemy", "other")
-        non_relic_parts = [p for p in parts if any(s["kind"] in farm_kinds for s in p["sources"])]
+        farm = lambda p: [s for s in p["sources"] if s["kind"] in farm_kinds and "(콘클레이브)" not in s["where"]]  # noqa: E731  콘클레이브 보상은 요약에서 뺌
+        non_relic_parts = [p for p in parts if farm(p)]
         if non_relic_parts and not is_prime:
             places, notes = [], []
             for p in non_relic_parts:
-                for s in [s for s in p["sources"] if s["kind"] in farm_kinds][:2]:
+                for s in farm(p)[:2]:
                     w, note = s["where"], s.get("note", "")  # 적 설명은 요약 끝에 한 번만
                     w = re.sub(r", 로테이션 \w$", "", w).replace(" (강철의 길)", "")  # 요약에서는 로테이션·난이도를 빼고 한 번만
                     if w not in places:
@@ -505,6 +508,10 @@ def build(items: list[dict], drops: list[dict]) -> dict[str, dict]:
         how += _special(name, bool(offers), it.get("uniqueName", ""))
         if plat:
             how.append(f"또는 마켓에서 완제품 구매: {plat} 플래티넘")
+        if not how:  # 설계도만 상점에서 파는 것 (앰프 프리즘·키트건 약실·K-드라이브 덱 등)
+            for p in parts:
+                for s in [s for s in p["sources"] if s["kind"] == "shop"][:2]:
+                    how.append(f"{s['where'].replace(' (Neutral 등급)', '')}: {p['name']}")
         if not how:
             how.append("드롭 테이블·상점에 없는 방법(퀘스트·이벤트·한정 보상 등)으로 얻습니다. 위키를 확인하세요.")
         out[key] = {"how": how, "parts": parts, "direct": direct}

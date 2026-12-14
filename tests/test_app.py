@@ -2397,6 +2397,70 @@ def test_companions_and_archwing():
     assert A.josa("웜", "을/를") == "을" and A.josa("헬리오스", "을/를") == "를" and A.josa("MOA", "을/를") == "을(를)"
 
 
+def test_modular_gear_collection():
+    """2.34.0 조립 장비 칸: 앰프(프리즘)·키트건(약실)·조우(타격부)·K-드라이브(덱)·네크라메크 + 엑스칼리버 움브라"""
+    from wf_mastery_sync import catalog_update, library, mastery, mxp
+    from wf_mastery_sync.profile import Profile
+    rows = library.build(CAT, None, {})
+    slots = {}
+    for r in rows:
+        slots.setdefault(r["slot"], []).append(r["en"])
+    assert len(slots["amp"]) == 9 and {"Raplak Prism", "Mote Prism", "Sirocco"} <= set(slots["amp"])
+    assert set(slots["kitgun"]) == {"Catchmoon", "Gaze", "Rattleguts", "Tombfinger", "Sporelacer", "Vermisplicer"}
+    assert len(slots["zaw"]) == 11 and {"Balla", "Plague Keewar"} <= set(slots["zaw"]) and "Balla" not in slots["melee"]
+    assert set(slots["kdrive"]) == {"Bad Baby", "Feverspine", "Flatbelly", "Needlenose", "Runway"}
+    assert set(slots["necramech"]) == {"Bonewidow", "Voidrig"} and "Bonewidow" not in slots["warframe"]
+    assert "Excalibur Umbra" in slots["warframe"] and "Sirocco" not in slots["primary"]
+    assert not [r for r in rows if r.get("new")]  # 이름 없는 '신규' 줄로 새지 않음
+    # 프로필의 '<경로>_Primary' 경험치(주무기로 만든 키트건)도 같은 약실로, 큰 쪽
+    gaze = CAT.find("Gaze")
+    assert gaze.slot == "Kitguns" and gaze.masterable and any(u.endswith("_Primary") for u in gaze.unique_names)
+    p = Profile("x", 10, {u.lower(): 0 for u in gaze.unique_names})
+    p.xp[[u.lower() for u in gaze.unique_names if u.endswith("_Primary")][0]] = 450_000
+    row = next(r for r in library.build(CAT, p, {}) if r["en"] == "Gaze")
+    assert row["status"] == "mastered"
+    # 네크라메크: 랭크 40 (31~40 은 포르마) · 랭크당 200, K-드라이브 덱도 200
+    bw, deck = CAT.find("Bonewidow"), CAT.find("Flatbelly")
+    assert (bw.max_rank, bw.xp_unit, deck.xp_unit) == (40, 1000, 1000)
+    assert mastery.judge(bw, 900_000).status == mastery.CHECK_RANK40
+    assert {"necramech", "kdrive"} <= mxp.FRAME_SLOTS
+    items = {"bonewidow": ["c", 30], "kuva hind": ["c", 30]}
+    flags = {"bonewidow": {"rank40": True}, "kuva hind": {"rank40": True}}
+    assert mxp.adjust40(items, flags, {"bonewidow": 40, "kuva hind": 40}, {"bonewidow"}) == 2000 + 1000
+    assert catalog_update.gear_kind("Misc", {"uniqueName": "/Lotus/Weapons/Sentients/OperatorAmplifiers/Set1/Grip/SentAmpSet1GripPartA",
+                                             "type": "Amp"}) is None  # 앰프 손잡이·받침대는 마스터리 없음
+    how = lambda n: " / ".join(CAT.how_to_get(n)["how"])  # noqa: E731
+    assert "퀼 상점" in how("Raplak Prism") and "콘클레이브" not in how("Balla") and "레이스" in how("Feverspine")
+
+
+def test_old_user_catalog_without_gear():
+    """2.34.0: 예전 버전이 [목록 업데이트]로 만든 목록(schema 없음, 조립 장비 없음)은 더 새것이어도 안 씀"""
+    from wf_mastery_sync import paths
+    from wf_mastery_sync.catalog import Catalog
+    data = json.loads(paths.BUNDLED_CATALOG.read_text(encoding="utf-8"))
+    assert data["schema"] >= 2
+    data["generatedAt"] = "9999-01-01"
+    with TempAppData():
+        paths.user_catalog().parent.mkdir(parents=True, exist_ok=True)
+        paths.user_catalog().write_text(json.dumps({**data, "schema": 1}, ensure_ascii=False), encoding="utf-8")
+        assert Catalog.load().source == "내장 목록"
+        paths.user_catalog().write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        assert Catalog.load().source == "업데이트한 목록"
+
+
+def test_codex_group_names():
+    """2.34.0 도감 분류 = 게임 표기, 텍톨리스트 유물 자리 채우기 줄은 뺌"""
+    from wf_mastery_sync import codex
+    d = json.loads((ROOT / "wf_mastery_sync" / "data" / "codex.json").read_text(encoding="utf-8"))
+    names = {g: n for kind in d["groups"].values() for g, n in kind}
+    assert d["groups"] == codex.GROUPS
+    assert dict(d["groups"]["mods"])["posture"] == "클로 스탠스" and dict(d["groups"]["mods"])["shotgun"] == "산탄총"
+    assert dict(d["groups"]["arcanes"])["zaw"] == "조우" and dict(d["groups"]["arcanes"])["kitgun"] == "키트건"
+    assert "자세" not in names.values() and "특수" not in names.values()
+    assert not [m for m in d["mods"] if "Sampleantique" in m["n"]]
+    assert not codex.include({"name": "Sampleantiqueupgrade", "type": "Tektolyst Artifact Mod",
+                              "uniqueName": "/Lotus/Upgrades/Mods/Antiques/SampleAntiqueUpgrade"})
+
 def test_exalted_weapons():
     """익절 무기 탭: 숙련도 없음, 워프레임 ↔ 고유 무기 바로 가기, 모드 종류, 휴대폰 스냅숏에는 안 넣음"""
     from wf_mastery_sync import library

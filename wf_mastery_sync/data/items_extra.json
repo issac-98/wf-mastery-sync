@@ -960,6 +960,336 @@
 "wtype": "MOA 무기",
 "mr": 0,
 "koSource": "게임 공식"
+},
+{
+"slot": "amp",
+"ko": "그란무 프리즘",
+"en": "Granmu Prism",
+"category": "일반",
+"family": "기본",
+"wtype": "센티언트",
+"mr": 0,
+"koSource": "게임 공식 한국어 (WFCD i18n)"
+},
+{
+"slot": "amp",
+"ko": "라플라크 프리즘",
+"en": "Raplak Prism",
+"category": "일반",
+"family": "기본",
+"wtype": "센티언트",
+"mr": 0,
+"koSource": "게임 공식 한국어 (WFCD i18n)"
+},
+{
+"slot": "amp",
+"ko": "란 프리즘",
+"en": "Rahn Prism",
+"category": "일반",
+"family": "기본",
+"wtype": "센티언트",
+"mr": 0,
+"koSource": "게임 공식 한국어 (WFCD i18n)"
+},
+{
+"slot": "amp",
+"ko": "레가 프리즘",
+"en": "Lega Prism",
+"category": "일반",
+"family": "기본",
+"wtype": "코퍼스",
+"mr": 0,
+"koSource": "게임 공식 한국어 (WFCD i18n)"
+},
+{
+"slot": "amp",
+"ko": "모트 프리즘",
+"en": "Mote Prism",
+"category": "일반",
+"family": "기본",
+"wtype": "연습용",
+"mr": 0,
+"koSource": "게임 공식 한국어 (WFCD i18n)"
+},
+{
+"slot": "amp",
+"ko": "슈와크 프리즘",
+"en": "Shwaak Prism",
+"category": "일반",
+"family": "기본",
+"wtype": "센티언트",
+"mr": 0,
+"koSource": "게임 공식 한국어 (WFCD i18n)"
+},
+{
+"slot": "amp",
+"ko": "시로코",
+"en": "Sirocco",
+"category": "일반",
+"family": "기본",
+"wtype": "드리프터",
+"mr": 0,
+"koSource": "게임 공식 한국어 (WFCD i18n)"
+},
+{
+"slot": "amp",
+"ko": "캔틱 프리즘",
+"en": "Cantic Prism",
+"category": "일반",
+"family": "기본",
+"wtype": "코퍼스",
+"mr": 0,
+"koSource": "게임 공식 한국어 (WFCD i18n)"
+},
+{
+"slot": "amp",
+"ko": "클라모라 프리즘",
+"en": "Klamora Prism",
+"category": "일반",
+"family": "기본",
+"wtype": "코퍼스",
+"mr": 0,
+"koSource": "게임 공식 한국어 (WFCD i18n)"
+},
+{
+"slot": "kitgun",
+"ko": "게이즈",
+"en": "Gaze",
+"category": "일반",
+"family": "기본",
+"wtype": "솔라리스",
+"mr": 0,
+"koSource": "게임 공식 한국어 (WFCD i18n)"
+},
+{
+"slot": "kitgun",
+"ko": "래틀것",
+"en": "Rattleguts",
+"category": "일반",
+"family": "기본",
+"wtype": "솔라리스",
+"mr": 0,
+"koSource": "게임 공식 한국어 (WFCD i18n)"
+},
+{
+"slot": "kitgun",
+"ko": "버미스플라이서",
+"en": "Vermisplicer",
+"category": "일반",
+"family": "기본",
+"wtype": "감염체",
+"mr": 0,
+"koSource": "게임 공식 한국어 (WFCD i18n)"
+},
+{
+"slot": "kitgun",
+"ko": "스포어레이서",
+"en": "Sporelacer",
+"category": "일반",
+"family": "기본",
+"wtype": "감염체",
+"mr": 0,
+"koSource": "게임 공식 한국어 (WFCD i18n)"
+},
+{
+"slot": "kitgun",
+"ko": "캐치문",
+"en": "Catchmoon",
+"category": "일반",
+"family": "기본",
+"wtype": "솔라리스",
+"mr": 0,
+"koSource": "게임 공식 한국어 (WFCD i18n)"
+},
+{
+"slot": "kitgun",
+"ko": "툼핑거",
+"en": "Tombfinger",
+"category": "일반",
+"family": "기본",
+"wtype": "솔라리스",
+"mr": 0,
+"koSource": "게임 공식 한국어 (WFCD i18n)"
+},
+{
+"slot": "zaw",
+"ko": "데흐탓",
+"en": "Dehtat",
+"category": "일반",
+"family": "기본",
+"wtype": "오스트론",
+"mr": 0,
+"koSource": "게임 공식 한국어 (WFCD i18n)"
+},
+{
+"slot": "zaw",
+"ko": "도크람",
+"en": "Dokrahm",
+"category": "일반",
+"family": "기본",
+"wtype": "오스트론",
+"mr": 0,
+"koSource": "게임 공식 한국어 (WFCD i18n)"
+},
+{
+"slot": "zaw",
+"ko": "랍비",
+"en": "Rabvee",
+"category": "일반",
+"family": "기본",
+"wtype": "오스트론",
+"mr": 0,
+"koSource": "게임 공식 한국어 (WFCD i18n)"
+},
+{
+"slot": "zaw",
+"ko": "메완",
+"en": "Mewan",
+"category": "일반",
+"family": "기본",
+"wtype": "오스트론",
+"mr": 0,
+"koSource": "게임 공식 한국어 (WFCD i18n)"
+},
+{
+"slot": "zaw",
+"ko": "발라",
+"en": "Balla",
+"category": "일반",
+"family": "기본",
+"wtype": "오스트론",
+"mr": 0,
+"koSource": "게임 공식 한국어 (WFCD i18n)"
+},
+{
+"slot": "zaw",
+"ko": "셉판",
+"en": "Sepfahn",
+"category": "일반",
+"family": "기본",
+"wtype": "오스트론",
+"mr": 0,
+"koSource": "게임 공식 한국어 (WFCD i18n)"
+},
+{
+"slot": "zaw",
+"ko": "시아트",
+"en": "Cyath",
+"category": "일반",
+"family": "기본",
+"wtype": "오스트론",
+"mr": 0,
+"koSource": "게임 공식 한국어 (WFCD i18n)"
+},
+{
+"slot": "zaw",
+"ko": "울타",
+"en": "Ooltha",
+"category": "일반",
+"family": "기본",
+"wtype": "오스트론",
+"mr": 0,
+"koSource": "게임 공식 한국어 (WFCD i18n)"
+},
+{
+"slot": "zaw",
+"ko": "크론쉬",
+"en": "Kronsh",
+"category": "일반",
+"family": "기본",
+"wtype": "오스트론",
+"mr": 0,
+"koSource": "게임 공식 한국어 (WFCD i18n)"
+},
+{
+"slot": "zaw",
+"ko": "플레이그 크리파스",
+"en": "Plague Kripath",
+"category": "일반",
+"family": "기본",
+"wtype": "감염체",
+"mr": 0,
+"koSource": "게임 공식 한국어 (WFCD i18n)"
+},
+{
+"slot": "zaw",
+"ko": "플레이그 키워",
+"en": "Plague Keewar",
+"category": "일반",
+"family": "기본",
+"wtype": "감염체",
+"mr": 0,
+"koSource": "게임 공식 한국어 (WFCD i18n)"
+},
+{
+"slot": "kdrive",
+"ko": "니들노즈",
+"en": "Needlenose",
+"category": "일반",
+"family": "기본",
+"wtype": "덱",
+"mr": 0,
+"koSource": "게임 공식 한국어 (WFCD i18n)"
+},
+{
+"slot": "kdrive",
+"ko": "런웨이",
+"en": "Runway",
+"category": "일반",
+"family": "기본",
+"wtype": "덱",
+"mr": 0,
+"koSource": "게임 공식 한국어 (WFCD i18n)"
+},
+{
+"slot": "kdrive",
+"ko": "배드 베이비",
+"en": "Bad Baby",
+"category": "일반",
+"family": "기본",
+"wtype": "덱",
+"mr": 0,
+"koSource": "게임 공식 한국어 (WFCD i18n)"
+},
+{
+"slot": "kdrive",
+"ko": "플랫벨리",
+"en": "Flatbelly",
+"category": "일반",
+"family": "기본",
+"wtype": "덱",
+"mr": 0,
+"koSource": "게임 공식 한국어 (WFCD i18n)"
+},
+{
+"slot": "kdrive",
+"ko": "피버스파인",
+"en": "Feverspine",
+"category": "일반",
+"family": "기본",
+"wtype": "덱",
+"mr": 0,
+"koSource": "게임 공식 한국어 (WFCD i18n)"
+},
+{
+"slot": "necramech",
+"ko": "보이드리그",
+"en": "Voidrig",
+"category": "일반",
+"family": "기본",
+"wtype": "네크라메크",
+"mr": 0,
+"koSource": "게임 공식 한국어 (WFCD i18n)"
+},
+{
+"slot": "necramech",
+"ko": "본위도우",
+"en": "Bonewidow",
+"category": "일반",
+"family": "기본",
+"wtype": "네크라메크",
+"mr": 0,
+"koSource": "게임 공식 한국어 (WFCD i18n)"
 }
 ]
 }

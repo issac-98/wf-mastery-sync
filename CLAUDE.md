@@ -13,7 +13,7 @@
   PC와 같은 비밀번호(또는 게임 닉네임)로 연결해 컬렉션·체크·도감·월드·커뮤니티·알림을 쓴다 (숙제는 2.32.0부터 PC만). 빌드 도구 없음(순수 HTML/JS/CSS).
 - **안드로이드 앱**: `android/` (휴대폰 웹앱을 감싼 WebView 앱, 버전은 따로 — 아래 '안드로이드 앱').
 - **디스코드 봇 '스토커'**: Edge Function `discord-build` (`/빌드`·`/다운로드`·`/월드`) — 아래 '디스코드 봇'.
-- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.33.1), Supabase 설정 **v20** (`supabase/setup.sql` 맨 위),
+- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.34.0), Supabase 설정 **v20** (`supabase/setup.sql` 맨 위),
   안드로이드 1.7.0.
 - UI·주석·커밋 설명은 한국어. 화면 문구는 "~입니다·~됩니다"(2.18.0부터, 사용자가 "~해요"는 AI 같다고 함), 부탁은 "~해 주세요"·"~하세요" 그대로.
   디스코드 봇 `/다운로드` 맨 아래 줄 "문제나 버그가 있으면 양윤석한테 카톡하셈"은 사용자가 정한 문구라 그대로. 컴퓨터를 잘 모르는 친구도 쓰게 선택지는 적게.
@@ -27,7 +27,7 @@ build_exe.bat
 
 :: 따로 할 때
 python -m pip install -r requirements.txt pyinstaller pytest
-python -m pytest -q tests                 :: 전부 통과해야 함 (지금 74개)
+python -m pytest -q tests                 :: 전부 통과해야 함 (지금 77개)
 python -m PyInstaller --noconfirm --clean wf-mastery-sync.spec
 python tools\make_release.py              :: release\wf-mastery-sync-v<버전>-windows.zip + SHA256SUMS.txt
 python tools\build_mobile.py              :: docs\data\*.json (휴대폰용 고정 데이터) — 버전 올릴 때마다
@@ -39,6 +39,7 @@ python tools\build_mxp.py <export-plus 폴더>      :: data\mxp.json (다음 MR�
 python tools\build_relics.py <WFCD all json 폴더> <export-plus 폴더>  :: data\relics.json (성유물 보상: 공식 한국어 이름·두캇·마켓 slug·컬렉션 열쇠) — 새 프라임이 나오면
 python tools\build_codex.py <WFCD json 폴더(+all.slim.json)> <export-plus 폴더> [market items.json]  :: data\codex.json·codex_src.json (모드·아케인·자원 도감) — 새 모드·아케인·자원이 나오면, 그다음 build_mobile
 python tools\build_worldtext.py <export-plus 폴더> [oracle ko.json]  :: data\worldtext.json (나이트웨이브 과제·아르키메디아 조건 한국어) — 새 시즌·새 조건이 나오면, 그다음 build_mobile
+python tools\build_items_gear.py <WFCD json 폴더>  :: items_extra.json 의 조립 장비 줄(앰프·키트건·조우·K-드라이브·네크라메크) — 새 프리즘·약실·덱이 나오면 (build_catalog 도), 그다음 build_mobile
 ```
 
 - 이 PC: 파이썬 3.12를 사용자 계정에 설치(winget, 2026-12-02), 가상환경 `.venv` (`.venv\Scripts\python.exe`). Node·JDK·안드로이드 SDK 없음.
@@ -372,6 +373,21 @@ python tools\build_worldtext.py <export-plus 폴더> [oracle ko.json]  :: data\w
     Rifle 로 적고, 탄약 효율 `reverse`가 새로 True 라 `SHOW_REVERSED`와 겹침 + 물리 리벤 값 0.0133→0.02 확인 전). 새 적(섬프·클로톨리스트 등) 이름은 영어.
   - export-plus 가 45 로 나오면: build_exalted(코어크래커)·build_relics(쿨레르보 프라임 부품)·build_mxp(새 노드)·build_honoria·build_items_extra·build_worldtext·
     build_acq_data·build_codex(새 상점·적 한국어) 다시.
+
+- 2.34.0 (설정 변경 없음) 컬렉션 조립 장비 칸 + 도감 분류 이름 — 사용자가 '앰프가 없다'고 함, 빠진 것 전부 넣기로 정함:
+  - 칸 `amp` 앰프 9(프리즘 8 + 드리프터 시로코) · `kitgun` 키트건 6(약실, 감염체 2 포함) · `zaw` 조우 11(타격부) · `kdrive` K-드라이브 5(덱) ·
+    `necramech` 네크라메크 2 + 워프레임 엑스칼리버 움브라. 마스터리는 부품 하나로 셈 — 어느 것이 그 부품인지 `catalog_update.gear_kind`
+    (카탈로그 slot `Amps`·`Kitguns`·`Zaws`·`K-Drives`·`Necramechs` → `library.WFCD_SLOT`). 프리즘·감염체 약실은 WFCD 가 마스터리 없음으로 적어서 켬,
+    프로필에 `<경로>_Primary` 경험치(주무기로 만든 키트건 등)가 따로 있어 같은 이름 줄로 하나 더(`PRIMARY_TWIN`, 큰 쪽).
+    네크라메크 = 랭크 40·단위 1000(31~40 포르마, '40 찍음'), `mxp.FRAME_SLOTS`·휴대폰 `MXP_FRAME_SLOTS`에 necramech, `adjust40(…, frame_keys)` ×200.
+    '다음 MR까지' 추천에서 컬렉션 K-드라이브 줄은 빼고 예전처럼 `kdrive_cands`(mxp.json k)만.
+  - 카탈로그 `schema: 2` — 예전 버전이 [목록 업데이트]로 만든 목록(schema 없음)은 더 새것이어도 `Catalog.load`가 안 씀.
+    예전 버전이 새 목록을 읽어도 모르는 slot 이라 무시. 줄은 `tools/build_items_gear.py`(WFCD i18n 한국어) → items_extra.json.
+  - 얻는 법: 설계도만 상점에서 파는 것은 'OO 상점: 설계도'(`(Neutral 등급)` 지움), 조우 부품 파밍의 콘클레이브 줄 뺌, 모트 프리즘·피버스파인은 OVERRIDES.
+  - 친구 통계 칸도 5개 더(`stats.SLOTS`·`ST_SLOTS`) — 예전 버전·예전 게임 기록은 이 열쇠가 없어서 0 (휴대폰 '동기화 전').
+    빌드 글은 안 됨(`buildable`이 칸 이름표에 없는 slot 은 뺌).
+  - 도감 분류 = 게임 표기: Shotgun 산탄총 · Posture(동반자 발톱 스탠스) 클로 스탠스 · Peculiar 페큘리어 · Tektolyst Artifact 텍톨리스트 유물 ·
+    아케인 Zaw 조우 · Kitgun 키트건. 자리 채우기 `Sampleantiqueupgrade` 뺌. '퍼시스턴트 퍼스처'는 게임 공식 표기 그대로.
 
 ## 디스코드 봇 (끝남, 봇 이름 '스토커')
 
