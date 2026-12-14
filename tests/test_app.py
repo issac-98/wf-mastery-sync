@@ -3620,6 +3620,22 @@ def test_codex_api():
             httpd.shutdown()
 
 
+def _cx_block(path):
+    lines = [ln.strip() for ln in path.read_text(encoding="utf-8").splitlines()]
+    start = next(i for i, ln in enumerate(lines) if ln.startswith("const CX_RARITY"))
+    end = next(i for i, ln in enumerate(lines) if ln.startswith("function cxMeta"))
+    return "\n".join(lines[start:end])
+
+
+def test_codex_rules_same_pc_phone():
+    """도감 찾기 코드(CX_RARITY ~ cxMeta 앞): PC codex.js ↔ 휴대폰 app.js 글자 그대로 같음, 효과로 찾기(cxEff)도 들어 있음"""
+    pc = _cx_block(ROOT / "wf_mastery_sync" / "data" / "web" / "codex.js")
+    phone = _cx_block(ROOT / "docs" / "app.js")
+    assert pc == phone
+    for name in ("function cxMatch", "function cxEff", "function cxLoose", "function cxSrcHtml"):
+        assert name in pc
+
+
 # ---------------------------------------------------------------- 성유물 추천 · 강철의 길 상점 (2.35.0)
 _RP_RELICS = {"errors": [], "relics": {
     "Axi": {"V10": {"vaulted": False, "rare1": "Venka Prime Gauntlet", "uncommon1": "Valkyr Prime Systems", "uncommon2": "Forma Blueprint",

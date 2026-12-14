@@ -17,6 +17,14 @@
     if (!q) return true;
     return cxNorm(row.k).includes(q) || cxNorm(row.n).includes(q);
   }
+  // 효과로 찾기 (모드·아케인): 띄어 쓴 낱말이 모두 효과 글에 있으면 ('위력', '근접 치명타') — 이름으로 맞은 것 뒤에 붙임
+  const cxWords = (s) => String(s || "").toLowerCase().split(/\s+/).filter(Boolean);
+  function cxEff(row, words, g, r) {
+    if (g && row.g !== g) return false;
+    if (r && row.r !== r) return false;
+    const s = cxNorm(row.s);
+    return words.length > 0 && words.every((w) => s.includes(w));
+  }
   // 한글 자음 뼈대 (소리 없는 ㅇ 빼고): '세레이션'·'서레이션', '챔버'·'체임버'가 같아짐. 정확히 맞는 것이 없을 때만 씀 ('비슷한 이름')
   const CX_CHO = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ", CX_JONG = " ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊㅋㅌㅍㅎ";
   function cxSkel(s) {
@@ -71,12 +79,14 @@
     render();
   }
 
-  let loose = false;  // 정확히 맞는 것이 없어서 비슷한 이름을 보여 주는 중
+  let loose = false, effN = 0;  // 정확히 맞는 것이 없어서 비슷한 이름을 보여 주는 중 / 효과로 찾은 수
   function rows() {
-    const qq = cxNorm(q);
+    const qq = cxNorm(q), words = cxWords(q);
     const exact = D[kind].filter((x) => cxMatch(x, qq, grp, rar));
+    const eff = !qq || kind === "res" ? [] : D[kind].filter((x) => !exact.includes(x) && cxEff(x, words, grp, rar));
     loose = false;
-    if (exact.length || !qq) return exact;
+    effN = eff.length;
+    if (exact.length || eff.length || !qq) return exact.concat(eff);
     const sk = cxSkel(qq), near = D[kind].filter((x) => cxLoose(x, sk, grp, rar));
     loose = near.length > 0;
     return near;
@@ -86,10 +96,11 @@
     if (!D) return;
     $$cx(".cx-kind button").forEach((b) => b.classList.toggle("on", b.dataset.kind === kind));
     $("#cxRar").hidden = kind === "res";  // 자원은 희귀도 없음
+    $("#cxQ").placeholder = kind === "res" ? "이름으로 찾기 (한글·영문)" : "이름·효과로 찾기 (예: 위력, 근접 치명타)";
     $("#cxChips").innerHTML = [["", "전체"], ...cxChipList(D, kind)].map(([id, name]) =>
       `<button type="button" class="chip${grp === id ? " target on" : ""}" data-cxg="${id}">${esc(name)}</button>`).join("");
     const list = rows();
-    $("#cxCount").textContent = `${loose ? "비슷한 이름 " : ""}${list.length.toLocaleString()}개`;
+    $("#cxCount").textContent = `${loose ? "비슷한 이름 " : ""}${list.length.toLocaleString()}개${effN ? ` (효과로 찾은 것 ${effN.toLocaleString()}개)` : ""}`;
     $("#cxList").innerHTML = list.length
       ? list.slice(0, limit).map((x) => `<button type="button" class="cx-row${pick === x ? " on" : ""}" data-cxn="${esc(x.n)}">
           <span class="cx-name"><b>${esc(x.k)}</b><span class="cx-rar r-${x.r}">${esc(CX_RARITY[x.r] || "")}</span></span>

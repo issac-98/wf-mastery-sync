@@ -1180,6 +1180,14 @@
     if (!q) return true;
     return cxNorm(row.k).includes(q) || cxNorm(row.n).includes(q);
   }
+  // 효과로 찾기 (모드·아케인): 띄어 쓴 낱말이 모두 효과 글에 있으면 ('위력', '근접 치명타') — 이름으로 맞은 것 뒤에 붙임
+  const cxWords = (s) => String(s || "").toLowerCase().split(/\s+/).filter(Boolean);
+  function cxEff(row, words, g, r) {
+    if (g && row.g !== g) return false;
+    if (r && row.r !== r) return false;
+    const s = cxNorm(row.s);
+    return words.length > 0 && words.every((w) => s.includes(w));
+  }
   // 한글 자음 뼈대 (소리 없는 ㅇ 빼고): '세레이션'·'서레이션', '챔버'·'체임버'가 같아짐. 정확히 맞는 것이 없을 때만 씀 ('비슷한 이름')
   const CX_CHO = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ", CX_JONG = " ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊㅋㅌㅍㅎ";
   function cxSkel(s) {
@@ -1228,16 +1236,19 @@
     }
     $$("#view-codex [data-cxkind]").forEach((b) => b.classList.toggle("on", b.dataset.cxkind === CX.kind));
     $("#cxRar").hidden = CX.kind === "res";  // 자원은 희귀도 없음
+    $("#cxQ").placeholder = CX.kind === "res" ? "이름으로 찾기 (한글·영문)" : "이름·효과로 찾기 (예: 위력, 근접 치명타)";
     $("#cxChips").innerHTML = [["", "전체"], ...cxChipList(CX.d, CX.kind)].map(([id, name]) =>
       `<button type="button" class="${CX.g === id ? "on" : ""}" data-cxg="${id}">${esc(name)}</button>`).join("");
-    const q = cxNorm(CX.q);
+    const q = cxNorm(CX.q), words = cxWords(CX.q);
     let list = CX.d[CX.kind].filter((x) => cxMatch(x, q, CX.g, CX.r)), loose = false;
+    const eff = !q || CX.kind === "res" ? [] : CX.d[CX.kind].filter((x) => !list.includes(x) && cxEff(x, words, CX.g, CX.r));
+    list = list.concat(eff);  // 이름으로 맞은 것 먼저, 그다음 효과로 찾은 것 (PC codex.js rows 와 같게)
     if (!list.length && q) {  // 정확히 맞는 것이 없으면 비슷한 이름 (PC codex.js rows 와 같게)
       const sk = cxSkel(q);
       list = CX.d[CX.kind].filter((x) => cxLoose(x, sk, CX.g, CX.r));
       loose = list.length > 0;
     }
-    $("#cxCount").textContent = `${loose ? "비슷한 이름 " : ""}${list.length.toLocaleString()}개`;
+    $("#cxCount").textContent = `${loose ? "비슷한 이름 " : ""}${list.length.toLocaleString()}개${eff.length ? ` (효과로 찾은 것 ${eff.length.toLocaleString()}개)` : ""}`;
     $("#cxList").innerHTML = list.length
       ? list.slice(0, CX.limit).map((x) => `<button type="button" class="cx-row" data-cxn="${esc(x.n)}">
           <span class="cx-name"><b>${esc(x.k)}</b><span class="cx-rar r-${x.r}">${esc(CX_RARITY[x.r] || "")}</span></span>

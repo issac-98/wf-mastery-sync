@@ -13,7 +13,7 @@
   PC와 같은 비밀번호(또는 게임 닉네임)로 연결해 컬렉션·체크·도감·월드·커뮤니티·알림을 쓴다 (숙제는 2.32.0부터 PC만). 빌드 도구 없음(순수 HTML/JS/CSS).
 - **안드로이드 앱**: `android/` (휴대폰 웹앱을 감싼 WebView 앱, 버전은 따로 — 아래 '안드로이드 앱').
 - **디스코드 봇 '스토커'**: Edge Function `discord-build` (`/빌드`·`/다운로드`·`/월드`) — 아래 '디스코드 봇'.
-- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.35.0), Supabase 설정 **v20** (`supabase/setup.sql` 맨 위),
+- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.35.1), Supabase 설정 **v20** (`supabase/setup.sql` 맨 위),
   안드로이드 1.7.0.
 - UI·주석·커밋 설명은 한국어. 화면 문구는 "~입니다·~됩니다"(2.18.0부터, 사용자가 "~해요"는 AI 같다고 함), 부탁은 "~해 주세요"·"~하세요" 그대로.
   디스코드 봇 `/다운로드` 맨 아래 줄 "문제나 버그가 있으면 양윤석한테 카톡하셈"은 사용자가 정한 문구라 그대로. 컴퓨터를 잘 모르는 친구도 쓰게 선택지는 적게.
@@ -27,7 +27,7 @@ build_exe.bat
 
 :: 따로 할 때
 python -m pip install -r requirements.txt pyinstaller pytest
-python -m pytest -q tests                 :: 전부 통과해야 함 (지금 80개)
+python -m pytest -q tests                 :: 전부 통과해야 함 (지금 81개)
 python -m PyInstaller --noconfirm --clean wf-mastery-sync.spec
 python tools\make_release.py              :: release\wf-mastery-sync-v<버전>-windows.zip + SHA256SUMS.txt
 python tools\build_mobile.py              :: docs\data\*.json (휴대폰용 고정 데이터) — 버전 올릴 때마다
@@ -113,7 +113,7 @@ python tools\build_items_gear.py <WFCD json 폴더>  :: items_extra.json 의 조
   - 빌드·커뮤니티 탭 나누기: PC `builds.js` `setMode`(`feed.mode`, 서버 `board=-build` → `neq.build`) ↔ 휴대폰 `docs/app.js` `setMode`·`curTab`(`C.mode`, 칩 `data-m`)
   - 성유물 추천·테신 주간 품목: PC `extra.js` ↔ 휴대폰 `docs/app.js`의 `// ---- 성유물 추천·테신 시작`~`끝` 블록(`RP_TIERS`·`rpPicks`·`rpPlat`·`TESHIN`·`tsWeek`)
     글자 그대로 같게 (테스트 `test_relicpicks_rules_same_pc_phone`이 비교), 부품 한국어 = PC `data/relics.json` = 휴대폰 `docs/data/relics.json`(build_mobile)
-  - 모드·아케인·자원 도감: PC `data/web/codex.js` ↔ 휴대폰 `docs/app.js` (`CX_RARITY`~`cxMeta`: `cxMatch`·`cxSkel`·`cxLoose`·`cxSrcHtml`·`cxChipList` 글자 그대로 같게), 자료는 둘 다 `data/codex.json`·`codex_src.json`
+  - 모드·아케인·자원 도감: PC `data/web/codex.js` ↔ 휴대폰 `docs/app.js` (`CX_RARITY`~`cxMeta`: `cxMatch`·`cxEff`·`cxSkel`·`cxLoose`·`cxSrcHtml`·`cxChipList` 글자 그대로 같게, 테스트 `test_codex_rules_same_pc_phone`), 자료는 둘 다 `data/codex.json`·`codex_src.json`
   - 확인 방법: 파이썬으로 무작위 경우 수백 개를 만들어 브라우저에서 JS 코드를 그대로 돌려 비교 (알림 600개, 즐겨찾기 593개 모두 같음).
     시각 비교는 서버 시각 ms(1ms 아래 버림)로 해서 파이썬과 JS가 같은 결과를 내게 한다.
 - 커뮤니티에 게임 화면·기록(버그 신고)이 공개되는 건 괜찮다고 함 — 친구끼리만 쓰는 도구.
@@ -401,6 +401,9 @@ python tools\build_items_gear.py <WFCD json 폴더>  :: items_extra.json 의 조
     가진 성유물은 공식 자료가 없어서 모름. 쿨레르보 프라임처럼 WFInfo 에 아직 없는 새 성유물은 안 보임.
   - 테신: WFCD worldstate-parser 와 같은 계산(2020-11-16 00:00 UTC 부터 7일마다, 8개 순환), 이름은 export-plus dict.ko ('소총 리벤 모드' 등). 서버·함수 변경 없음.
   - 디스코드 `/월드`·알림에는 안 넣음.
+- 2.35.1 (설정 변경 없음) 도감 효과로 찾기: 모드·아케인은 이름으로 맞은 것 뒤에 효과 글(`s`)로 찾은 것(`cxEff`: 띄어 쓴 낱말이 모두 들어 있으면,
+  '근접 치명타'), 개수 옆 '(효과로 찾은 것 n개)'. 자원은 `s`가 장소 글이라 이름만. 둘 다 없을 때만 '비슷한 이름'. 효과 글은 게임 공식 한국어 그대로
+  (물리 피해는 게임 표기 '베기'·'관통'·'충격' — '슬래시'로는 안 나옴).
 
 ## 디스코드 봇 (끝남, 봇 이름 '스토커')
 
@@ -433,7 +436,7 @@ python tools\build_items_gear.py <WFCD json 폴더>  :: items_extra.json 의 조
   `wf-helper-android-<버전>.apk` → [설치] → 앱 안에서 받기(우리 저장소 releases/download 주소만, 크기 확인) → 처음엔 '이 출처 허용' 설정 →
   FileProvider(`${applicationId}.files`)로 설치 화면. `versionCode`는 `versionName`에서 계산(1.3.0 → 10300) — 덮어 설치하려면 올라가야 함.
   **1.2.0 이하 앱은 `releases/latest`만 보고 거기서 처음 찾은 APK 하나만 비교함** → 한 릴리스에 APK를 두 개 붙이지 말 것
-  (새 APK를 예전 릴리스에 붙이면 예전 APK는 지움). PC 릴리스와 같은 태그에 붙인다. 지금 v2.34.0 릴리스에 1.7.0 APK.
+  (새 APK를 예전 릴리스에 붙이면 예전 APK는 지움). PC 릴리스와 같은 태그에 붙인다. 지금 v2.35.0 릴리스에 1.7.0 APK.
   **PC 릴리스를 새로 게시하면 APK도 새 릴리스로 옮기기** (받기 → `gh release upload <새 태그>` → `gh release delete-asset <예전 태그> <apk> --yes`) — 안 그러면 1.2.0 이하 앱에 업데이트 안내가 안 뜸.
 - **빌드**: `.github/workflows/android.yml` (android/ 를 바꿔 push 하면 자동, 또는 `gh workflow run android.yml -f release_tag=<태그>`로 릴리스에 첨부).
   서명 키 Secrets: `WFH_KEYSTORE_B64`·`WFH_KEYSTORE_PASSWORD`·`WFH_KEY_ALIAS`(wfhelper)·`WFH_KEY_PASSWORD`.
