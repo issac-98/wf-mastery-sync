@@ -46,6 +46,8 @@ python tools\build_items_gear.py <WFCD json 폴더>  :: items_extra.json 의 조
   파이썬으로 한국어를 찍을 때 Bash에서는 `PYTHONIOENCODING=utf-8`.
 - 화면 확인: 휴대폰은 가짜 Supabase(진짜 서버로 안 보냄)를 넣은 작은 서버로 Browser 창에서 375×812로,
   PC는 `APPDATA`를 임시 폴더로 바꾸고 `python -m wf_mastery_sync serve --port 8766` (실제 설정·계정을 안 건드림, 주소의 `?t=` 토큰은 서버 출력에).
+  **임시 폴더에 게임 기록(state.json)을 넣었으면 확인 뒤 폴더째 지우기** — `serve`가 켜질 때 친구 통계로 진짜 서버에 올림
+  (2026-12-05 테스트 닉네임 '[DE]Rebecca'가 12-14 화면 확인 때 다시 올라감).
 - 테스트는 `tests/test_app.py` 한 파일. Supabase는 `FakeRest`(가짜 PostgREST)로 흉내 낸다. 새 RPC·필터를 쓰면 `FakeRest`도 같이 고친다.
   실제 SQL은 로컬 Postgres + PostgREST에 `setup.sql`을 올려 따로 확인해 왔다.
 - `.github/workflows/build.yml`: GitHub에서 exe를 빌드하는 수동 워크플로(Actions → Run workflow, 결과는 Artifacts).
