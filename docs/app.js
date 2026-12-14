@@ -1491,6 +1491,106 @@
     out.push(["오브 협곡", warm ? "따뜻함" : "추움", now + (warm ? W - t : L - t), warm ? "추움" : "따뜻함", !warm]);
     return out;
   }
+  // ---- 성유물 추천·테신 시작 (PC extra.js ↔ 휴대폰 docs/app.js 글자 그대로 같게 — 테스트가 비교)
+  const RP_TIERS = [["Lith", "리스", 1], ["Meso", "메소", 2], ["Neo", "네오", 3], ["Axi", "액시", 4]];
+  const RP_RARITY = { rare: ["희귀", 0.02, 0], uncommon: ["고급", 0.11, 1], common: ["일반", 0.2533, 2] };  // 정제 안 한 성유물 확률
+  // relics = WFInfo filtered_items.relics, prices = WFInfo prices [{name, custom_avg}], parts = data/relics.json parts [한국어, 영문, …],
+  // fissures = 월드 균열 (tierNum 1~4, 옴니아 6 = 모든 등급) → 가장 비싼 부품 값 순 [{tier, tierKo, n, name, vaulted, parts, best, ev, fis}]
+  function rpPicks(relics, prices, parts, fissures, now) {
+    const price = new Map(), ko = new Map(), fisN = {};
+    for (const x of Array.isArray(prices) ? prices : []) {
+      const v = parseFloat(x && x.custom_avg);
+      if (x && typeof x.name === "string" && Number.isFinite(v)) price.set(x.name, v);
+    }
+    for (const p of Array.isArray(parts) ? parts : []) if (Array.isArray(p) && typeof p[1] === "string" && p[0]) ko.set(p[1], String(p[0]));
+    for (const f of Array.isArray(fissures) ? fissures : []) if (f && !(f.expiry && f.expiry <= now)) fisN[f.tierNum] = (fisN[f.tierNum] || 0) + 1;
+    const pv = (x) => (x.p == null ? -1 : x.p);
+    const out = [];
+    for (const [tier, tierKo, n] of RP_TIERS) {
+      const group = relics && typeof relics === "object" ? relics[tier] : null;
+      if (!group || typeof group !== "object") continue;
+      for (const [name, r] of Object.entries(group)) {
+        if (!r || typeof r !== "object") continue;
+        const ps = [];
+        for (const [slot, en] of Object.entries(r)) {
+          const rr = slot.replace(/\d+$/, "");
+          if (!RP_RARITY[rr] || typeof en !== "string" || !en) continue;
+          const bp = `${en} Blueprint`;  // 워프레임 부품: 성유물 목록은 'X Prime Systems', 시세·한국어 표는 'X Prime Systems Blueprint'
+          ps.push({ en, ko: ko.get(en) || ko.get(bp) || en, r: rr, p: en === "Forma Blueprint" ? 0 : price.has(en) ? price.get(en) : price.has(bp) ? price.get(bp) : null });
+        }
+        if (!ps.length) continue;
+        ps.sort((a, b) => RP_RARITY[a.r][2] - RP_RARITY[b.r][2] || pv(b) - pv(a) || (a.en < b.en ? -1 : a.en > b.en ? 1 : 0));
+        const best = ps.reduce((m, x) => (pv(x) > pv(m) ? x : m), ps[0]);
+        const ev = ps.reduce((s, x) => s + RP_RARITY[x.r][1] * (x.p || 0), 0);
+        out.push({ tier, tierKo, n, name, vaulted: !!r.vaulted, parts: ps, best, ev: Math.round(ev * 10) / 10, fis: (fisN[n] || 0) + (fisN[6] || 0) });
+      }
+    }
+    const num = (s) => parseInt(String(s).replace(/^\D+/, ""), 10) || 0;
+    out.sort((a, b) => pv(b.best) - pv(a.best) || b.ev - a.ev || a.n - b.n
+      || (a.name.replace(/\d+$/, "") < b.name.replace(/\d+$/, "") ? -1 : a.name.replace(/\d+$/, "") > b.name.replace(/\d+$/, "") ? 1 : num(a.name) - num(b.name)));
+    return out;
+  }
+  const rpPlat = (p) => (p == null ? "시세 없음" : `${p >= 10 ? Math.round(p) : Math.round(p * 10) / 10}p`);
+  // 강철의 길 상점(테신) 매주 바뀌는 품목: 2020-11-16 00:00 UTC 부터 7일마다 다음 것, 8개 순환 (WFCD worldstate-parser 와 같은 계산)
+  const TESHIN = [["Umbra Forma Blueprint", "움브라 포르마 설계도", 150], ["50,000 Kuva", "쿠바 50,000", 55], ["Kitgun Riven Mod", "키트건 리벤 모드", 75],
+    ["3x Forma", "포르마 3개", 75], ["Zaw Riven Mod", "조우 리벤 모드", 75], ["30,000 Endo", "엔도 30,000", 150],
+    ["Rifle Riven Mod", "소총 리벤 모드", 75], ["Shotgun Riven Mod", "산탄총 리벤 모드", 75]];
+  const TS_START = Date.UTC(2020, 10, 16), TS_WEEK = 7 * 86400000;
+  function tsWeek(now) {
+    const w = Math.floor((now - TS_START) / TS_WEEK), L = TESHIN.length;
+    const at = (k) => ({ i: k, en: TESHIN[k][0], ko: TESHIN[k][1], cost: TESHIN[k][2] });
+    const i = ((w % L) + L) % L;
+    return { cur: at(i), next: at((i + 1) % L), start: TS_START + w * TS_WEEK, expiry: TS_START + (w + 1) * TS_WEEK, list: TESHIN.map((_, k) => at(k)) };
+  }
+  // ---- 성유물 추천·테신 끝
+
+  // 성유물 추천 (PC extra.js renderRelicPicks 와 같게 — WFInfo 를 직접 부름, 1시간 기억)
+  const RPM = { d: null, at: 0, loading: false, tier: store.get("wfm.rpTier") || "all", vaulted: !!store.get("wfm.rpVault"), open: "", more: 0 };
+  async function rpLoad(force = false) {
+    if (RPM.loading || (!force && RPM.d?.ok && Date.now() - RPM.at < 3600000)) return;
+    RPM.loading = true;
+    const get = (u) => fetch(u).then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); });
+    try {
+      const [rel, parts, prices] = await Promise.all([get("https://api.warframestat.us/wfinfo/filtered_items"), get("data/relics.json"),
+        get("https://api.warframestat.us/wfinfo/prices").catch(() => null)]);
+      if (!rel || typeof rel.relics !== "object" || !rel.relics) throw new Error("bad");
+      RPM.d = { ok: true, relics: rel.relics, prices: Array.isArray(prices) ? prices : null, parts: parts.parts || [] };
+    } catch {
+      if (!RPM.d?.ok) RPM.d = { ok: false, message: "성유물 정보를 받지 못했습니다. 잠시 뒤 다시 열어 주세요." };
+    }
+    RPM.at = Date.now();
+    RPM.loading = false;
+    if (ui.view === "world") renderWorld();
+  }
+  function rpHtml(fis, now) {
+    const d = RPM.d;
+    if (!d) { rpLoad(); return `<div class="fine">불러오는 중…</div>`; }
+    if (Date.now() - RPM.at >= 3600000) rpLoad();
+    if (!d.ok) return `<div class="fine">${esc(d.message)}</div>`;
+    const rows = rpPicks(d.relics, d.prices, d.parts, fis, now).filter((x) => (RPM.vaulted || !x.vaulted) && (RPM.tier === "all" || x.tier === RPM.tier));
+    const shown = rows.slice(0, 20 + RPM.more);
+    const chips = [["all", "전체"], ...RP_TIERS.map(([t, k]) => [t, k])].map(([t, k]) => `<button type="button" data-rpt="${t}" class="${RPM.tier === t ? "on" : ""}">${k}</button>`).join("");
+    return `<div class="seg small">${chips}</div>
+      <label class="rp-vault"><input type="checkbox" id="rpVault" ${RPM.vaulted ? "checked" : ""}> 볼트된 것도</label>
+      ${d.prices ? "" : `<div class="fine">시세를 못 받았습니다. 잠시 뒤 다시 열어 주세요.</div>`}
+      <div class="w-list">${shown.length ? shown.map((x) => {
+        const id = `${x.tier} ${x.name}`, open = RPM.open === id;
+        return `<div class="rp-row ${open ? "open" : ""}" data-rp="${esc(id)}">
+          <div><span class="rp-t">${esc(x.tierKo)}</span> <b>${esc(x.name)}</b>${x.vaulted ? ` <span class="tag">볼트</span>` : ""}
+            ${x.fis ? ` <span class="pill inc1">지금 균열 ${x.fis}곳</span>` : ""}</div>
+          <div class="rp-best">${esc(x.best.ko)} <b>${rpPlat(x.best.p)}</b> <span class="fine">· 기대값 ${rpPlat(x.ev)}</span></div>
+        </div>${open ? `<div class="rp-parts">${x.parts.map((p) => `<div class="rp-part ${p.r}"><span class="rp-r">${RP_RARITY[p.r][0]}</span><span>${esc(p.ko)}</span><span class="rp-p">${p.en === "Forma Blueprint" ? "" : rpPlat(p.p)}</span></div>`).join("")}</div>` : ""}`;
+      }).join("") : `<div class="fine" style="padding:8px 2px">${RPM.vaulted ? "성유물이 없습니다." : "지금 파밍할 수 있는 성유물이 없습니다. '볼트된 것도'를 눌러 보세요."}</div>`}</div>
+      ${rows.length > shown.length ? `<button type="button" class="btn small" data-rpmore>더 보기 (${rows.length - shown.length}개)</button>` : ""}
+      <div class="fine">가장 비싼 부품 값 순 · 시세 = WFInfo 하루 거래 평균 · 기대값 = 정제 안 하고 한 번 열 때 · 가진 성유물은 알 수 없습니다.</div>`;
+  }
+  // 강철의 길 상점(테신) — PC extra.js renderTeshin 과 같게
+  function tsHtml(now) {
+    const t = tsWeek(now);
+    return `<div class="big">이번 주 <b>${esc(t.cur.ko)}</b> <span class="tag">스틸 에센스 ${t.cur.cost}</span></div>
+      <div class="fine">다음 주: ${esc(t.next.ko)} (스틸 에센스 ${t.next.cost})</div>
+      <details class="ts-all"><summary>8주 순서 보기</summary><ol class="ts-list">${t.list.map((x) => `<li class="${x.i === t.cur.i ? "on" : ""}">${esc(x.ko)} <span class="fine">${x.cost}</span></li>`).join("")}</ol></details>`;
+  }
   function wPanel(title, sub, body) {
     return `<section class="card wp"><div class="wp-head"><h2>${title}</h2>${sub ? `<span class="fine">${sub}</span>` : ""}</div>${body}</section>`;
   }
@@ -1634,6 +1734,7 @@
     }).join("") + `<div class="fine">진행도는 게임에서 확인해 주세요.</div>` : `<div class="fine">나이트웨이브 정보가 없습니다.</div>`;
     el.innerHTML = head
       + wPanel("균열", "", fisHtml)
+      + wPanel("성유물 추천", "", rpHtml(fis, now))
       + wPanel("중재", cur ? until(cur.expiry) : "", arbHtml)
       + wPanel("낮·밤·날씨", "", cyHtml)
       + wPanel("출격", s ? until(s.expiry) : "", soHtml)
@@ -1642,6 +1743,7 @@
       + wPanel("얼럿", alerts.length ? `${alerts.length}개` : "", alHtml)
       + wPanel("침공", invs.length ? `${invs.length}곳` : "", invHtml)
       + wPanel("두비리 순환로", c ? `바뀌기까지 ${until(c.expiry)}` : "", ciHtml)
+      + wPanel("강철의 길 상점 (테신)", `바뀌기까지 ${until(tsWeek(now).expiry)}`, tsHtml(now))
       + wPanel("나이트웨이브", nw?.expiry > now ? `시즌 끝까지 ${until(nw.expiry)}` : "", nwHtml)
       + wPanel("바로 키티어", baSub, baHtml);
   }
@@ -3496,6 +3598,16 @@
       if (z) { $("#lightbox img").src = z.src; $("#lightbox").hidden = false; return; }
       const nt = e.target.closest("[data-ntpost]");
       if (nt) { openPost(nt.dataset.ntpost); return; }
+      if (e.target.id === "rpVault") {  // 성유물 추천 '볼트된 것도'
+        RPM.vaulted = e.target.checked; RPM.more = 0;
+        if (RPM.vaulted) store.set("wfm.rpVault", 1); else store.del("wfm.rpVault");
+        renderWorld(); return;
+      }
+      const rpt = e.target.closest("[data-rpt]");
+      if (rpt) { RPM.tier = rpt.dataset.rpt; RPM.more = 0; store.set("wfm.rpTier", RPM.tier); renderWorld(); return; }
+      if (e.target.closest("[data-rpmore]")) { RPM.more += 20; renderWorld(); return; }
+      const rpr = e.target.closest("[data-rp]");
+      if (rpr) { RPM.open = RPM.open === rpr.dataset.rp ? "" : rpr.dataset.rp; renderWorld(); return; }
       const fk = e.target.closest("[data-fis]");
       if (fk) { W.kind = fk.dataset.fis; renderWorld(); return; }
       const a = e.target.closest("[data-act]");

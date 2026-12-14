@@ -3618,3 +3618,87 @@ def test_codex_api():
             assert "function cxMatch" in js and "function cxSrcHtml" in js
         finally:
             httpd.shutdown()
+
+
+# ---------------------------------------------------------------- 성유물 추천 · 강철의 길 상점 (2.35.0)
+_RP_RELICS = {"errors": [], "relics": {
+    "Axi": {"V10": {"vaulted": False, "rare1": "Venka Prime Gauntlet", "uncommon1": "Valkyr Prime Systems", "uncommon2": "Forma Blueprint",
+                    "common1": "Cernos Prime String", "common2": "Hikou Prime Stars", "common3": "Lex Prime Receiver"}},
+    "Lith": {"A1": {"vaulted": True, "rare1": "Akstiletto Prime Barrel", "uncommon1": "Ash Prime Chassis", "uncommon2": "Forma Blueprint",
+                    "common1": "Braton Prime Stock", "common2": "Lex Prime Barrel", "common3": "Bo Prime Ornament"}}}}
+_RP_PRICES = [{"name": "Venka Prime Gauntlet", "custom_avg": "22.5"}, {"name": "Valkyr Prime Systems", "custom_avg": "8"}]
+
+
+def test_relicpicks_data():
+    """WFInfo 성유물 내용·시세를 받아 넘김 (1시간 기억, 시세만 못 받으면 prices None, 다시 못 받으면 예전 것 + stale)"""
+    from wf_mastery_sync import relicpicks
+    calls = []
+
+    def fetch(url):
+        calls.append(url)
+        return json.dumps(_RP_PRICES if "prices" in url else _RP_RELICS).encode("utf-8")
+
+    relicpicks._cache.clear()
+    d = relicpicks.data(fetch=fetch, now=1000)
+    assert d["ok"] and d["relics"]["Axi"]["V10"]["rare1"] == "Venka Prime Gauntlet" and d["prices"] == _RP_PRICES
+    assert ["벤카 프라임 건틀렛", "Venka Prime Gauntlet"] in [p[:2] for p in d["parts"]] and not d.get("stale")
+    assert len(calls) == 2 and all(u.startswith("https://api.warframestat.us/wfinfo/") for u in calls)
+    relicpicks.data(fetch=fetch, now=1000 + 3599)
+    assert len(calls) == 2  # 1시간 기억
+    relicpicks.data(fetch=fetch, now=1000 + 3601)
+    assert len(calls) == 4
+
+    def down(url):
+        raise OSError("down")
+    d = relicpicks.data(fetch=down, now=1000 + 7300)
+    assert d["ok"] and d["stale"] and d["relics"]["Axi"]["V10"]  # 예전 것
+
+    def no_price(url):
+        if "prices" in url:
+            raise OSError("down")
+        return json.dumps(_RP_RELICS).encode("utf-8")
+    relicpicks._cache.clear()
+    d = relicpicks.data(fetch=no_price, now=0)
+    assert d["ok"] and d["prices"] is None and d["relics"]["Lith"]["A1"]["vaulted"] is True
+    relicpicks._cache.clear()
+    d = relicpicks.data(fetch=down, now=0)
+    assert d["ok"] is False and d["message"]
+    relicpicks._cache.clear()
+    d = relicpicks.data(fetch=lambda u: b"{\"relics\": 3}", now=0)  # 이상한 자료
+    assert d["ok"] is False
+
+
+def test_relicpicks_api():
+    from wf_mastery_sync import relicpicks, server
+    relicpicks._cache.clear()
+    relicpicks._cache["v"] = (_time.time(), {"ok": True, "relics": _RP_RELICS["relics"], "prices": _RP_PRICES, "parts": []})
+    with TempAppData() as d:
+        os.environ["LOCALAPPDATA"] = str(d)
+        app = server.AppState()
+        httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.make_handler(app, "tok"))
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        base = f"http://127.0.0.1:{httpd.server_address[1]}"
+        try:
+            r = _call(base, "tok", "/api/relicpicks")
+            assert r["ok"] and r["relics"]["Axi"]["V10"]["rare1"] == "Venka Prime Gauntlet"
+        finally:
+            httpd.shutdown()
+            relicpicks._cache.clear()
+
+
+def _rp_block(path: Path) -> str:
+    s = path.read_text(encoding="utf-8")
+    a, b = s.find("// ---- 성유물 추천·테신 시작"), s.find("// ---- 성유물 추천·테신 끝")
+    assert 0 <= a < b, path
+    return "\n".join(line.strip() for line in s[a:b].splitlines())
+
+
+def test_relicpicks_rules_same_pc_phone():
+    """PC extra.js ↔ 휴대폰 docs/app.js: 성유물 추천·테신 계산 코드가 글자 그대로 같음 + 휴대폰 부품 이름표 = PC data/relics.json"""
+    pc = _rp_block(ROOT / "wf_mastery_sync" / "data" / "web" / "extra.js")
+    phone = _rp_block(ROOT / "docs" / "app.js")
+    assert pc == phone
+    for name in ("RP_TIERS", "function rpPicks", "TESHIN", "function tsWeek"):
+        assert name in pc
+    assert json.loads((ROOT / "docs" / "data" / "relics.json").read_text(encoding="utf-8")) == \
+        json.loads((ROOT / "wf_mastery_sync" / "data" / "relics.json").read_text(encoding="utf-8"))

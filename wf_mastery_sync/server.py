@@ -22,7 +22,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from . import __version__, catalog_update, chores, eelog, library, login, paths, profile as prof, store, winutil, world
-from . import alerts, cloudsync, codex, diag, favs, honoria, hotkey, market, modscan, mxp, net, notify, ocr, relic, riven_session, settings, share, stats, update
+from . import alerts, cloudsync, codex, diag, favs, honoria, hotkey, market, modscan, mxp, net, notify, ocr, relic, relicpicks, riven_session, settings, share, stats, update
 from .catalog import Catalog
 
 WEB_DIR = paths.DATA_DIR / "web"
@@ -587,6 +587,8 @@ def make_handler(app: AppState, token: str):
                     return self._json(update.progress())
                 if url.path == "/api/world":
                     return self._json(app.invasion_marks(app.circuit_marks(app.baro_marks(world.get(force=q.get("force", ["0"])[0] == "1")))))
+                if url.path == "/api/relicpicks":  # 월드 '성유물 추천' (relicpicks.py, 1시간 기억)
+                    return self._json(relicpicks.data())
                 if url.path == "/api/chores":
                     return self._json(chores.state())
                 if url.path == "/api/codex":  # 모드·아케인 도감 (codex.py, data/codex.json)

@@ -1208,3 +1208,23 @@ button.rv-chip { cursor: pointer; }
 .cx-h { color: var(--muted); margin: 6px 0; }
 .cx-price { display: flex; align-items: center; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
 @media (max-width: 900px) { .cx-grid { grid-template-columns: 1fr; } .cx-detail { position: static; } .cx-list { max-height: 50vh; } }
+
+/* 성유물 추천 · 강철의 길 상점 (2.35.0) */
+.rp-bar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-bottom: 8px; }
+.rp-vault { display: inline-flex; gap: 5px; align-items: center; font-size: 12.5px; color: var(--muted); cursor: pointer; }
+.rp-row { display: grid; grid-template-columns: minmax(96px, auto) 1fr auto; gap: 4px 10px; align-items: center; padding: 6px 4px;
+  border-top: 1px solid var(--border); cursor: pointer; font-size: 13px; }
+.rp-row:hover, .rp-row.open { background: var(--surface-2); }
+.rp-best b { margin-left: 4px; }
+.rp-end { text-align: right; white-space: nowrap; }
+.fis-tier-mini { font-size: 11px; font-weight: 700; color: var(--muted); }
+.rp-parts { padding: 2px 4px 8px 16px; font-size: 12.5px; }
+.rp-part { display: grid; grid-template-columns: 34px 1fr auto; gap: 8px; padding: 2px 0; }
+.rp-r { font-size: 11px; font-weight: 700; }
+.rp-part.rare .rp-r { color: #b8860b; } .rp-part.uncommon .rp-r { color: #8a8a8a; } .rp-part.common .rp-r { color: #a0522d; }
+.rp-p { text-align: right; white-space: nowrap; }
+#rpPanel .btn.small { margin: 6px 0; }
+.ts-all { margin-top: 6px; font-size: 12.5px; }
+.ts-all summary { cursor: pointer; color: var(--muted); }
+.ts-list { margin: 4px 0 0 18px; padding: 0; }
+.ts-list li.on { font-weight: 700; }
