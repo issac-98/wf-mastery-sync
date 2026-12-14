@@ -144,7 +144,7 @@ def test_library_build():
     assert r["owned"] and r["helminth"] and not r["primeOwned"]
     assert by["narin"]["prime"] is None
     s = library.summary(rows)
-    assert s["primary"]["total"] == 196 and s["melee"]["total"] == 225  # 가루다 탈론 2개 제외
+    assert s["primary"]["total"] == 198 and s["melee"]["total"] == 228  # 가루다 탈론 2개 제외
     assert s["warframe"]["mastered"] == 1
     keys = library.mastered_keys(rows)
     assert "rhino" in keys and "rhino prime" not in keys and "kuva bramma" not in keys and "kuva zarr" in keys

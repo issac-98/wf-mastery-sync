@@ -2410,6 +2410,30 @@
    "koSource": "나무위키 확인"
   },
   {
+   "slot": "primary",
+   "ko": "본다르",
+   "en": "Vondar",
+   "category": "일반",
+   "family": "기본",
+   "wtype": "산탄총",
+   "mr": 14,
+   "tier": "미평가",
+   "tierSource": "신규·자료 부족",
+   "koSource": "게임 공식 한국어 (WFCD i18n)"
+  },
+  {
+   "slot": "primary",
+   "ko": "라우타 프라임",
+   "en": "Rauta Prime",
+   "category": "프라임",
+   "family": "프라임",
+   "wtype": "산탄총",
+   "mr": 14,
+   "tier": "미평가",
+   "tierSource": "신규·자료 부족",
+   "koSource": "게임 공식 한국어 (WFCD i18n)"
+  },
+  {
    "slot": "secondary",
    "ko": "넬 프라임",
    "en": "Knell Prime",
@@ -7005,6 +7029,42 @@
    "koSource": "나무위키 확인"
   },
   {
+   "slot": "melee",
+   "ko": "다보르무",
+   "en": "Dabormu",
+   "category": "일반",
+   "family": "기본",
+   "wtype": "톤파",
+   "mr": 14,
+   "tier": "미평가",
+   "tierSource": "신규·자료 부족",
+   "koSource": "게임 공식 한국어 (WFCD i18n)"
+  },
+  {
+   "slot": "melee",
+   "ko": "레인 & 샤인",
+   "en": "Rain & Shine",
+   "category": "일반",
+   "family": "기본",
+   "wtype": "피스트",
+   "mr": 14,
+   "tier": "미평가",
+   "tierSource": "신규·자료 부족",
+   "koSource": "게임 공식 한국어 (WFCD i18n)"
+  },
+  {
+   "slot": "melee",
+   "ko": "비트리카 프라임",
+   "en": "Vitrica Prime",
+   "category": "프라임",
+   "family": "프라임",
+   "wtype": "중 도검",
+   "mr": 17,
+   "tier": "미평가",
+   "tierSource": "신규·자료 부족",
+   "koSource": "게임 공식 한국어 (WFCD i18n)"
+  },
+  {
    "slot": "warframe",
    "ko": "엑스칼리버",
    "en": "Excalibur",
@@ -7407,6 +7467,13 @@
    "ko": "나린",
    "en": "Narin",
    "desc": "레이피어와 얼음 기술로 적을 제압하고 아군을 보호"
+  },
+  {
+   "slot": "warframe",
+   "ko": "브리스코",
+   "en": "Brysko",
+   "desc": "전기 카드를 던지고 사냥개 라이카로 적을 모은 뒤 익절 리볼버로 타우 피해",
+   "koSource": "게임 공식 한국어 (WFCD i18n)"
   }
  ]
 }

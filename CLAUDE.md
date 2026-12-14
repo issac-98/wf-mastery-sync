@@ -13,7 +13,7 @@
   PC와 같은 비밀번호(또는 게임 닉네임)로 연결해 컬렉션·체크·도감·월드·커뮤니티·알림을 쓴다 (숙제는 2.32.0부터 PC만). 빌드 도구 없음(순수 HTML/JS/CSS).
 - **안드로이드 앱**: `android/` (휴대폰 웹앱을 감싼 WebView 앱, 버전은 따로 — 아래 '안드로이드 앱').
 - **디스코드 봇 '스토커'**: Edge Function `discord-build` (`/빌드`·`/다운로드`·`/월드`) — 아래 '디스코드 봇'.
-- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.33.0), Supabase 설정 **v20** (`supabase/setup.sql` 맨 위),
+- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.33.1), Supabase 설정 **v20** (`supabase/setup.sql` 맨 위),
   안드로이드 1.7.0.
 - UI·주석·커밋 설명은 한국어. 화면 문구는 "~입니다·~됩니다"(2.18.0부터, 사용자가 "~해요"는 AI 같다고 함), 부탁은 "~해 주세요"·"~하세요" 그대로.
   디스코드 봇 `/다운로드` 맨 아래 줄 "문제나 버그가 있으면 양윤석한테 카톡하셈"은 사용자가 정한 문구라 그대로. 컴퓨터를 잘 모르는 친구도 쓰게 선택지는 적게.
@@ -361,6 +361,17 @@ python tools\build_worldtext.py <export-plus 폴더> [oracle ko.json]  :: data\w
   - 드롭표 '3X 이름'은 개수(`drop_name`, 줄 x 에 'n개' — 아케인도 디센디아 '3배 보상'이 새로 잡혀 36개 줄이 늘어남), 콘클레이브 보상은 자원에서 뺌(`res_drop_ok`),
     심층·템포럴 아르키메디아 보상·네트라셀 상자 장소 이름 고침. 상점 이름 11개 더(채광 상인 등 — 게임 자료에 이름이 없는 것은 하는 일로).
   - codex.json 760KB(gzip 126KB) — 테스트 한도 800KB 로 올림. 자원은 시세 없음(거래 안 되는 것이 대부분, slug 있으면 보임).
+
+- 2.33.1 (설정 변경 없음) 업데이트 45 '타우' 1차 — WFCD @wfcd/items 1.1276.58 만 들어옴(2026-12-12), export-plus 는 아직 44.1.4.1:
+  - 컬렉션: `items.json`에 브리스코·본다르·라우타 프라임·다보르무·레인 & 샤인·비트리카 프라임 직접 넣음(한국어 = WFCD i18n, 등급 '미평가'),
+    쿨레르보 프라임은 기본 행에 붙음. `weapons_catalog.json`(build_catalog, 844개, 세던·듀얼 조렌·라보스 프라임 볼트 풀림), 라이카는 숙련도 없음.
+  - 다시 만든 것: `mods.json`(build_mod_data — 물리 모드 수치 바뀜), `codex.json`(새 모드 33·아케인 13·자원 2, export-plus 는 예전 것 dl3),
+    `market.json`(쿨레르보·라우타·비트리카 프라임 부품). WFCD 가 뺀 나이트웨이브 무기 증강 4개(Combat Reload·Metamorphic Magazine·Range/Eximus Advantage)는
+    빌드 글이 깨지지 않게 예전 줄을 mods.json·codex.json 에 그대로 남김.
+  - **안 바꾼 것**: `world.json`(build_world_data 가 이름 683개를 영어로 되돌림 — worldstate-data 한국어가 빠짐), `riven.json`(WFCD 가 다보르무·레인 & 샤인을
+    Rifle 로 적고, 탄약 효율 `reverse`가 새로 True 라 `SHOW_REVERSED`와 겹침 + 물리 리벤 값 0.0133→0.02 확인 전). 새 적(섬프·클로톨리스트 등) 이름은 영어.
+  - export-plus 가 45 로 나오면: build_exalted(코어크래커)·build_relics(쿨레르보 프라임 부품)·build_mxp(새 노드)·build_honoria·build_items_extra·build_worldtext·
+    build_acq_data·build_codex(새 상점·적 한국어) 다시.
 
 ## 디스코드 봇 (끝남, 봇 이름 '스토커')
 
