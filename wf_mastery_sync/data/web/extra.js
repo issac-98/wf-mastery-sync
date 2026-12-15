@@ -117,6 +117,7 @@
     renderCircuit();
     renderTeshin();
     renderVendors();
+    renderAcrithis();
     renderCalendar();
     renderRelicPicks();
     loadRelicPicks();
@@ -220,7 +221,10 @@
       ? `<div class="boss">${esc(s.boss)}${sh ? ` <span class="archon-shard"><i class="sdot" style="--c:${sh[2]}"></i>${sh[1]} 집정관 샤드</span>` : ""}</div>
         <ol class="stage-list">${s.missions.map((m) => `<li><b>${esc(m.mission)}</b> · ${esc(m.node)}</li>`).join("")}</ol>`
       : `<div class="muted-box">집정관 사냥 정보가 없습니다.</div>`;
-    $("#archonPanel").innerHTML = panel("집정관 사냥", s ? until(s.expiry) : "", body);
+    const b3 = b3Week(Date.now());  // 새 3호 주간 샤드 (공통 블록)
+    const b3Html = `<div class="b3-line">새 3호 <span class="fine">(해부의 성역)</span> 이번 주 <span class="archon-shard"><i class="sdot" style="--c:${b3.cur[1]}"></i>${b3.cur[0]} 집정관 샤드</span>
+      <div class="fine">카비아 랭크 5 · 평판 30,000 · 다음 주 ${b3.next[0]} · 바뀌기까지 ${until(b3.expiry)}</div></div>`;
+    $("#archonPanel").innerHTML = panel("집정관 사냥", s ? until(s.expiry) : "", body + b3Html);
   }
 
   // 낮·밤·날씨 (PC extra.js ↔ 휴대폰 docs/app.js 같은 계산, warframestat 과 1분 안으로 같음):
@@ -350,6 +354,25 @@
       <div class="fine">${vdNote(tw)}</div>
       <div class="fine">순서는 게임 자료로 계산한 것입니다. 게임과 다르면 신고해 주세요.</div>` };
   }
+  // 두비리 아크리티스 이번 주 상품 (월드 acrithis = 위키 사용자 제보, PC vendors.acrithis_parse ↔ Edge Function world acParse) — 카탈리스트·리액터 강조
+  // 새 3호 이번 주 집정관 샤드 (위키 Bird 3: 2022-09-12 부터 7일마다 청색 → 황색 → 적색, 월요일 00:00 UTC 바뀜)
+  const WEEK_MS = 7 * 86400000, AC_START = Date.UTC(2015, 11, 21), B3_START = Date.UTC(2022, 8, 12);
+  const B3_SHARDS = [["청색", "#3d7fd6"], ["황색", "#e3a72f"], ["적색", "#d6453d"]];
+  function b3Week(now) {
+    const i = Math.floor((now - B3_START) / WEEK_MS), k = ((i % 3) + 3) % 3;
+    return { cur: B3_SHARDS[k], next: B3_SHARDS[(k + 1) % 3], expiry: B3_START + (i + 1) * WEEK_MS };
+  }
+  function acBodyHtml(now, a) {
+    const start = AC_START + Math.floor((now - AC_START) / WEEK_MS) * WEEK_MS, expiry = start + WEEK_MS;
+    const ok = !!a && typeof a === "object" && a.start === start && Array.isArray(a.items) && a.items.length > 0;
+    const items = ok ? a.items.filter((x) => x && typeof x.name === "string") : [];
+    const good = items.some((x) => x.good === true);
+    const body = !a || typeof a !== "object" ? `<div class="fine">아크리티스 정보를 받지 못했습니다.</div>`
+      : !ok ? `<div class="fine">이번 주 상품이 아직 위키에 없습니다 (보통 월요일 안에 올라옵니다).</div>`
+      : `<div class="circ-list">${items.map((x) => `<span class="circ-it${x.good === true ? " good2" : ""}">${x.good === true ? "★ " : ""}${esc(x.name)} <span class="pill ${x.good === true ? "inc2" : "vd"}">파토스 고정쇠 ${Number(x.cost) || 0}</span></span>`).join("")}</div>
+        <div class="fine">위키 사용자 제보 (${new Date(a.obs).toLocaleDateString("ko-KR", { month: "long", day: "numeric", timeZone: "UTC" })} 기준) · 매주 5개가 바뀝니다.</div>`;
+    return { sub: `바뀌기까지 ${until(expiry)}${good ? " · ★ 카탈리스트·리액터" : ""}`, body };
+  }
   // ---- 성유물 추천·테신 끝
 
   // 성유물 추천 (가장 비싼 부품 값 순, WFInfo 시세 — 서버 /api/relicpicks 가 1시간 기억) — 휴대폰 docs/app.js 성유물 추천 칸과 같게
@@ -446,6 +469,10 @@
     $("#vendorPanel").innerHTML = panel("코다·테넷 무기 상인", r.sub, r.body);
   }
   window.addEventListener("wf-items", () => { if (WORLD) renderVendors(); });
+  function renderAcrithis() {  // 아크리티스 이번 주 상품 (공통 블록 acBodyHtml)
+    const r = acBodyHtml(Date.now(), WORLD.acrithis);
+    $("#acrithisPanel").innerHTML = panel("아크리티스 이번 주 상품 (두비리)", r.sub, r.body);
+  }
 
   // 두비리 순환로 이번 주 보상 (일반 = 워프레임 + 내 마스터리 표시, 강철의 길 = 인카논 제네시스 + 좋은 것 강조)
   function renderCircuit() {

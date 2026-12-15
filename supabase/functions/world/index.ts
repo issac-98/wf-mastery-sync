@@ -334,7 +334,7 @@ function parse(ws: any, rows: [number, string][], tiers: Record<string, string>,
 // ---------------------------------------------------------------- 코다·테넷 상인 보너스 (PC vendors.py 와 같은 규칙)
 // 위키 Coda Weapons·Tenet Weapons 의 '사용자 제보' 표 → 이번 순환 묶음의 원소·% (이번 순환 시작 뒤에 고친 글만)
 const WIKI_URL = "https://wiki.warframe.com/api.php?action=query&prop=revisions&rvprop=content%7Ctimestamp&rvslots=main"
-  + "&titles=Coda_Weapons%7CTenet_Weapons&format=json&formatversion=2";
+  + "&titles=Coda_Weapons%7CTenet_Weapons%7CAcrithis/Current_Offerings&format=json&formatversion=2";
 const VD_DAYS = 4 * 86400_000, CODA_START = 1742256000000, TENET_START = 1744934400000;
 const CODA_SETS = [
   ["coda hema", "dual coda torxica", "coda motovore", "coda sporothrix", "coda catabolyst", "coda mire", "coda pox"],
@@ -372,21 +372,24 @@ function vdPct(cell: string): number {
   return p > 0 && p <= 100 ? p : 0;
 }
 const isObj = (x: unknown): x is Record<string, any> => !!x && typeof x === "object" && !Array.isArray(x);
-function vdParse(api: any, now: number): any {
+function vdPage(api: any, title: string): [number, string | null] {  // PC vendors._page
   const q = isObj(api) && isObj(api.query) ? api.query.pages : null;
   const pages = Array.isArray(q) ? q.filter(isObj) : [];
+  const page = pages.find((p) => p.title === title);
+  const revs = page ? page.revisions : null;
+  const rev = Array.isArray(revs) && revs.length && isObj(revs[0]) ? revs[0] : {};
+  const main = isObj(rev.slots) ? rev.slots.main : null;
+  const text = isObj(main) ? main.content : null;
+  return [vdIso(rev.timestamp), typeof text === "string" ? text : null];
+}
+function vdParse(api: any, now: number): any {
   const out: any = {};
   for (const [kind, title, start] of [["coda", "Coda Weapons", CODA_START], ["tenet", "Tenet Weapons", TENET_START]] as const) {
     const i = Math.floor((now - start) / VD_DAYS), s = start + i * VD_DAYS, e = start + (i + 1) * VD_DAYS;
     const cur = kind === "coda" ? CODA_SETS[((i % 2) + 2) % 2] : TENET_ALL;
-    const page = pages.find((p) => p.title === title);
-    const revs = page ? page.revisions : null;
-    const rev = Array.isArray(revs) && revs.length && isObj(revs[0]) ? revs[0] : {};
-    const ts = vdIso(rev.timestamp);
-    const main = isObj(rev.slots) ? rev.slots.main : null;
-    const text = isObj(main) ? main.content : null;
+    const [ts, text] = vdPage(api, title);
     let items: any[] = [];
-    if (ts >= s && typeof text === "string") {
+    if (ts >= s && text !== null) {
       const found: Record<string, any> = {};
       for (const m of text.matchAll(VD_ROW)) {
         const k = vdName(m[1]);
@@ -400,19 +403,54 @@ function vdParse(api: any, now: number): any {
   }
   return out;
 }
+// 두비리 아크리티스 이번 주 상품 (PC vendors.acrithis_parse 와 같은 규칙, 관찰 날짜가 이번 주일 때만)
+const WEEK = 7 * 86400_000, AC_START = 1450656000000, AC_TITLE = "Acrithis/Current Offerings";
+const AC_ITEMS: Record<string, [string, number, boolean]> = {
+  "Orokin Reactor": ["오로킨 리액터 설계도", 20, true], "Orokin Catalyst": ["오로킨 카탈리스트 설계도", 20, true],
+  "Exilus Warframe Adapter": ["엑실러스 워프레임 어댑터", 20, false], "Exilus Weapon Adapter": ["엑실러스 웨폰 어댑터", 20, false],
+  "Primary Arcane Adapter": ["주무기 아케인 어댑터", 25, false], "Secondary Arcane Adapter": ["보조 무기 아케인 어댑터", 25, false],
+  "Forma": ["포르마 설계도", 10, false], "Melee Riven Mod": ["근접 무기 리벤 모드", 15, false], "Pistol Riven Mod": ["보조 무기 리벤 모드", 15, false],
+  "Rifle Riven Mod": ["소총 리벤 모드", 15, false], "Kitgun Riven Mod": ["키트건 리벤 모드", 15, false], "Zaw Riven Mod": ["조우 리벤 모드", 15, false],
+  "Shotgun Riven Mod": ["산탄총 리벤 모드", 15, false], "Companion Weapon Riven Mod": ["동반자 무기 리벤 모드", 20, false],
+  "10,000 Kuva": ["쿠바 10,000", 10, false],
+};
+const AC_MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+function acParse(api: any, now: number): any {
+  const i = Math.floor((now - AC_START) / WEEK), s = AC_START + i * WEEK, e = AC_START + (i + 1) * WEEK;
+  const [, text] = vdPage(api, AC_TITLE);
+  let obs = 0;
+  const items: any[] = [];
+  if (text !== null) {
+    const m = /\{\{#vardefine:AcrithisObserved\|([A-Za-z]+) ([0-9]{1,2}), ([0-9]{4})\}\}/.exec(text);
+    if (m && AC_MONTHS.includes(m[1]) && Number(m[2]) >= 1 && Number(m[2]) <= 31) obs = Date.UTC(Number(m[3]), AC_MONTHS.indexOf(m[1]), Number(m[2]));
+    if (s <= obs && obs < e) {
+      const slots: Record<string, string> = {};
+      for (const x of text.matchAll(/\{\{#vardefine:AcrithisItem([1-5])\|([^{}|]*)\}\}/g)) if (!Object.hasOwn(slots, x[1])) slots[x[1]] = x[2].replace(/^ +| +$/g, "");
+      for (const n of ["1", "2", "3", "4", "5"]) {
+        const k = slots[n];
+        if (k !== undefined && Object.hasOwn(AC_ITEMS, k) && !items.some((x) => x.k === k)) {
+          const [name, cost, good] = AC_ITEMS[k];
+          items.push({ k, name, cost, good });
+        }
+      }
+    }
+  }
+  return { start: s, expiry: e, obs, items };
+}
 let WIKI: { at: number; api: any } = { at: 0, api: null };
-async function vendorsNow(now: number): Promise<any> {  // 30분(제보 전이면 10분)에 한 번, 못 받으면 마지막 것
-  let v = WIKI.api ? vdParse(WIKI.api, now) : null;
-  const waiting = !v || Object.values(v).some((x: any) => x.rev < x.start);
+async function wikiNow(now: number): Promise<{ vendors: any; acrithis: any } | null> {  // 30분(제보 전이면 10분)에 한 번, 못 받으면 마지막 것
+  const read = (api: any) => (api ? { vendors: vdParse(api, now), acrithis: acParse(api, now) } : null);
+  let r = read(WIKI.api);
+  const waiting = !r || Object.values(r.vendors).some((x: any) => x.rev < x.start) || !(r.acrithis.start <= r.acrithis.obs && r.acrithis.obs < r.acrithis.expiry);
   if (Date.now() - WIKI.at >= (waiting ? 10 : 30) * 60_000) {
     WIKI.at = Date.now();
     try {
       const api = JSON.parse(await get(WIKI_URL, 15000));
       WIKI.api = api;
-      v = vdParse(api, now);
+      r = read(api);
     } catch (e) { console.error("wiki", e); }
   }
-  return v;
+  return r;
 }
 
 // ---------------------------------------------------------------- 받기 → 정리 → 올리기
@@ -431,10 +469,10 @@ async function worldstate(): Promise<any> {
 async function build(): Promise<{ at: number; data: any }> {
   if (last && Date.now() - last.at < MEM) return last;
   const d = NAMES;
-  const [ws, rows, vendors] = await Promise.all([worldstate(), arbys(), vendorsNow(Date.now()).catch(() => null)]);
+  const [ws, rows, wiki] = await Promise.all([worldstate(), arbys(), wikiNow(Date.now()).catch(() => null)]);
   const at = Date.now();
   const tiers = TIERS || d.arbyTiers || {};
-  last = { at, data: { ...parse(ws, rows, tiers, d, at), ...(vendors ? { vendors } : {}), fetchedAt: at, arbysOk: rows.length > 0 } };
+  last = { at, data: { ...parse(ws, rows, tiers, d, at), ...(wiki ? wiki : {}), fetchedAt: at, arbysOk: rows.length > 0 } };
   return last;
 }
 
@@ -456,9 +494,9 @@ Deno.serve(async (req) => {
   let cur: { fetched_at: number; data: any } | null = null;
   try { cur = await readCache(); } catch (e) { console.error("read", e); /* 서버 표를 못 읽어도 새로 만들어서 돌려줌 */ }
   if (cur?.data && Date.now() - cur.fetched_at < FRESH) {
-    const NEW_KEYS = ["circuit", "cetus", "invasions", "nightwave", "archimedea", "calendar", "vendors"];
+    const NEW_KEYS = ["circuit", "cetus", "invasions", "nightwave", "archimedea", "calendar", "vendors", "acrithis"];
     if (cur.data && typeof cur.data === "object" && NEW_KEYS.some((k) => !(k in cur!.data))) {
-      // 예전 PC가 올린 것엔 두비리 순환로·낮밤(2.28 이하)·침공·나이트웨이브·아르키메디아(2.30 이하)·1999 달력(2.35 이하)·상인 보너스(2.36 이하)가 없음
+      // 예전 PC가 올린 것엔 두비리 순환로·낮밤(2.28 이하)·침공·나이트웨이브·아르키메디아(2.30 이하)·1999 달력(2.35 이하)·상인 보너스(2.36 이하)·아크리티스(2.37 이하)가 없음
       // → 빠진 것만 직접 만들어 붙임 (서버 표는 그대로)
       try {
         building ||= build().finally(() => { building = null; });

@@ -13,7 +13,7 @@
   PC와 같은 비밀번호(또는 게임 닉네임)로 연결해 컬렉션·체크·도감·월드·커뮤니티·알림을 쓴다 (숙제는 2.32.0부터 PC만). 빌드 도구 없음(순수 HTML/JS/CSS).
 - **안드로이드 앱**: `android/` (휴대폰 웹앱을 감싼 WebView 앱, 버전은 따로 — 아래 '안드로이드 앱').
 - **디스코드 봇 '스토커'**: Edge Function `discord-build` (`/빌드`·`/다운로드`·`/월드`) — 아래 '디스코드 봇'.
-- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.37.0), Supabase 설정 **v20** (`supabase/setup.sql` 맨 위),
+- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.38.0), Supabase 설정 **v20** (`supabase/setup.sql` 맨 위),
   안드로이드 1.8.0.
 - UI·주석·커밋 설명은 한국어. 화면 문구는 "~입니다·~됩니다"(2.18.0부터, 사용자가 "~해요"는 AI 같다고 함), 부탁은 "~해 주세요"·"~하세요" 그대로.
   디스코드 봇 `/다운로드` 맨 아래 줄 "문제나 버그가 있으면 양윤석한테 카톡하셈"은 사용자가 정한 문구라 그대로. 컴퓨터를 잘 모르는 친구도 쓰게 선택지는 적게.
@@ -27,7 +27,7 @@ build_exe.bat
 
 :: 따로 할 때
 python -m pip install -r requirements.txt pyinstaller pytest
-python -m pytest -q tests                 :: 전부 통과해야 함 (지금 85개)
+python -m pytest -q tests                 :: 전부 통과해야 함 (지금 86개)
 python -m PyInstaller --noconfirm --clean wf-mastery-sync.spec
 python tools\make_release.py              :: release\wf-mastery-sync-v<버전>-windows.zip + SHA256SUMS.txt
 python tools\build_mobile.py              :: docs\data\*.json (휴대폰용 고정 데이터) — 버전 올릴 때마다
@@ -116,8 +116,9 @@ python tools\build_items_gear.py <WFCD json 폴더>  :: items_extra.json 의 조
   - 빌드·커뮤니티 탭 나누기: PC `builds.js` `setMode`(`feed.mode`, 서버 `board=-build` → `neq.build`) ↔ 휴대폰 `docs/app.js` `setMode`·`curTab`(`C.mode`, 칩 `data-m`)
   - 성유물 추천·테신 주간 품목: PC `extra.js` ↔ 휴대폰 `docs/app.js`의 `// ---- 성유물 추천·테신 시작`~`끝` 블록(`RP_TIERS`·`rpPicks`·`rpPlat`·`TESHIN`·`tsWeek`)
     글자 그대로 같게 (테스트 `test_relicpicks_rules_same_pc_phone`이 비교), 부품 한국어 = PC `data/relics.json` = 휴대폰 `docs/data/relics.json`(build_mobile)
-    코다·테넷 상인 `CODA_SETS`·`TENET_ALL`·`vdCycle`·`vdNow`·`VD_HOT`·`vdWiki`·`vdListHtml`·`vdBodyHtml`도 이 블록 안 (`vdMark`만 PC·휴대폰 따로)
+    코다·테넷 상인 `CODA_SETS`·`TENET_ALL`·`vdCycle`·`vdNow`·`VD_HOT`·`vdWiki`·`vdListHtml`·`vdBodyHtml`, 아크리티스 `acBodyHtml`·새 3호 `b3Week`도 이 블록 안 (`vdMark`·새 3호 줄 모양만 PC·휴대폰 따로)
   - 코다·테넷 상인 보너스(위키 사용자 제보): PC `vendors.py` `parse`(+ 일정·`NAME_KO`) ↔ Edge Function `world` `vdParse`(+ `VD_KO`) — 무작위 1500경우 같음.
+    아크리티스 PC `vendors.acrithis_parse`(+ `ACRITHIS_ITEMS`) ↔ `acParse`(+ `AC_ITEMS`) — 무작위 1500경우 같음, 페이지 꺼내기 `_page` ↔ `vdPage`
     일정·묶음(`CODA_START`·`CODA_SETS`…)은 화면 공통 블록과도 같게
   - 모드·아케인·자원 도감: PC `data/web/codex.js` ↔ 휴대폰 `docs/app.js` (`CX_RARITY`~`cxMeta`: `cxMatch`·`cxEff`·`cxSkel`·`cxLoose`·`cxSrcHtml`·`cxChipList` 글자 그대로 같게, 테스트 `test_codex_rules_same_pc_phone`), 자료는 둘 다 `data/codex.json`·`codex_src.json`
   - 확인 방법: 파이썬으로 무작위 경우 수백 개를 만들어 브라우저에서 JS 코드를 그대로 돌려 비교 (알림 600개, 즐겨찾기 593개 모두 같음).
@@ -438,6 +439,15 @@ python tools\build_items_gear.py <WFCD json 폴더>  :: items_extra.json 의 조
     제목 '코다 무기 보너스 50% 넘음', 내용 '코다 히루도 냉기 57%'. 예전 버전이 알림 설정을 저장하면 `vendor`가 빠짐 → 기본(켬)으로 보임.
   - 안드로이드는 2.36 이하에서 `p.circuit`만 켜 둔 사람은 월드 알림을 안 받던 것도 같이 고침(조건에 circuit·vendor).
   - 위키 표 모양이 바뀌면 값이 비어 '아직 위키에 없음'으로만 보임 → `_ROW`·`vdParse` 둘 다 고치기.
+
+- 2.38.0 (설정 변경 없음, Edge Function `world` 다시 배포) 아크리티스 주간 상품 + 새 3호 주간 샤드:
+  - 아크리티스(두비리, 게임 공식 이름 — 위키 영어 Acrithis): 위키 `Acrithis/Current Offerings`(사람들이 매주 `AcrithisObserved` 날짜 + `AcrithisItem1~5`로 고침)를
+    코다·테넷과 **같은 요청**으로 받음(`WIKI_URL` titles 에 추가). 주 = 2015-12-21(월) 00:00 UTC 부터 7일, **관찰 날짜가 이번 주일 때만** items.
+    15가지 이름 → 게임 한국어·파토스 고정쇠 값(위키 AcrithisOffering 표)·good(카탈리스트·리액터). 월드 `acrithis` {start, expiry, obs, items[{k, name, cost, good}]}
+    (PC `world.acrithis_source` = `vendors.acrithis_now`, 함수 NEW_KEYS 에 acrithis, 휴대폰은 `acrithis`가 없으면 함수를 부름).
+    화면 '아크리티스 이번 주 상품 (두비리)' — good 은 금색·★. **알림은 안 함** (사용자가 뺌).
+  - 새 3호(해부의 성역, 카비아 랭크 5·평판 30,000) 주간 집정관 샤드: 위키 Bird 3 공식 그대로 2022-09-12 부터 7일마다 청색 → 황색 → 적색 (`b3Week`, 서버 없음).
+    집정관 사냥 칸 아래 한 줄. 게임 화면과 맞는지는 아직 확인 안 함 — 다르면 `B3_START`·순서를.
 
 ## 디스코드 봇 (끝남, 봇 이름 '스토커')
 

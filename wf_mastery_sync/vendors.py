@@ -1,4 +1,5 @@
-"""코다·테넷 무기 상인 이번 순환 보너스 원소·% — 위키 Coda Weapons·Tenet Weapons 의 '사용자 제보' 표.
+"""코다·테넷 무기 상인 이번 순환 보너스 원소·% (위키 Coda Weapons·Tenet Weapons 의 '사용자 제보' 표)
++ 두비리 아크리티스 이번 주 상품 (위키 Acrithis/Current Offerings) — 한 번의 요청으로 같이 받음.
 
 - 보너스는 게임 서버가 순환마다 무작위로 정하고 공식으로는 로그인해야 받는 상점 정보에만 있어서 (안 씀),
   위키 사람들이 4일마다 고쳐 올리는 표를 읽는다: https://wiki.warframe.com/api.php (공개, 몇 시간 안에 고쳐짐)
@@ -17,7 +18,7 @@ import urllib.request
 from . import __version__, net
 
 WIKI_URL = ("https://wiki.warframe.com/api.php?action=query&prop=revisions&rvprop=content%7Ctimestamp&rvslots=main"
-            "&titles=Coda_Weapons%7CTenet_Weapons&format=json&formatversion=2")
+            "&titles=Coda_Weapons%7CTenet_Weapons%7CAcrithis/Current_Offerings&format=json&formatversion=2")
 VD_DAYS = 4 * 86400_000
 CODA_START = 1742256000000   # 2025-03-18 00:00 UTC
 TENET_START = 1744934400000  # 2025-04-18 00:00 UTC
@@ -38,15 +39,32 @@ ELEMENT_KO = {"impact": "충격", "puncture": "관통", "slash": "베기", "heat
 PAGES = (("coda", "Coda Weapons", CODA_START), ("tenet", "Tenet Weapons", TENET_START))
 _ROW = re.compile(r"<tr>[ \t\r\n]*<td>([^<]*)</td>[ \t\r\n]*<td>([^<]*)</td>[ \t\r\n]*<td>([^<]*)</td>[ \t\r\n]*</tr>")
 _TS = re.compile(r"([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})Z")
+# 두비리 아크리티스 이번 주 상품 5개 (위키 Acrithis/Current Offerings — 사람들이 매주 '관찰 날짜'와 함께 고침, 월요일 00:00 UTC 바뀜)
+WEEK = 7 * 86400_000
+ACRITHIS_TITLE = "Acrithis/Current Offerings"
+ACRITHIS_START = 1450656000000  # 2015-12-21 (월) 00:00 UTC — 위키 타이머
+ACRITHIS_ITEMS = {  # 위키 이름 → (게임 한국어, 파토스 고정쇠 값, 카탈리스트·리액터 = 화면 강조)
+    "Orokin Reactor": ("오로킨 리액터 설계도", 20, True), "Orokin Catalyst": ("오로킨 카탈리스트 설계도", 20, True),
+    "Exilus Warframe Adapter": ("엑실러스 워프레임 어댑터", 20, False), "Exilus Weapon Adapter": ("엑실러스 웨폰 어댑터", 20, False),
+    "Primary Arcane Adapter": ("주무기 아케인 어댑터", 25, False), "Secondary Arcane Adapter": ("보조 무기 아케인 어댑터", 25, False),
+    "Forma": ("포르마 설계도", 10, False), "Melee Riven Mod": ("근접 무기 리벤 모드", 15, False), "Pistol Riven Mod": ("보조 무기 리벤 모드", 15, False),
+    "Rifle Riven Mod": ("소총 리벤 모드", 15, False), "Kitgun Riven Mod": ("키트건 리벤 모드", 15, False), "Zaw Riven Mod": ("조우 리벤 모드", 15, False),
+    "Shotgun Riven Mod": ("산탄총 리벤 모드", 15, False), "Companion Weapon Riven Mod": ("동반자 무기 리벤 모드", 20, False),
+    "10,000 Kuva": ("쿠바 10,000", 10, False),
+}
+MONTHS = {m: i + 1 for i, m in enumerate(["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+                                           "November", "December"])}
+_AC_OBS = re.compile(r"\{\{#vardefine:AcrithisObserved\|([A-Za-z]+) ([0-9]{1,2}), ([0-9]{4})\}\}")
+_AC_ITEM = re.compile(r"\{\{#vardefine:AcrithisItem([1-5])\|([^{}|]*)\}\}")
 TTL = 30 * 60      # 초 — 이번 순환 값을 다 받았으면
 TTL_WAIT = 10 * 60  # 아직 제보가 없으면 더 자주
 _lock = threading.Lock()
 _cache: dict = {"at": 0.0, "api": None}
 
 
-def cycle(start: int, now: int) -> tuple[int, int, int]:
-    i = (now - start) // VD_DAYS
-    return i, start + i * VD_DAYS, start + (i + 1) * VD_DAYS
+def cycle(start: int, now: int, step: int = VD_DAYS) -> tuple[int, int, int]:
+    i = (now - start) // step
+    return i, start + i * step, start + (i + 1) * step
 
 
 def iso_ms(s) -> int:
@@ -77,22 +95,27 @@ def _pct(cell: str) -> float:
     return p if 0 < p <= 100 else 0.0
 
 
-def parse(api, now: int) -> dict:
-    """api.php 결과 → {coda: {start, expiry, rev, items: [{k, name, el, pct}]}, tenet: {…}} (items = 이번 순환 묶음 순서)"""
+def _page(api, title: str) -> tuple[int, str | None]:
+    """api.php 결과에서 한 페이지 → (고친 시각 ms, 글)"""
     pages = (api.get("query") or {}).get("pages") if isinstance(api, dict) and isinstance(api.get("query"), dict) else None
     pages = [p for p in pages if isinstance(p, dict)] if isinstance(pages, list) else []
+    page = next((p for p in pages if p.get("title") == title), None)
+    revs = page.get("revisions") if page else None
+    rev = revs[0] if isinstance(revs, list) and revs and isinstance(revs[0], dict) else {}
+    main = (rev.get("slots") or {}).get("main") if isinstance(rev.get("slots"), dict) else None
+    text = main.get("content") if isinstance(main, dict) else None
+    return iso_ms(rev.get("timestamp")), text if isinstance(text, str) else None
+
+
+def parse(api, now: int) -> dict:
+    """api.php 결과 → {coda: {start, expiry, rev, items: [{k, name, el, pct}]}, tenet: {…}} (items = 이번 순환 묶음 순서)"""
     out: dict = {}
     for kind, title, start in PAGES:
         i, s, e = cycle(start, now)
         cur = CODA_SETS[i % 2] if kind == "coda" else TENET_ALL
-        page = next((p for p in pages if p.get("title") == title), None)
-        revs = page.get("revisions") if page else None
-        rev = revs[0] if isinstance(revs, list) and revs and isinstance(revs[0], dict) else {}
-        ts = iso_ms(rev.get("timestamp"))
-        main = (rev.get("slots") or {}).get("main") if isinstance(rev.get("slots"), dict) else None
-        text = main.get("content") if isinstance(main, dict) else None
+        ts, text = _page(api, title)
         items: list = []
-        if ts >= s and isinstance(text, str):
+        if ts >= s and text is not None:
             found: dict = {}
             for m in _ROW.finditer(text):
                 k = _name(m.group(1))
@@ -104,6 +127,28 @@ def parse(api, now: int) -> dict:
             items = [found[k] for k in cur if k in found]
         out[kind] = {"start": s, "expiry": e, "rev": ts, "items": items}
     return out
+
+
+def acrithis_parse(api, now: int) -> dict:
+    """api.php 결과 → {start, expiry, obs(관찰 날짜 ms), items: [{k, name, cost, good}]} (관찰 날짜가 이번 주일 때만 items)"""
+    i, s, e = cycle(ACRITHIS_START, now, WEEK)
+    _ts, text = _page(api, ACRITHIS_TITLE)
+    obs, items = 0, []
+    if text is not None:
+        m = _AC_OBS.search(text)
+        if m and m.group(1) in MONTHS and 1 <= int(m.group(2)) <= 31:
+            from calendar import timegm
+            obs = timegm((int(m.group(3)), MONTHS[m.group(1)], int(m.group(2)), 0, 0, 0, 0, 0, 0)) * 1000
+        if s <= obs < e:
+            slots: dict = {}
+            for m in _AC_ITEM.finditer(text):
+                slots.setdefault(m.group(1), m.group(2).strip(" "))
+            for n in "12345":
+                k = slots.get(n)
+                if k in ACRITHIS_ITEMS and all(x["k"] != k for x in items):
+                    ko, cost, good = ACRITHIS_ITEMS[k]
+                    items.append({"k": k, "name": ko, "cost": cost, "good": good})
+    return {"start": s, "expiry": e, "obs": obs, "items": items}
 
 
 def _fetch() -> dict:
@@ -119,7 +164,8 @@ def current(now: int | None = None) -> dict | None:
     with _lock:
         api, at = _cache["api"], _cache["at"]
         v = parse(api, now) if api else None
-        waiting = v is None or any(x["rev"] < x["start"] for x in v.values())
+        a = acrithis_parse(api, now) if api else None
+        waiting = v is None or any(x["rev"] < x["start"] for x in v.values()) or not (a and a["start"] <= a["obs"] < a["expiry"])
         if time.time() - at >= (TTL_WAIT if waiting else TTL):
             _cache["at"] = time.time()  # 실패해도 잠깐은 다시 안 부름
             try:
@@ -129,3 +175,12 @@ def current(now: int | None = None) -> dict | None:
             except Exception:  # noqa: BLE001 - 위키 값은 덤
                 pass
     return v
+
+
+def acrithis_now(now: int | None = None) -> dict | None:
+    """월드 정보에 붙일 `acrithis` (current 와 같은 위키 응답을 씀 — 위키를 더 부르지 않음)"""
+    now = now or int(time.time() * 1000)
+    current(now)
+    with _lock:
+        api = _cache["api"]
+    return acrithis_parse(api, now) if api else None

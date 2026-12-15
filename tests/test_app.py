@@ -3847,3 +3847,40 @@ def test_vendor_current_waits_for_fetch():
     finally:
         vendors._fetch = real
         vendors._cache.update(at=0.0, api=None)
+
+
+def _acrithis_page(observed: str, items: list[str]) -> dict:
+    text = ("<!-- Valid item names ...\nOrokin Reactor\n-->{{#vardefine:AcrithisObserved|%s}}<!--\n" % observed
+            + "".join("-->{{#vardefine:AcrithisItem%d|%s}}<!--\n" % (i + 1, n) for i, n in enumerate(items))
+            + "--><noinclude>\n'''Currently reported''' {{#var:AcrithisItem1}}</noinclude>")
+    return {"title": "Acrithis/Current Offerings", "revisions": [{"timestamp": "2026-12-14T03:05:39Z", "slots": {"main": {"content": text}}}]}
+
+
+def test_acrithis_wiki_parse():
+    """두비리 아크리티스 이번 주 상품 (위키 Acrithis/Current Offerings, 관찰 날짜가 이번 주일 때만)"""
+    from wf_mastery_sync import vendors
+    now = 1797314400000  # 2026-12-15 06:00 UTC, 주는 2026-12-14(월) 00:00 UTC 시작
+    week = 1797206400000
+    api = _wiki_api("2026-12-14T03:05:26Z", "2026-12-13T00:12:20Z")
+    api["query"]["pages"].append(_acrithis_page("December 14, 2026", ["Orokin Catalyst", "Orokin Reactor", " Exilus Warframe Adapter ", "10,000 Kuva", "Forma"]))
+    a = vendors.acrithis_parse(api, now)
+    assert a["start"] == week and a["expiry"] == week + 7 * 86400_000 and a["obs"] == week
+    assert a["items"] == [
+        {"k": "Orokin Catalyst", "name": "오로킨 카탈리스트 설계도", "cost": 20, "good": True},
+        {"k": "Orokin Reactor", "name": "오로킨 리액터 설계도", "cost": 20, "good": True},
+        {"k": "Exilus Warframe Adapter", "name": "엑실러스 워프레임 어댑터", "cost": 20, "good": False},
+        {"k": "10,000 Kuva", "name": "쿠바 10,000", "cost": 10, "good": False},
+        {"k": "Forma", "name": "포르마 설계도", "cost": 10, "good": False}]
+    assert vendors.parse(api, now)["coda"]["items"]  # 같은 응답에서 코다·테넷도 그대로
+    # 지난주 관찰 → 아직 제보 없음
+    api["query"]["pages"][-1] = _acrithis_page("December 7, 2026", ["Forma"])
+    old = vendors.acrithis_parse(api, now)
+    assert old["items"] == [] and old["obs"] == week - 7 * 86400_000
+    # 모르는 이름·같은 이름 두 번은 뺌, 날짜 모양이 이상하면 obs 0
+    api["query"]["pages"][-1] = _acrithis_page("December 15, 2026", ["Forma", "Mystery Box", "Forma", "Zaw Riven Mod"])
+    assert [x["k"] for x in vendors.acrithis_parse(api, now)["items"]] == ["Forma", "Zaw Riven Mod"]
+    for bad in ("Dec 14, 2026", "December 14 2026", "Smarch 14, 2026", ""):
+        api["query"]["pages"][-1] = _acrithis_page(bad, ["Forma"])
+        assert vendors.acrithis_parse(api, now) == {"start": week, "expiry": week + 7 * 86400_000, "obs": 0, "items": []}
+    assert vendors.acrithis_parse(None, now)["items"] == []
+

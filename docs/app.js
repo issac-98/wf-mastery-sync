@@ -1469,11 +1469,11 @@
     } catch (e) {
       W.error = e.message;
     }
-    if (!W.data || Date.now() - W.at > 10 * 60000 || !("vendors" in W.data)) {  // 예전 PC가 올린 것엔 순환로·낮밤·침공·나이트웨이브·아르키메디아(2.30 이하)·1999 달력(2.35 이하)·상인 보너스(2.36 이하)가 없음 → 함수가 붙여 줌
+    if (!W.data || Date.now() - W.at > 10 * 60000 || !("acrithis" in W.data)) {  // 예전 PC가 올린 것엔 순환로·낮밤·침공·나이트웨이브·아르키메디아(2.30 이하)·1999 달력(2.35 이하)·상인 보너스(2.36 이하)·아크리티스(2.37 이하)가 없음 → 함수가 붙여 줌
       try {
         const base = String(META.supabase.url || "").replace(/\/$/, "");
         const r = await (await fetch(`${base}/functions/v1/world`)).json();
-        if (r?.data && (Number(r.fetched_at) > W.at || (W.data && !("vendors" in W.data) && "vendors" in r.data))) {
+        if (r?.data && (Number(r.fetched_at) > W.at || (W.data && !("acrithis" in W.data) && "acrithis" in r.data))) {
           W.data = r.data; W.at = Number(r.fetched_at); W.error = "";
         }
       } catch { /* 예전 서버 것 그대로 */ }
@@ -1605,6 +1605,25 @@
       <div class="fine">${vdNote(tw)}</div>
       <div class="fine">순서는 게임 자료로 계산한 것입니다. 게임과 다르면 신고해 주세요.</div>` };
   }
+  // 두비리 아크리티스 이번 주 상품 (월드 acrithis = 위키 사용자 제보, PC vendors.acrithis_parse ↔ Edge Function world acParse) — 카탈리스트·리액터 강조
+  // 새 3호 이번 주 집정관 샤드 (위키 Bird 3: 2022-09-12 부터 7일마다 청색 → 황색 → 적색, 월요일 00:00 UTC 바뀜)
+  const WEEK_MS = 7 * 86400000, AC_START = Date.UTC(2015, 11, 21), B3_START = Date.UTC(2022, 8, 12);
+  const B3_SHARDS = [["청색", "#3d7fd6"], ["황색", "#e3a72f"], ["적색", "#d6453d"]];
+  function b3Week(now) {
+    const i = Math.floor((now - B3_START) / WEEK_MS), k = ((i % 3) + 3) % 3;
+    return { cur: B3_SHARDS[k], next: B3_SHARDS[(k + 1) % 3], expiry: B3_START + (i + 1) * WEEK_MS };
+  }
+  function acBodyHtml(now, a) {
+    const start = AC_START + Math.floor((now - AC_START) / WEEK_MS) * WEEK_MS, expiry = start + WEEK_MS;
+    const ok = !!a && typeof a === "object" && a.start === start && Array.isArray(a.items) && a.items.length > 0;
+    const items = ok ? a.items.filter((x) => x && typeof x.name === "string") : [];
+    const good = items.some((x) => x.good === true);
+    const body = !a || typeof a !== "object" ? `<div class="fine">아크리티스 정보를 받지 못했습니다.</div>`
+      : !ok ? `<div class="fine">이번 주 상품이 아직 위키에 없습니다 (보통 월요일 안에 올라옵니다).</div>`
+      : `<div class="circ-list">${items.map((x) => `<span class="circ-it${x.good === true ? " good2" : ""}">${x.good === true ? "★ " : ""}${esc(x.name)} <span class="pill ${x.good === true ? "inc2" : "vd"}">파토스 고정쇠 ${Number(x.cost) || 0}</span></span>`).join("")}</div>
+        <div class="fine">위키 사용자 제보 (${new Date(a.obs).toLocaleDateString("ko-KR", { month: "long", day: "numeric", timeZone: "UTC" })} 기준) · 매주 5개가 바뀝니다.</div>`;
+    return { sub: `바뀌기까지 ${until(expiry)}${good ? " · ★ 카탈리스트·리액터" : ""}`, body };
+  }
   // ---- 성유물 추천·테신 끝
 
   // 성유물 추천 (PC extra.js renderRelicPicks 와 같게 — WFInfo 를 직접 부름, 1시간 기억)
@@ -1735,6 +1754,9 @@
     const sh = ar && ARCHON_SHARD.find(([k]) => String(ar.boss || "").toLowerCase().includes(k));
     const arHtml = ar ? `<div class="big"><b>${esc(ar.boss)}</b>${sh ? ` <span class="shard" style="--c:${sh[2]}"><i></i>${sh[1]} 집정관 샤드</span>` : ""}</div><ol class="stages">${ar.missions.map((m) => `<li><b>${esc(m.mission)}</b> · ${esc(m.node)}</li>`).join("")}</ol>`
       : `<div class="fine">집정관 사냥 정보가 없습니다.</div>`;
+    const b3 = b3Week(now);  // 새 3호 주간 샤드 (공통 블록) — PC extra.js renderArchon 과 같은 내용
+    const b3Html = `<div class="b3-line">새 3호 <span class="fine">(해부의 성역)</span> 이번 주 <span class="shard" style="--c:${b3.cur[1]}"><i></i>${b3.cur[0]} 집정관 샤드</span>
+      <div class="fine">카비아 랭크 5 · 평판 30,000 · 다음 주 ${b3.next[0]} · 바뀌기까지 ${until(b3.expiry)}</div></div>`;
     const b = d.baro;
     let baHtml = `<div class="fine">바로 키티어 정보가 없습니다.</div>`, baSub = "";
     if (b && b.expiry > now) {
@@ -1815,20 +1837,21 @@
         ${xs.map((x) => `<div class="nw-row"><div><b>${esc(x.name)}</b>${x.desc ? `<div class="fine">${esc(x.desc)}</div>` : ""}</div>
           <div class="nw-end">${x.standing ? `<span class="tag">${num(x.standing)} 평판</span>` : ""}${k === "d" ? `<div class="fine">${until(x.expiry)}</div>` : ""}</div></div>`).join("")}`;
     }).join("") + `<div class="fine">진행도는 게임에서 확인해 주세요.</div>` : `<div class="fine">나이트웨이브 정보가 없습니다.</div>`;
-    const vd = vdBodyHtml(now, d.vendors);
+    const vd = vdBodyHtml(now, d.vendors), ac = acBodyHtml(now, d.acrithis);
     el.innerHTML = head
       + wPanel("균열", "", fisHtml)
       + wPanel("성유물 추천", "", rpHtml(fis, now))
       + wPanel("중재", cur ? until(cur.expiry) : "", arbHtml)
       + wPanel("낮·밤·날씨", "", cyHtml)
       + wPanel("출격", s ? until(s.expiry) : "", soHtml)
-      + wPanel("집정관 사냥", ar ? until(ar.expiry) : "", arHtml)
+      + wPanel("집정관 사냥", ar ? until(ar.expiry) : "", arHtml + b3Html)
       + wPanel("아르키메디아", "", archHtml)
       + wPanel("얼럿", alerts.length ? `${alerts.length}개` : "", alHtml)
       + wPanel("침공", invs.length ? `${invs.length}곳` : "", invHtml)
       + wPanel("두비리 순환로", c ? `바뀌기까지 ${until(c.expiry)}` : "", ciHtml)
       + wPanel("강철의 길 상점 (테신)", `바뀌기까지 ${until(tsWeek(now).expiry)}`, tsHtml(now))
       + wPanel("코다·테넷 무기 상인", vd.sub, vd.body)
+      + wPanel("아크리티스 이번 주 상품 (두비리)", ac.sub, ac.body)
       + wPanel("나이트웨이브", nw?.expiry > now ? `시즌 끝까지 ${until(nw.expiry)}` : "", nwHtml)
       + wPanel(`1999 달력${cal?.season ? ` · ${esc(cal.season)}` : ""}`, cal ? `바뀌기까지 ${until(cal.expiry)}` : "", calHtml(cal))
       + wPanel("바로 키티어", baSub, baHtml);
