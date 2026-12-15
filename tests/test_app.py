@@ -3823,3 +3823,27 @@ def test_vendor_alert():
     low = {"fetchedAt": now, "vendors": {"coda": {**v["coda"], "items": [{"k": "a", "name": "가", "el": "독성", "pct": 49.9}]}, "tenet": "x"}}
     assert alerts.world_alerts(low, {"arb": "off"}, now) == []
     assert alerts.world_alerts({"fetchedAt": now, "vendors": [1]}, {"arb": "off"}, now) == []
+
+
+def test_vendor_current_waits_for_fetch():
+    """프로그램을 켠 직후 여러 곳에서 동시에 부르면 위키를 받는 중인 것을 기다려 같은 값을 받음 (빈 값 안 돌려줌)"""
+    from wf_mastery_sync import vendors
+    real, calls = vendors._fetch, []
+    def slow():
+        calls.append(1)
+        _time.sleep(0.3)
+        return _wiki_api("2026-12-14T03:05:26Z", "2026-12-13T00:12:20Z")
+    vendors._fetch = slow
+    vendors._cache.update(at=0.0, api=None)
+    try:
+        now = 1797314400000
+        got = []
+        ts = [threading.Thread(target=lambda: got.append(vendors.current(now))) for _ in range(3)]
+        for t in ts:
+            t.start()
+        for t in ts:
+            t.join()
+        assert len(calls) == 1 and len(got) == 3 and all(g and len(g["coda"]["items"]) == 3 for g in got)
+    finally:
+        vendors._fetch = real
+        vendors._cache.update(at=0.0, api=None)

@@ -113,20 +113,19 @@ def _fetch() -> dict:
 
 
 def current(now: int | None = None) -> dict | None:
-    """월드 정보에 붙일 `vendors` (위키를 30분 — 제보 전이면 10분 — 에 한 번, 못 받으면 마지막 것)"""
+    """월드 정보에 붙일 `vendors` (위키를 30분 — 제보 전이면 10분 — 에 한 번, 못 받으면 마지막 것).
+    동시에 부르면 받는 중인 것을 기다림 (켠 직후 첫 월드에 빈 값이 나가지 않게)"""
     now = now or int(time.time() * 1000)
     with _lock:
         api, at = _cache["api"], _cache["at"]
-    v = parse(api, now) if api else None
-    waiting = v is None or any(x["rev"] < x["start"] for x in v.values())
-    if time.time() - at >= (TTL_WAIT if waiting else TTL):
-        with _lock:
+        v = parse(api, now) if api else None
+        waiting = v is None or any(x["rev"] < x["start"] for x in v.values())
+        if time.time() - at >= (TTL_WAIT if waiting else TTL):
             _cache["at"] = time.time()  # 실패해도 잠깐은 다시 안 부름
-        try:
-            api = _fetch()
-            with _lock:
+            try:
+                api = _fetch()
                 _cache["api"] = api
-            v = parse(api, now)
-        except Exception:  # noqa: BLE001 - 위키 값은 덤
-            pass
+                v = parse(api, now)
+            except Exception:  # noqa: BLE001 - 위키 값은 덤
+                pass
     return v
