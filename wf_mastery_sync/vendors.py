@@ -1,0 +1,132 @@
+"""코다·테넷 무기 상인 이번 순환 보너스 원소·% — 위키 Coda Weapons·Tenet Weapons 의 '사용자 제보' 표.
+
+- 보너스는 게임 서버가 순환마다 무작위로 정하고 공식으로는 로그인해야 받는 상점 정보에만 있어서 (안 씀),
+  위키 사람들이 4일마다 고쳐 올리는 표를 읽는다: https://wiki.warframe.com/api.php (공개, 몇 시간 안에 고쳐짐)
+- 일정·묶음 = 화면 vdNow (PC extra.js ↔ 휴대폰 docs/app.js) 와 같음 (위키 타이머: 코다 2025-03-18, 테넷 2025-04-18 부터 4일마다).
+- 이번 순환이 시작된 뒤에 고친 글일 때만 값을 씀 (그 전 글이면 items 가 빔 = 아직 제보 없음).
+- 같은 규칙: Edge Function world 의 vdParse (월드 정보 `vendors` — 알림은 PC alerts.py ↔ push/rules.js ↔ Notify.kt 가 이것만 봄).
+"""
+from __future__ import annotations
+
+import json
+import re
+import threading
+import time
+import urllib.request
+
+from . import __version__, net
+
+WIKI_URL = ("https://wiki.warframe.com/api.php?action=query&prop=revisions&rvprop=content%7Ctimestamp&rvslots=main"
+            "&titles=Coda_Weapons%7CTenet_Weapons&format=json&formatversion=2")
+VD_DAYS = 4 * 86400_000
+CODA_START = 1742256000000   # 2025-03-18 00:00 UTC
+TENET_START = 1744934400000  # 2025-04-18 00:00 UTC
+CODA_SETS = [  # 위키 Batch A · Batch B (화면 CODA_SETS 와 같게)
+    ["coda hema", "dual coda torxica", "coda motovore", "coda sporothrix", "coda catabolyst", "coda mire", "coda pox"],
+    ["coda bassocyst", "coda tysis", "coda caustacyst", "coda synapse", "coda hirudo", "coda pathocyst", "coda bubonico"],
+]
+TENET_ALL = ["tenet agendus", "tenet exec", "tenet livia", "tenet grigori", "tenet ferrox"]
+NAME_KO = {  # 컬렉션 한국어 이름 (알림 문구용)
+    "coda hema": "코다 헤마", "dual coda torxica": "듀얼 코다 톡시카", "coda motovore": "코다 모토보어", "coda sporothrix": "코다 스포로트릭스",
+    "coda catabolyst": "코다 카타볼리스트", "coda mire": "코다 마이어", "coda pox": "코다 폭스", "coda bassocyst": "코다 바소시스트",
+    "coda tysis": "코다 타이시스", "coda caustacyst": "코다 커스타시스트", "coda synapse": "코다 시냅스", "coda hirudo": "코다 히루도",
+    "coda pathocyst": "코다 패소시스트", "coda bubonico": "코다 뷰보니코", "tenet agendus": "테넷 아젠더스", "tenet exec": "테넷 엑제크",
+    "tenet livia": "테넷 리비아", "tenet grigori": "테넷 그리고리", "tenet ferrox": "테넷 페록스",
+}
+ELEMENT_KO = {"impact": "충격", "puncture": "관통", "slash": "베기", "heat": "화염", "cold": "냉기", "electricity": "전기", "toxin": "독성",
+              "blast": "폭발", "corrosive": "부식", "gas": "가스", "magnetic": "자성", "radiation": "방사능", "viral": "바이러스"}
+PAGES = (("coda", "Coda Weapons", CODA_START), ("tenet", "Tenet Weapons", TENET_START))
+_ROW = re.compile(r"<tr>[ \t\r\n]*<td>([^<]*)</td>[ \t\r\n]*<td>([^<]*)</td>[ \t\r\n]*<td>([^<]*)</td>[ \t\r\n]*</tr>")
+_TS = re.compile(r"([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})Z")
+TTL = 30 * 60      # 초 — 이번 순환 값을 다 받았으면
+TTL_WAIT = 10 * 60  # 아직 제보가 없으면 더 자주
+_lock = threading.Lock()
+_cache: dict = {"at": 0.0, "api": None}
+
+
+def cycle(start: int, now: int) -> tuple[int, int, int]:
+    i = (now - start) // VD_DAYS
+    return i, start + i * VD_DAYS, start + (i + 1) * VD_DAYS
+
+
+def iso_ms(s) -> int:
+    m = _TS.fullmatch(s) if isinstance(s, str) else None
+    if not m:
+        return 0
+    from calendar import timegm
+    y, mo, d, h, mi, se = (int(x) for x in m.groups())
+    if not (1 <= mo <= 12 and 1 <= d <= 31 and h < 24 and mi < 60 and se < 60):
+        return 0
+    return timegm((y, mo, d, h, mi, se, 0, 0, 0)) * 1000
+
+
+def _name(cell: str) -> str:
+    m = re.match(r"^[ \t\r\n]*\{\{[ \t]*Weapon[ \t]*\|([^|}]*)", cell)
+    s = re.sub(r"[ \t\r\n]+", " ", m.group(1) if m else cell).strip(" ")
+    return re.sub(r"[A-Z]", lambda c: c.group(0).lower(), s)
+
+
+def _element(cell: str) -> str:
+    m = re.search(r"\{\{[ \t]*D[ \t]*\|[ \t]*([A-Za-z]+)", cell)
+    return ELEMENT_KO.get(m.group(1).lower(), "") if m else ""
+
+
+def _pct(cell: str) -> float:
+    m = re.search(r"\|[ \t]*([0-9]{1,3}(?:\.[0-9]{1,2})?)[ \t]*\}\}", cell)
+    p = float(m.group(1)) if m else 0.0
+    return p if 0 < p <= 100 else 0.0
+
+
+def parse(api, now: int) -> dict:
+    """api.php 결과 → {coda: {start, expiry, rev, items: [{k, name, el, pct}]}, tenet: {…}} (items = 이번 순환 묶음 순서)"""
+    pages = (api.get("query") or {}).get("pages") if isinstance(api, dict) and isinstance(api.get("query"), dict) else None
+    pages = [p for p in pages if isinstance(p, dict)] if isinstance(pages, list) else []
+    out: dict = {}
+    for kind, title, start in PAGES:
+        i, s, e = cycle(start, now)
+        cur = CODA_SETS[i % 2] if kind == "coda" else TENET_ALL
+        page = next((p for p in pages if p.get("title") == title), None)
+        revs = page.get("revisions") if page else None
+        rev = revs[0] if isinstance(revs, list) and revs and isinstance(revs[0], dict) else {}
+        ts = iso_ms(rev.get("timestamp"))
+        main = (rev.get("slots") or {}).get("main") if isinstance(rev.get("slots"), dict) else None
+        text = main.get("content") if isinstance(main, dict) else None
+        items: list = []
+        if ts >= s and isinstance(text, str):
+            found: dict = {}
+            for m in _ROW.finditer(text):
+                k = _name(m.group(1))
+                if k not in cur or k in found:
+                    continue
+                el, pct = _element(m.group(2)), _pct(m.group(3))
+                if el and pct:
+                    found[k] = {"k": k, "name": NAME_KO.get(k, k), "el": el, "pct": pct}
+            items = [found[k] for k in cur if k in found]
+        out[kind] = {"start": s, "expiry": e, "rev": ts, "items": items}
+    return out
+
+
+def _fetch() -> dict:
+    req = urllib.request.Request(WIKI_URL, headers={"User-Agent": f"wf-mastery-sync/{__version__} (friends tool)", "Accept": "application/json"})
+    with net.urlopen(req, timeout=20) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+
+def current(now: int | None = None) -> dict | None:
+    """월드 정보에 붙일 `vendors` (위키를 30분 — 제보 전이면 10분 — 에 한 번, 못 받으면 마지막 것)"""
+    now = now or int(time.time() * 1000)
+    with _lock:
+        api, at = _cache["api"], _cache["at"]
+    v = parse(api, now) if api else None
+    waiting = v is None or any(x["rev"] < x["start"] for x in v.values())
+    if time.time() - at >= (TTL_WAIT if waiting else TTL):
+        with _lock:
+            _cache["at"] = time.time()  # 실패해도 잠깐은 다시 안 부름
+        try:
+            api = _fetch()
+            with _lock:
+                _cache["api"] = api
+            v = parse(api, now)
+        except Exception:  # noqa: BLE001 - 위키 값은 덤
+            pass
+    return v

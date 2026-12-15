@@ -4,7 +4,7 @@
 // 커뮤니티 알림 = 휴대폰 docs/app.js nCompute · 안드로이드 Notify.kt community() 와 같은 규칙 (key 도 안드로이드와 같게).
 // 한쪽을 바꾸면 나머지도 똑같이.
 
-export const AL_DEF = { arb: "S", reward: true, baro: true, chores: true, circuit: true };
+export const AL_DEF = { arb: "S", reward: true, baro: true, chores: true, circuit: true, vendor: true };
 const ARB_TIERS = { S: ["S"], SA: ["S", "A"], off: [] };
 const WORDS = ["카탈리스트", "리액터", "포르마", "엑실러스", "니타인", "catalyst", "reactor", "forma", "exilus", "nitain"];
 const LEAD = 60 * 60000;           // 중재: 시작 1시간 전부터
@@ -21,7 +21,7 @@ const obj = (x) => (x && typeof x === "object" && !Array.isArray(x) ? x : {});
 export function alClean(p) {
   p = obj(p);
   const out = { at: int(p.at), arb: Object.hasOwn(ARB_TIERS, p.arb) ? p.arb : AL_DEF.arb };
-  for (const k of ["reward", "baro", "chores", "circuit"]) out[k] = typeof p[k] === "boolean" ? p[k] : AL_DEF[k];
+  for (const k of ["reward", "baro", "chores", "circuit", "vendor"]) out[k] = typeof p[k] === "boolean" ? p[k] : AL_DEF[k];
   return out;
 }
 
@@ -73,6 +73,22 @@ export function worldAlerts(w, p, now, snap = null, ux = null) {
       const parts = [...(frames.length ? [`마스터 안 한 워프레임 ${frames.join(", ")}`] : []), ...(goods.length ? [`좋은 인카논 ${goods.join(", ")}`] : [])];
       out.push({ key: `circuit:${int(c.activation)}`, title: "두비리 순환로 이번 주 보상", text: parts.join(" · ") });
     }
+  }
+  if (p.vendor && w.vendors && typeof w.vendors === "object" && !Array.isArray(w.vendors)) out.push(...vendorAlerts(w.vendors, now));
+  return out;
+}
+
+// 코다·테넷 상인: 월드 vendors(위키 사용자 제보) 중 이번 순환 보너스 50% 이상 → 상인마다 순환에 한 번 (PC alerts.vendor_alerts)
+export const VENDOR_HOT = 50;
+export function vendorAlerts(v, now) {
+  const out = [];
+  const num = (x) => (typeof x === "number" && Number.isFinite(x) ? x : 0), s = (x) => (typeof x === "string" ? x : "");
+  for (const [kind, label] of [["coda", "코다 무기"], ["tenet", "테넷 근접 무기"]]) {
+    const x = v[kind];
+    if (!x || typeof x !== "object" || Array.isArray(x) || !(int(x.start) <= now && now < int(x.expiry)) || !Array.isArray(x.items)) continue;
+    const hot = x.items.filter((it) => it && typeof it === "object" && num(it.pct) >= VENDOR_HOT);
+    if (hot.length) out.push({ key: `vendor:${kind}:${int(x.start)}`, title: `${label} 보너스 50% 넘음`,
+      text: hot.map((it) => `${s(it.name)} ${s(it.el)} ${num(it.pct)}%`).join(" · ") });
   }
   return out;
 }

@@ -299,11 +299,12 @@
     return { cur: at(i), next: at((i + 1) % L), start: TS_START + w * TS_WEEK, expiry: TS_START + (w + 1) * TS_WEEK, list: TESHIN.map((_, k) => at(k)) };
   }
   // 코다 무기 상인(라이브 심장 세포 10개): 7개 묶음 둘이 4일마다 번갈아 · 테넷 근접 무기(에르고 글래스트, 커럽티드 홀로키 40개): 5개 늘 같고 4일마다 보너스만 바뀜
-  // 게임 자료 ExportVendors + SpaceNinjaServer 의 계산을 옮긴 것 (공식 확인 아님, 보너스 원소·%는 무작위라 모름). 값 = 컬렉션 열쇠
-  const VD_DAYS = 4 * 86400000, CODA_START = Date.UTC(2025, 2, 3), TENET_START = Date.UTC(2025, 3, 18);
-  const CODA_SETS = [
-    ["coda bassocyst", "coda tysis", "coda caustacyst", "coda synapse", "coda hirudo", "coda pathocyst", "coda bubonico"],
+  // 묶음 = 게임 자료 ExportVendors, 바뀌는 때 = 위키 Coda Weapons·Tenet Weapons 타이머 (2026-12 위키 고친 기록 4일마다와 맞음 —
+  // SpaceNinjaServer 의 코다 시작일 2025-03-03 은 하루 어긋남). 보너스 원소·%는 서버 무작위라 계산 못 함. 값 = 컬렉션 열쇠
+  const VD_DAYS = 4 * 86400000, CODA_START = Date.UTC(2025, 2, 18), TENET_START = Date.UTC(2025, 3, 18);
+  const CODA_SETS = [  // 위키 Batch A (2025-03-18 부터) · Batch B
     ["coda hema", "dual coda torxica", "coda motovore", "coda sporothrix", "coda catabolyst", "coda mire", "coda pox"],
+    ["coda bassocyst", "coda tysis", "coda caustacyst", "coda synapse", "coda hirudo", "coda pathocyst", "coda bubonico"],
   ];
   const TENET_ALL = ["tenet agendus", "tenet exec", "tenet livia", "tenet grigori", "tenet ferrox"];
   function vdCycle(start, now) {
@@ -313,6 +314,41 @@
   function vdNow(now) {
     const c = vdCycle(CODA_START, now), b = ((c.i % 2) + 2) % 2;
     return { coda: { ...c, cur: CODA_SETS[b], next: CODA_SETS[1 - b] }, tenet: { ...vdCycle(TENET_START, now), cur: TENET_ALL } };
+  }
+  // 월드 vendors = 이번 순환 보너스 (위키 사용자 제보, PC vendors.py ↔ Edge Function world vdParse) → 상인마다
+  // {state: ok(이번 순환 값)·wait(아직 제보 없음)·none(못 받음), by: {열쇠: {el, pct}}, rev}. VD_HOT 넘으면 강조 (알림 기준 alerts.VENDOR_HOT 과 같게)
+  const VD_HOT = 50;
+  function vdWiki(vendors, kind, c) {
+    const x = vendors && typeof vendors === "object" ? vendors[kind] : null;
+    if (!x || typeof x !== "object") return { state: "none", by: {}, rev: 0 };
+    if (x.start !== c.start || !(x.rev >= x.start) || !Array.isArray(x.items)) return { state: "wait", by: {}, rev: 0 };
+    const by = {};
+    for (const it of x.items) if (it && typeof it.k === "string" && typeof it.pct === "number") by[it.k] = it;
+    return { state: "ok", by, rev: x.rev };
+  }
+  function vdNote(w) {
+    return w.state === "ok" ? `보너스 = 위키 사용자 제보 (${new Date(w.rev).toLocaleString("ko-KR", { month: "long", day: "numeric", hour: "numeric", minute: "2-digit" })} 고침)`
+      : w.state === "wait" ? "이번 순환 보너스가 아직 위키에 없습니다 (보통 몇 시간 안에 올라옵니다)." : "보너스 정보를 받지 못했습니다.";
+  }
+  function vdListHtml(keys, w) {  // vdMark·esc 는 PC·휴대폰이 따로 (이름·마스터리 = 컬렉션)
+    const pill = (x) => (x.m === "todo" ? ` <span class="pill prog">마스터 안 함</span>` : x.m === "prog" ? ` <span class="pill prog">랭크 ${x.rank ?? 0}</span>`
+      : x.m === "done" ? ` <span class="pill done">✔</span>` : "");
+    return `<div class="circ-list">${keys.map((k) => {
+      const x = vdMark(k), b = w.by[k], hot = !!b && b.pct >= VD_HOT;
+      const bonus = b ? ` <span class="pill ${hot ? "inc2" : "vd"}">${hot ? "★ " : ""}${esc(b.el)} ${b.pct}%</span>` : "";
+      return `<span class="circ-it${x.m === "todo" || x.m === "prog" ? " want" : ""}${hot ? " good2" : ""}">${esc(x.name)}${bonus}${pill(x)}</span>`;
+    }).join("")}</div>`;
+  }
+  function vdBodyHtml(now, vendors) {
+    const v = vdNow(now), cw = vdWiki(vendors, "coda", v.coda), tw = vdWiki(vendors, "tenet", v.tenet);
+    const hot = v.coda.cur.filter((k) => cw.by[k]?.pct >= VD_HOT).length + v.tenet.cur.filter((k) => tw.by[k]?.pct >= VD_HOT).length;
+    return { sub: hot ? `★ 보너스 50% 넘음 ${hot}개` : "",
+      body: `<div class="circ-h">코다 무기 <span class="fine">· 라이브 심장 세포 10개 · 바뀌기까지 ${until(v.coda.expiry)}</span></div>${vdListHtml(v.coda.cur, cw)}
+      <div class="fine">${vdNote(cw)}</div>
+      <div class="fine">다음: ${v.coda.next.map((k) => esc(vdMark(k).name)).join(", ")}</div>
+      <div class="circ-h">테넷 근접 무기 <span class="fine">· 에르고 글래스트 · 커럽티드 홀로키 40개 · 보너스 바뀌기까지 ${until(v.tenet.expiry)}</span></div>${vdListHtml(v.tenet.cur, tw)}
+      <div class="fine">${vdNote(tw)}</div>
+      <div class="fine">순서는 게임 자료로 계산한 것입니다. 게임과 다르면 신고해 주세요.</div>` };
   }
   // ---- 성유물 추천·테신 끝
 
@@ -398,7 +434,7 @@
     $("#calPanel").innerHTML = panel(`1999 달력${cal?.season ? ` · ${esc(cal.season)}` : ""}`, cal?.expiry ? `바뀌기까지 ${until(cal.expiry)}` : "", calHtml(cal));
   }
 
-  // 코다·테넷 무기 상인 (계산한 순서, vdNow) — 컬렉션 이름·내 마스터리 표시. 휴대폰 docs/app.js vdHtml 과 같은 모양
+  // 코다·테넷 무기 상인 (계산한 순서, vdNow) — 컬렉션 이름·내 마스터리 표시. 휴대폰 docs/app.js 와 같은 vdBodyHtml (공통 블록)
   function vdMark(key) {  // 게임 동기화 전이면 표시 안 함 (순환로와 같게)
     const r = (window.WF.items() || []).find((x) => x.key === key);
     const st = window.WF.state()?.synced ? r?.status : "";
@@ -406,15 +442,8 @@
     return { name: r ? r.ko || r.en : key, m, rank: r?.rank };
   }
   function renderVendors() {
-    const v = vdNow(Date.now());
-    const pill = (x) => (x.m === "todo" ? ` <span class="pill prog">마스터 안 함</span>` : x.m === "prog" ? ` <span class="pill prog">랭크 ${x.rank ?? 0}</span>`
-      : x.m === "done" ? ` <span class="pill done">✔</span>` : "");
-    const list = (keys) => `<div class="circ-list">${keys.map(vdMark).map((x) => `<span class="circ-it ${x.m === "todo" || x.m === "prog" ? "want" : ""}">${esc(x.name)}${pill(x)}</span>`).join("")}</div>`;
-    const body = `<div class="circ-h">코다 무기 <span class="fine">· 라이브 심장 세포 10개 · 바뀌기까지 ${until(v.coda.expiry)}</span></div>${list(v.coda.cur)}
-      <div class="fine">다음: ${v.coda.next.map((k) => esc(vdMark(k).name)).join(", ")}</div>
-      <div class="circ-h">테넷 근접 무기 <span class="fine">· 에르고 글래스트 · 커럽티드 홀로키 40개 · 보너스 바뀌기까지 ${until(v.tenet.expiry)}</span></div>${list(v.tenet.cur)}
-      <div class="fine">게임 자료로 계산한 순서입니다 (보너스 원소·%는 알 수 없음). 게임과 다르면 신고해 주세요.</div>`;
-    $("#vendorPanel").innerHTML = panel("코다·테넷 무기 상인", "", body);
+    const r = vdBodyHtml(Date.now(), WORLD.vendors);
+    $("#vendorPanel").innerHTML = panel("코다·테넷 무기 상인", r.sub, r.body);
   }
   window.addEventListener("wf-items", () => { if (WORLD) renderVendors(); });
 

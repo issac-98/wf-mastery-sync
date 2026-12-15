@@ -23,7 +23,7 @@ from datetime import datetime, timedelta, timezone
 
 from . import paths
 
-DEFAULTS = {"arb": "S", "reward": True, "baro": True, "chores": True, "circuit": True}
+DEFAULTS = {"arb": "S", "reward": True, "baro": True, "chores": True, "circuit": True, "vendor": True}
 ARB_TIERS = {"S": ("S",), "SA": ("S", "A"), "off": ()}
 WORDS = ("카탈리스트", "리액터", "포르마", "엑실러스", "니타인", "catalyst", "reactor", "forma", "exilus", "nitain")
 LEAD = 60 * 60_000            # 중재: 시작 1시간 전부터
@@ -52,7 +52,7 @@ def clean(p) -> dict:
     p = p if isinstance(p, dict) else {}
     out = {"at": _int(p.get("at"))}
     out["arb"] = p.get("arb") if p.get("arb") in ARB_TIERS else DEFAULTS["arb"]
-    for k in ("reward", "baro", "chores", "circuit"):
+    for k in ("reward", "baro", "chores", "circuit", "vendor"):
         out[k] = p[k] if isinstance(p.get(k), bool) else DEFAULTS[k]
     return out
 
@@ -173,7 +173,39 @@ def world_alerts(w: dict | None, p: dict, now: int, snap: dict | None = None, ux
         if frames or goods:
             parts = ([f"마스터 안 한 워프레임 {', '.join(frames)}"] if frames else []) + ([f"좋은 인카논 {', '.join(goods)}"] if goods else [])
             out.append({"key": f"circuit:{_int(c.get('activation'))}", "title": "두비리 순환로 이번 주 보상", "text": " · ".join(parts)})
+    v = w.get("vendors")
+    if p["vendor"] and isinstance(v, dict):
+        out += vendor_alerts(v, now)
     return out
+
+
+VENDOR_HOT = 50  # 코다·테넷 상인 보너스 이만큼(%) 넘으면 알림 (화면 강조도 같은 기준)
+
+
+def vendor_alerts(v: dict, now: int) -> list[dict]:
+    """월드 vendors (vendors.parse) → 이번 순환에 보너스 50% 이상인 무기 (상인마다 순환에 한 번)"""
+    out = []
+    for kind, label in (("coda", "코다 무기"), ("tenet", "테넷 근접 무기")):
+        x = v.get(kind)
+        if not isinstance(x, dict) or not (_int(x.get("start")) <= now < _int(x.get("expiry"))) or not isinstance(x.get("items"), list):
+            continue
+        hot = [it for it in x["items"] if isinstance(it, dict) and _num(it.get("pct")) >= VENDOR_HOT]
+        if hot:
+            out.append({"key": f"vendor:{kind}:{_int(x.get('start'))}", "title": f"{label} 보너스 50% 넘음",
+                        "text": " · ".join(f"{_s(it.get('name'))} {_s(it.get('el'))} {_pct_txt(_num(it.get('pct')))}%" for it in hot)})
+    return out
+
+
+def _s(x) -> str:
+    return x if isinstance(x, str) else ""
+
+
+def _num(x) -> float:
+    return float(x) if isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) else 0.0
+
+
+def _pct_txt(x: float) -> str:
+    return str(int(x)) if x == int(x) else repr(x)
 
 
 def circuit_todo(c: dict, snap) -> tuple[list[str], list[str]]:

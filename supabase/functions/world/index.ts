@@ -331,6 +331,90 @@ function parse(ws: any, rows: [number, string][], tiers: Record<string, string>,
     invasions, nightwave, archimedea, calendar: calParse(ws, (d as any).calendar || {}, nowMs) };
 }
 
+// ---------------------------------------------------------------- 코다·테넷 상인 보너스 (PC vendors.py 와 같은 규칙)
+// 위키 Coda Weapons·Tenet Weapons 의 '사용자 제보' 표 → 이번 순환 묶음의 원소·% (이번 순환 시작 뒤에 고친 글만)
+const WIKI_URL = "https://wiki.warframe.com/api.php?action=query&prop=revisions&rvprop=content%7Ctimestamp&rvslots=main"
+  + "&titles=Coda_Weapons%7CTenet_Weapons&format=json&formatversion=2";
+const VD_DAYS = 4 * 86400_000, CODA_START = 1742256000000, TENET_START = 1744934400000;
+const CODA_SETS = [
+  ["coda hema", "dual coda torxica", "coda motovore", "coda sporothrix", "coda catabolyst", "coda mire", "coda pox"],
+  ["coda bassocyst", "coda tysis", "coda caustacyst", "coda synapse", "coda hirudo", "coda pathocyst", "coda bubonico"],
+];
+const TENET_ALL = ["tenet agendus", "tenet exec", "tenet livia", "tenet grigori", "tenet ferrox"];
+const VD_KO: Record<string, string> = {
+  "coda hema": "코다 헤마", "dual coda torxica": "듀얼 코다 톡시카", "coda motovore": "코다 모토보어", "coda sporothrix": "코다 스포로트릭스",
+  "coda catabolyst": "코다 카타볼리스트", "coda mire": "코다 마이어", "coda pox": "코다 폭스", "coda bassocyst": "코다 바소시스트",
+  "coda tysis": "코다 타이시스", "coda caustacyst": "코다 커스타시스트", "coda synapse": "코다 시냅스", "coda hirudo": "코다 히루도",
+  "coda pathocyst": "코다 패소시스트", "coda bubonico": "코다 뷰보니코", "tenet agendus": "테넷 아젠더스", "tenet exec": "테넷 엑제크",
+  "tenet livia": "테넷 리비아", "tenet grigori": "테넷 그리고리", "tenet ferrox": "테넷 페록스",
+};
+const EL_KO: Record<string, string> = { impact: "충격", puncture: "관통", slash: "베기", heat: "화염", cold: "냉기", electricity: "전기", toxin: "독성",
+  blast: "폭발", corrosive: "부식", gas: "가스", magnetic: "자성", radiation: "방사능", viral: "바이러스" };
+const VD_ROW = /<tr>[ \t\r\n]*<td>([^<]*)<\/td>[ \t\r\n]*<td>([^<]*)<\/td>[ \t\r\n]*<td>([^<]*)<\/td>[ \t\r\n]*<\/tr>/g;
+function vdIso(s: unknown): number {
+  const m = typeof s === "string" ? /^([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})Z$/.exec(s) : null;
+  if (!m) return 0;
+  const [y, mo, d, h, mi, se] = m.slice(1).map(Number);
+  if (!(mo >= 1 && mo <= 12 && d >= 1 && d <= 31 && h < 24 && mi < 60 && se < 60)) return 0;
+  return Date.UTC(y, mo - 1, d, h, mi, se);
+}
+function vdName(cell: string): string {
+  const m = /^[ \t\r\n]*\{\{[ \t]*Weapon[ \t]*\|([^|}]*)/.exec(cell);
+  return (m ? m[1] : cell).replace(/[ \t\r\n]+/g, " ").replace(/^ +| +$/g, "").replace(/[A-Z]/g, (c) => c.toLowerCase());
+}
+function vdEl(cell: string): string {
+  const m = /\{\{[ \t]*D[ \t]*\|[ \t]*([A-Za-z]+)/.exec(cell);
+  return m && Object.hasOwn(EL_KO, m[1].toLowerCase()) ? EL_KO[m[1].toLowerCase()] : "";
+}
+function vdPct(cell: string): number {
+  const m = /\|[ \t]*([0-9]{1,3}(?:\.[0-9]{1,2})?)[ \t]*\}\}/.exec(cell);
+  const p = m ? Number(m[1]) : 0;
+  return p > 0 && p <= 100 ? p : 0;
+}
+const isObj = (x: unknown): x is Record<string, any> => !!x && typeof x === "object" && !Array.isArray(x);
+function vdParse(api: any, now: number): any {
+  const q = isObj(api) && isObj(api.query) ? api.query.pages : null;
+  const pages = Array.isArray(q) ? q.filter(isObj) : [];
+  const out: any = {};
+  for (const [kind, title, start] of [["coda", "Coda Weapons", CODA_START], ["tenet", "Tenet Weapons", TENET_START]] as const) {
+    const i = Math.floor((now - start) / VD_DAYS), s = start + i * VD_DAYS, e = start + (i + 1) * VD_DAYS;
+    const cur = kind === "coda" ? CODA_SETS[((i % 2) + 2) % 2] : TENET_ALL;
+    const page = pages.find((p) => p.title === title);
+    const revs = page ? page.revisions : null;
+    const rev = Array.isArray(revs) && revs.length && isObj(revs[0]) ? revs[0] : {};
+    const ts = vdIso(rev.timestamp);
+    const main = isObj(rev.slots) ? rev.slots.main : null;
+    const text = isObj(main) ? main.content : null;
+    let items: any[] = [];
+    if (ts >= s && typeof text === "string") {
+      const found: Record<string, any> = {};
+      for (const m of text.matchAll(VD_ROW)) {
+        const k = vdName(m[1]);
+        if (!cur.includes(k) || Object.hasOwn(found, k)) continue;
+        const el = vdEl(m[2]), pct = vdPct(m[3]);
+        if (el && pct) found[k] = { k, name: VD_KO[k] || k, el, pct };
+      }
+      items = cur.filter((k) => Object.hasOwn(found, k)).map((k) => found[k]);
+    }
+    out[kind] = { start: s, expiry: e, rev: ts, items };
+  }
+  return out;
+}
+let WIKI: { at: number; api: any } = { at: 0, api: null };
+async function vendorsNow(now: number): Promise<any> {  // 30분(제보 전이면 10분)에 한 번, 못 받으면 마지막 것
+  let v = WIKI.api ? vdParse(WIKI.api, now) : null;
+  const waiting = !v || Object.values(v).some((x: any) => x.rev < x.start);
+  if (Date.now() - WIKI.at >= (waiting ? 10 : 30) * 60_000) {
+    WIKI.at = Date.now();
+    try {
+      const api = JSON.parse(await get(WIKI_URL, 15000));
+      WIKI.api = api;
+      v = vdParse(api, now);
+    } catch (e) { console.error("wiki", e); }
+  }
+  return v;
+}
+
 // ---------------------------------------------------------------- 받기 → 정리 → 올리기
 async function worldstate(): Promise<any> {
   let err: unknown = null;
@@ -347,10 +431,10 @@ async function worldstate(): Promise<any> {
 async function build(): Promise<{ at: number; data: any }> {
   if (last && Date.now() - last.at < MEM) return last;
   const d = NAMES;
-  const [ws, rows] = await Promise.all([worldstate(), arbys()]);
+  const [ws, rows, vendors] = await Promise.all([worldstate(), arbys(), vendorsNow(Date.now()).catch(() => null)]);
   const at = Date.now();
   const tiers = TIERS || d.arbyTiers || {};
-  last = { at, data: { ...parse(ws, rows, tiers, d, at), fetchedAt: at, arbysOk: rows.length > 0 } };
+  last = { at, data: { ...parse(ws, rows, tiers, d, at), ...(vendors ? { vendors } : {}), fetchedAt: at, arbysOk: rows.length > 0 } };
   return last;
 }
 
@@ -372,15 +456,15 @@ Deno.serve(async (req) => {
   let cur: { fetched_at: number; data: any } | null = null;
   try { cur = await readCache(); } catch (e) { console.error("read", e); /* 서버 표를 못 읽어도 새로 만들어서 돌려줌 */ }
   if (cur?.data && Date.now() - cur.fetched_at < FRESH) {
-    const NEW_KEYS = ["circuit", "cetus", "invasions", "nightwave", "archimedea", "calendar"];
+    const NEW_KEYS = ["circuit", "cetus", "invasions", "nightwave", "archimedea", "calendar", "vendors"];
     if (cur.data && typeof cur.data === "object" && NEW_KEYS.some((k) => !(k in cur!.data))) {
-      // 예전 PC가 올린 것엔 두비리 순환로·낮밤(2.28 이하)·침공·나이트웨이브·아르키메디아(2.30 이하)·1999 달력(2.35 이하)이 없음
+      // 예전 PC가 올린 것엔 두비리 순환로·낮밤(2.28 이하)·침공·나이트웨이브·아르키메디아(2.30 이하)·1999 달력(2.35 이하)·상인 보너스(2.36 이하)가 없음
       // → 빠진 것만 직접 만들어 붙임 (서버 표는 그대로)
       try {
         building ||= build().finally(() => { building = null; });
         const w = await building;
         const add: Record<string, unknown> = {};
-        for (const k of NEW_KEYS) if (!(k in cur.data)) add[k] = w.data[k];
+        for (const k of NEW_KEYS) if (!(k in cur.data) && k in w.data) add[k] = w.data[k];
         return json({ ...cur, data: { ...cur.data, ...add }, source: "cache+" });
       } catch (e) { console.error("cache+", e); }
     }

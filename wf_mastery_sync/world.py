@@ -32,6 +32,7 @@ ARBYS_TTL = 12 * 3600
 _lock = threading.Lock()
 _cache: dict = {"ws": None, "ws_at": 0.0, "arbys": None, "arbys_at": 0.0, "fail_at": 0.0, "fail": None, "url": 0}
 _data: dict | None = None
+vendor_source = None  # (now ms) -> 코다·테넷 상인 보너스 (vendors.current) — serve()에서만 넣음 (테스트는 위키를 안 부름)
 
 
 def data() -> dict:
@@ -610,6 +611,13 @@ def get(force: bool = False) -> dict:
     except Exception:  # noqa: BLE001 - 티어는 덤
         tiers = None
     res = parse(ws, rows, tiers=tiers)
+    if vendor_source:
+        try:
+            v = vendor_source(int(time.time() * 1000))
+            if v:
+                res["vendors"] = v
+        except Exception:  # noqa: BLE001 - 위키 값은 덤
+            pass
     res.update(ok=True, fetchedAt=int(at * 1000), error=error, arbysOk=bool(rows),
                detail=detail if error else None, stale=time.time() - at > 20 * 60)
     return res

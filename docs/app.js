@@ -1469,11 +1469,11 @@
     } catch (e) {
       W.error = e.message;
     }
-    if (!W.data || Date.now() - W.at > 10 * 60000 || !("calendar" in W.data)) {  // 예전 PC가 올린 것엔 순환로·낮밤·침공·나이트웨이브·아르키메디아(2.30 이하)·1999 달력(2.35 이하)이 없음 → 함수가 붙여 줌
+    if (!W.data || Date.now() - W.at > 10 * 60000 || !("vendors" in W.data)) {  // 예전 PC가 올린 것엔 순환로·낮밤·침공·나이트웨이브·아르키메디아(2.30 이하)·1999 달력(2.35 이하)·상인 보너스(2.36 이하)가 없음 → 함수가 붙여 줌
       try {
         const base = String(META.supabase.url || "").replace(/\/$/, "");
         const r = await (await fetch(`${base}/functions/v1/world`)).json();
-        if (r?.data && (Number(r.fetched_at) > W.at || (W.data && !("calendar" in W.data) && "calendar" in r.data))) {
+        if (r?.data && (Number(r.fetched_at) > W.at || (W.data && !("vendors" in W.data) && "vendors" in r.data))) {
           W.data = r.data; W.at = Number(r.fetched_at); W.error = "";
         }
       } catch { /* 예전 서버 것 그대로 */ }
@@ -1554,11 +1554,12 @@
     return { cur: at(i), next: at((i + 1) % L), start: TS_START + w * TS_WEEK, expiry: TS_START + (w + 1) * TS_WEEK, list: TESHIN.map((_, k) => at(k)) };
   }
   // 코다 무기 상인(라이브 심장 세포 10개): 7개 묶음 둘이 4일마다 번갈아 · 테넷 근접 무기(에르고 글래스트, 커럽티드 홀로키 40개): 5개 늘 같고 4일마다 보너스만 바뀜
-  // 게임 자료 ExportVendors + SpaceNinjaServer 의 계산을 옮긴 것 (공식 확인 아님, 보너스 원소·%는 무작위라 모름). 값 = 컬렉션 열쇠
-  const VD_DAYS = 4 * 86400000, CODA_START = Date.UTC(2025, 2, 3), TENET_START = Date.UTC(2025, 3, 18);
-  const CODA_SETS = [
-    ["coda bassocyst", "coda tysis", "coda caustacyst", "coda synapse", "coda hirudo", "coda pathocyst", "coda bubonico"],
+  // 묶음 = 게임 자료 ExportVendors, 바뀌는 때 = 위키 Coda Weapons·Tenet Weapons 타이머 (2026-12 위키 고친 기록 4일마다와 맞음 —
+  // SpaceNinjaServer 의 코다 시작일 2025-03-03 은 하루 어긋남). 보너스 원소·%는 서버 무작위라 계산 못 함. 값 = 컬렉션 열쇠
+  const VD_DAYS = 4 * 86400000, CODA_START = Date.UTC(2025, 2, 18), TENET_START = Date.UTC(2025, 3, 18);
+  const CODA_SETS = [  // 위키 Batch A (2025-03-18 부터) · Batch B
     ["coda hema", "dual coda torxica", "coda motovore", "coda sporothrix", "coda catabolyst", "coda mire", "coda pox"],
+    ["coda bassocyst", "coda tysis", "coda caustacyst", "coda synapse", "coda hirudo", "coda pathocyst", "coda bubonico"],
   ];
   const TENET_ALL = ["tenet agendus", "tenet exec", "tenet livia", "tenet grigori", "tenet ferrox"];
   function vdCycle(start, now) {
@@ -1568,6 +1569,41 @@
   function vdNow(now) {
     const c = vdCycle(CODA_START, now), b = ((c.i % 2) + 2) % 2;
     return { coda: { ...c, cur: CODA_SETS[b], next: CODA_SETS[1 - b] }, tenet: { ...vdCycle(TENET_START, now), cur: TENET_ALL } };
+  }
+  // 월드 vendors = 이번 순환 보너스 (위키 사용자 제보, PC vendors.py ↔ Edge Function world vdParse) → 상인마다
+  // {state: ok(이번 순환 값)·wait(아직 제보 없음)·none(못 받음), by: {열쇠: {el, pct}}, rev}. VD_HOT 넘으면 강조 (알림 기준 alerts.VENDOR_HOT 과 같게)
+  const VD_HOT = 50;
+  function vdWiki(vendors, kind, c) {
+    const x = vendors && typeof vendors === "object" ? vendors[kind] : null;
+    if (!x || typeof x !== "object") return { state: "none", by: {}, rev: 0 };
+    if (x.start !== c.start || !(x.rev >= x.start) || !Array.isArray(x.items)) return { state: "wait", by: {}, rev: 0 };
+    const by = {};
+    for (const it of x.items) if (it && typeof it.k === "string" && typeof it.pct === "number") by[it.k] = it;
+    return { state: "ok", by, rev: x.rev };
+  }
+  function vdNote(w) {
+    return w.state === "ok" ? `보너스 = 위키 사용자 제보 (${new Date(w.rev).toLocaleString("ko-KR", { month: "long", day: "numeric", hour: "numeric", minute: "2-digit" })} 고침)`
+      : w.state === "wait" ? "이번 순환 보너스가 아직 위키에 없습니다 (보통 몇 시간 안에 올라옵니다)." : "보너스 정보를 받지 못했습니다.";
+  }
+  function vdListHtml(keys, w) {  // vdMark·esc 는 PC·휴대폰이 따로 (이름·마스터리 = 컬렉션)
+    const pill = (x) => (x.m === "todo" ? ` <span class="pill prog">마스터 안 함</span>` : x.m === "prog" ? ` <span class="pill prog">랭크 ${x.rank ?? 0}</span>`
+      : x.m === "done" ? ` <span class="pill done">✔</span>` : "");
+    return `<div class="circ-list">${keys.map((k) => {
+      const x = vdMark(k), b = w.by[k], hot = !!b && b.pct >= VD_HOT;
+      const bonus = b ? ` <span class="pill ${hot ? "inc2" : "vd"}">${hot ? "★ " : ""}${esc(b.el)} ${b.pct}%</span>` : "";
+      return `<span class="circ-it${x.m === "todo" || x.m === "prog" ? " want" : ""}${hot ? " good2" : ""}">${esc(x.name)}${bonus}${pill(x)}</span>`;
+    }).join("")}</div>`;
+  }
+  function vdBodyHtml(now, vendors) {
+    const v = vdNow(now), cw = vdWiki(vendors, "coda", v.coda), tw = vdWiki(vendors, "tenet", v.tenet);
+    const hot = v.coda.cur.filter((k) => cw.by[k]?.pct >= VD_HOT).length + v.tenet.cur.filter((k) => tw.by[k]?.pct >= VD_HOT).length;
+    return { sub: hot ? `★ 보너스 50% 넘음 ${hot}개` : "",
+      body: `<div class="circ-h">코다 무기 <span class="fine">· 라이브 심장 세포 10개 · 바뀌기까지 ${until(v.coda.expiry)}</span></div>${vdListHtml(v.coda.cur, cw)}
+      <div class="fine">${vdNote(cw)}</div>
+      <div class="fine">다음: ${v.coda.next.map((k) => esc(vdMark(k).name)).join(", ")}</div>
+      <div class="circ-h">테넷 근접 무기 <span class="fine">· 에르고 글래스트 · 커럽티드 홀로키 40개 · 보너스 바뀌기까지 ${until(v.tenet.expiry)}</span></div>${vdListHtml(v.tenet.cur, tw)}
+      <div class="fine">${vdNote(tw)}</div>
+      <div class="fine">순서는 게임 자료로 계산한 것입니다. 게임과 다르면 신고해 주세요.</div>` };
   }
   // ---- 성유물 추천·테신 끝
 
@@ -1632,20 +1668,10 @@
       }).join("")}</div></div>`;
     }).join("") + `<div class="fine">내 진행도·고른 것은 게임에서 확인해 주세요. 강화 효과는 위키를 옮긴 것입니다.</div>`;
   }
-  // 코다·테넷 무기 상인 (vdNow) — PC extra.js renderVendors 와 같은 모양, 이름·마스터리는 컬렉션(BYKEY·part)
+  // 코다·테넷 무기 상인 (공통 블록 vdBodyHtml) — 이름·마스터리는 컬렉션(BYKEY·part)
   function vdMark(key) {
     const it = BYKEY[key], m = it && S.data?.snapshot ? part(it, null) : null, st = m && m.status;
     return { name: it ? it.ko || it.en : key, m: st === "mastered" || st === "check40" ? "done" : st === "progress" ? "prog" : st === "none" ? "todo" : "", rank: m?.rank };
-  }
-  function vdHtml(now) {
-    const v = vdNow(now);
-    const pill = (x) => (x.m === "todo" ? ` <span class="pill prog">마스터 안 함</span>` : x.m === "prog" ? ` <span class="pill prog">랭크 ${x.rank ?? 0}</span>`
-      : x.m === "done" ? ` <span class="pill done">✔</span>` : "");
-    const list = (keys) => `<div class="circ-list">${keys.map(vdMark).map((x) => `<span class="circ-it ${x.m === "todo" || x.m === "prog" ? "want" : ""}">${esc(x.name)}${pill(x)}</span>`).join("")}</div>`;
-    return `<div class="circ-h">코다 무기 <span class="fine">· 라이브 심장 세포 10개 · 바뀌기까지 ${until(v.coda.expiry)}</span></div>${list(v.coda.cur)}
-      <div class="fine">다음: ${v.coda.next.map((k) => esc(vdMark(k).name)).join(", ")}</div>
-      <div class="circ-h">테넷 근접 무기 <span class="fine">· 에르고 글래스트 · 커럽티드 홀로키 40개 · 보너스 바뀌기까지 ${until(v.tenet.expiry)}</span></div>${list(v.tenet.cur)}
-      <div class="fine">게임 자료로 계산한 순서입니다 (보너스 원소·%는 알 수 없음). 게임과 다르면 신고해 주세요.</div>`;
   }
   function wPanel(title, sub, body) {
     return `<section class="card wp"><div class="wp-head"><h2>${title}</h2>${sub ? `<span class="fine">${sub}</span>` : ""}</div>${body}</section>`;
@@ -1789,6 +1815,7 @@
         ${xs.map((x) => `<div class="nw-row"><div><b>${esc(x.name)}</b>${x.desc ? `<div class="fine">${esc(x.desc)}</div>` : ""}</div>
           <div class="nw-end">${x.standing ? `<span class="tag">${num(x.standing)} 평판</span>` : ""}${k === "d" ? `<div class="fine">${until(x.expiry)}</div>` : ""}</div></div>`).join("")}`;
     }).join("") + `<div class="fine">진행도는 게임에서 확인해 주세요.</div>` : `<div class="fine">나이트웨이브 정보가 없습니다.</div>`;
+    const vd = vdBodyHtml(now, d.vendors);
     el.innerHTML = head
       + wPanel("균열", "", fisHtml)
       + wPanel("성유물 추천", "", rpHtml(fis, now))
@@ -1801,7 +1828,7 @@
       + wPanel("침공", invs.length ? `${invs.length}곳` : "", invHtml)
       + wPanel("두비리 순환로", c ? `바뀌기까지 ${until(c.expiry)}` : "", ciHtml)
       + wPanel("강철의 길 상점 (테신)", `바뀌기까지 ${until(tsWeek(now).expiry)}`, tsHtml(now))
-      + wPanel("코다·테넷 무기 상인", "", vdHtml(now))
+      + wPanel("코다·테넷 무기 상인", vd.sub, vd.body)
       + wPanel("나이트웨이브", nw?.expiry > now ? `시즌 끝까지 ${until(nw.expiry)}` : "", nwHtml)
       + wPanel(`1999 달력${cal?.season ? ` · ${esc(cal.season)}` : ""}`, cal ? `바뀌기까지 ${until(cal.expiry)}` : "", calHtml(cal))
       + wPanel("바로 키티어", baSub, baHtml);
@@ -3291,11 +3318,11 @@
   // ------------------------------------------------------------------ 월드·숙제 알림 설정 + 휴대폰 알림(웹 푸시)
   // 설정은 내 저장 공간(alerts, at 이 더 나중 것)으로 PC·안드로이드 앱·서버가 같이 쓴다 (PC alerts.py 와 같은 모양)
   // 웹 푸시: 서버(Supabase Edge Function push)가 10분마다 확인해서 보낸다. 아이폰은 '홈 화면에 추가'한 아이콘으로 열었을 때만 (iOS 16.4+)
-  const AL_DEF = { arb: "S", reward: true, baro: true, chores: true, circuit: true };
+  const AL_DEF = { arb: "S", reward: true, baro: true, chores: true, circuit: true, vendor: true };
   function alClean(p) {
     p = p && typeof p === "object" ? p : {};
     const out = { at: nInt(p.at), arb: ["S", "SA", "off"].includes(p.arb) ? p.arb : AL_DEF.arb };
-    for (const k of ["reward", "baro", "chores", "circuit"]) out[k] = typeof p[k] === "boolean" ? p[k] : AL_DEF[k];
+    for (const k of ["reward", "baro", "chores", "circuit", "vendor"]) out[k] = typeof p[k] === "boolean" ? p[k] : AL_DEF[k];
     return out;
   }
   function alMerge(a, b) {
@@ -3444,6 +3471,7 @@
       ${chk("reward", "좋은 보상 얼럿 (포르마·카탈리스트·리액터 등)")}
       ${chk("baro", "바로 키티어 도착")}
       ${chk("circuit", "두비리 순환로 (마스터 안 한 워프레임·좋은 인카논이 나온 주)")}
+      ${chk("vendor", "코다·테넷 무기 보너스 50% 넘음 (위키 사용자 제보)")}
       <p class="fine">이 설정은 PC 프로그램·다른 휴대폰과 같이 씁니다.</p>
       ${push}`;
   }

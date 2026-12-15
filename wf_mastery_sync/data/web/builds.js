@@ -550,10 +550,11 @@
     $("#alReward").checked = r.prefs.reward;
     $("#alBaro").checked = r.prefs.baro;
     $("#alCircuit").checked = r.prefs.circuit !== false;
+    $("#alVendor").checked = r.prefs.vendor !== false;
     $("#alChores").checked = r.prefs.chores;
   }
   function saveAlerts() {
-    api("/api/alerts", { arb: $("#alArb").value, reward: $("#alReward").checked, baro: $("#alBaro").checked, chores: $("#alChores").checked, circuit: $("#alCircuit").checked });
+    api("/api/alerts", { arb: $("#alArb").value, reward: $("#alReward").checked, baro: $("#alBaro").checked, chores: $("#alChores").checked, circuit: $("#alCircuit").checked, vendor: $("#alVendor").checked });
   }
 
   function renderPost() {
@@ -1683,7 +1684,7 @@
       if (!$("#notifyPanel").hidden && !e.target.closest(".notify-wrap")) openNotify(false);
     });
     window.addEventListener("wf-news", renderNotify);
-    for (const id of ["#alArb", "#alReward", "#alBaro", "#alChores", "#alCircuit"]) $(id).onchange = saveAlerts;
+    for (const id of ["#alArb", "#alReward", "#alBaro", "#alChores", "#alCircuit", "#alVendor"]) $(id).onchange = saveAlerts;
     let ntSeq = null, focusSeq = null;
     window.addEventListener("wf-notify", (e) => {  // app.js 의 신호(5초마다)에 알림 번호가 같이 온다
       const d = e.detail || {};

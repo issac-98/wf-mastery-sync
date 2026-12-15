@@ -13,8 +13,8 @@
   PC와 같은 비밀번호(또는 게임 닉네임)로 연결해 컬렉션·체크·도감·월드·커뮤니티·알림을 쓴다 (숙제는 2.32.0부터 PC만). 빌드 도구 없음(순수 HTML/JS/CSS).
 - **안드로이드 앱**: `android/` (휴대폰 웹앱을 감싼 WebView 앱, 버전은 따로 — 아래 '안드로이드 앱').
 - **디스코드 봇 '스토커'**: Edge Function `discord-build` (`/빌드`·`/다운로드`·`/월드`) — 아래 '디스코드 봇'.
-- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.36.0), Supabase 설정 **v20** (`supabase/setup.sql` 맨 위),
-  안드로이드 1.7.0.
+- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.37.0), Supabase 설정 **v20** (`supabase/setup.sql` 맨 위),
+  안드로이드 1.8.0.
 - UI·주석·커밋 설명은 한국어. 화면 문구는 "~입니다·~됩니다"(2.18.0부터, 사용자가 "~해요"는 AI 같다고 함), 부탁은 "~해 주세요"·"~하세요" 그대로.
   디스코드 봇 `/다운로드` 맨 아래 줄 "문제나 버그가 있으면 양윤석한테 카톡하셈"은 사용자가 정한 문구라 그대로. 컴퓨터를 잘 모르는 친구도 쓰게 선택지는 적게.
 - 업데이트 소식: 새 버전마다 `wf_mastery_sync/data/changelog.json` 맨 위에 짧은 반말·명사형(예: "~추가", "~가능")으로 적고 `build_mobile.py`.
@@ -27,7 +27,7 @@ build_exe.bat
 
 :: 따로 할 때
 python -m pip install -r requirements.txt pyinstaller pytest
-python -m pytest -q tests                 :: 전부 통과해야 함 (지금 82개)
+python -m pytest -q tests                 :: 전부 통과해야 함 (지금 84개)
 python -m PyInstaller --noconfirm --clean wf-mastery-sync.spec
 python tools\make_release.py              :: release\wf-mastery-sync-v<버전>-windows.zip + SHA256SUMS.txt
 python tools\build_mobile.py              :: docs\data\*.json (휴대폰용 고정 데이터) — 버전 올릴 때마다
@@ -84,8 +84,9 @@ python tools\build_items_gear.py <WFCD json 폴더>  :: items_extra.json 의 조
     (사람 태그 `TAG_CH`·`tag_names`/`tagNames`·`tagged` 도 — 웹 푸시는 `push/index.ts`가 SQL로 같은 조건을 읽음)
   - 사람 태그 글쓰기·강조: PC `builds.js` ↔ 휴대폰 `docs/app.js` (`TAG_RE`·`withTags`·`tagInput`·`tagPick`, 고르기 목록 PC `share.tag_people` ↔ 휴대폰 `tagNameList`)
   - 월드·숙제 알림: PC `alerts.py` ↔ 안드로이드 `Notify.kt`(`worldAlerts`·`choresDue`) ↔ `push/rules.js`
-    (숙제 알림은 2.32.0부터 PC만 — 웹 푸시 `push/index.ts`·안드로이드 1.7.0 은 `choresDue`를 안 부름, 함수는 남겨 둠)
+    (숙제 알림은 2.32.0부터 PC만 — 웹 푸시 `push/index.ts`·안드로이드 1.7.0 이상은 `choresDue`를 안 부름, 함수는 남겨 둠)
     (바로 키티어 '마스터 안 한 것' `baro_index`·`baro_todo` ↔ `baroIndex`·`baroTodo`, 표 = `library.mastery_index` = 휴대폰 `data/mastery.json`)
+    (코다·테넷 상인 보너스 50% `vendor_alerts`·`VENDOR_HOT` ↔ `vendorAlerts`·`VENDOR_HOT` — 월드 `vendors`만 봄, 무작위 1500경우 PC·웹 푸시 같음)
   - 빌드 칸 규칙: PC `builds.js` ↔ 휴대폰 `docs/app.js` '빌드 글쓰기'(`fits`·`toSlots`·`fromSlots`·`drain`, `PLAIN`·`normalKeys`)
   - 월드 정리: PC `world.py` `parse()` ↔ Edge Function `world` (침공·나이트웨이브·아르키메디아도 — 무작위 401경우 같음, 비교는 TS 에서 타입만 지운 JS 를 브라우저로)
     (1999 달력 PC `calendar_parse`·`cal_date` ↔ `calParse`·`calDate` 무작위 500경우 같음, 날짜 `ms` 도 true·'+5' 를 안 받게 맞춤)
@@ -115,7 +116,9 @@ python tools\build_items_gear.py <WFCD json 폴더>  :: items_extra.json 의 조
   - 빌드·커뮤니티 탭 나누기: PC `builds.js` `setMode`(`feed.mode`, 서버 `board=-build` → `neq.build`) ↔ 휴대폰 `docs/app.js` `setMode`·`curTab`(`C.mode`, 칩 `data-m`)
   - 성유물 추천·테신 주간 품목: PC `extra.js` ↔ 휴대폰 `docs/app.js`의 `// ---- 성유물 추천·테신 시작`~`끝` 블록(`RP_TIERS`·`rpPicks`·`rpPlat`·`TESHIN`·`tsWeek`)
     글자 그대로 같게 (테스트 `test_relicpicks_rules_same_pc_phone`이 비교), 부품 한국어 = PC `data/relics.json` = 휴대폰 `docs/data/relics.json`(build_mobile)
-    코다·테넷 상인 `CODA_SETS`·`TENET_ALL`·`vdCycle`·`vdNow`도 이 블록 안 (화면은 PC `renderVendors`·`vdMark` ↔ 휴대폰 `vdHtml`·`vdMark`)
+    코다·테넷 상인 `CODA_SETS`·`TENET_ALL`·`vdCycle`·`vdNow`·`VD_HOT`·`vdWiki`·`vdListHtml`·`vdBodyHtml`도 이 블록 안 (`vdMark`만 PC·휴대폰 따로)
+  - 코다·테넷 상인 보너스(위키 사용자 제보): PC `vendors.py` `parse`(+ 일정·`NAME_KO`) ↔ Edge Function `world` `vdParse`(+ `VD_KO`) — 무작위 1500경우 같음.
+    일정·묶음(`CODA_START`·`CODA_SETS`…)은 화면 공통 블록과도 같게
   - 모드·아케인·자원 도감: PC `data/web/codex.js` ↔ 휴대폰 `docs/app.js` (`CX_RARITY`~`cxMeta`: `cxMatch`·`cxEff`·`cxSkel`·`cxLoose`·`cxSrcHtml`·`cxChipList` 글자 그대로 같게, 테스트 `test_codex_rules_same_pc_phone`), 자료는 둘 다 `data/codex.json`·`codex_src.json`
   - 확인 방법: 파이썬으로 무작위 경우 수백 개를 만들어 브라우저에서 JS 코드를 그대로 돌려 비교 (알림 600개, 즐겨찾기 593개 모두 같음).
     시각 비교는 서버 시각 ms(1ms 아래 버림)로 해서 파이썬과 JS가 같은 결과를 내게 한다.
@@ -414,11 +417,27 @@ python tools\build_items_gear.py <WFCD json 폴더>  :: items_extra.json 의 조
     u 강화 = 게임 자료에 한국어가 없어서 위키 'Hex Overrides' 효과를 옮긴 `UPGRADES` 38개, p 생일 10명). 나올 수 있는 것 목록 = packages-bin-data `CalendarManifest.json`.
     build_worldtext 가 worldtext.json 을 새로 써도 calendar 는 남김 (oracle 주소도 `oracle.browse.wf/dicts/ko.json` 으로 — 예전 GitHub raw 는 없어짐).
     내 진행도·고른 것은 공식 자료에 없음. 2.35 이하 PC가 올린 월드면 함수가 `calendar`를 붙여 줌(`NEW_KEYS`), 휴대폰은 `calendar`가 없으면 함수를 부름.
-  - 코다·테넷 무기 상인: 월드 자료에 없어서 계산 (게임 자료 ExportVendors + SpaceNinjaServer `serversideVendorsService`):
-    코다(InfestedLichWeaponVendorManifest, 라이브 심장 세포 10개) = 7개 묶음 둘이 2025-03-03 00:00 UTC 부터 4일마다 번갈아(묶음 = 주기 번호 % 2),
-    테넷 근접(PerrinSequenceWeaponVendorManifest, 에르고 글래스트·커럽티드 홀로키 40개) = 5개 늘 전부, 2025-04-18 부터 4일마다 보너스만 바뀜(원소·%는 무작위라 안 넣음).
-    **실제 게임과 맞는지 확인 안 함** — 화면에 '게임과 다르면 신고'. 마스터리 표시는 PC 게임 동기화 뒤에만(`WF.state().synced`), 아이템 목록이 늦게 오면 `wf-items` 이벤트로 다시 그림.
+  - 코다·테넷 무기 상인: 월드 자료에 없어서 계산 (묶음 = 게임 자료 ExportVendors, 바뀌는 때 = 위키 타이머):
+    코다(InfestedLichWeaponVendorManifest, 라이브 심장 세포 10개) = 7개 묶음 둘(위키 Batch A 헤마… · B 바소시스트…)이 2025-03-18 00:00 UTC 부터 4일마다 번갈아,
+    테넷 근접(PerrinSequenceWeaponVendorManifest, 에르고 글래스트·커럽티드 홀로키 40개) = 5개 늘 전부, 2025-04-18 부터 4일마다 보너스만 바뀜.
+    2.36.0 은 SpaceNinjaServer 의 코다 시작일(2025-03-03)을 써서 하루 어긋나고 묶음이 반대였음 → 위키 Coda Weapons 고친 기록(4일마다 00시 UTC, 2026-12-14 = B)으로 고침.
+    보너스 원소·%는 서버 무작위(SpaceNinjaServer 의 mixSeeds 는 자기들이 지어낸 것)라 계산 못 함 — 공식은 로그인해야 하는 getVendorInfo 뿐(안 씀),
+    공개된 것은 위키 Coda_Weapons·Tenet_Weapons 의 '사용자 제보' 표(api.php 로 읽힘, 바뀐 뒤 몇 시간 안에 고쳐짐). 마스터리 표시는 PC 게임 동기화 뒤에만(`WF.state().synced`), 아이템 목록이 늦게 오면 `wf-items` 이벤트로 다시 그림.
   - 테스트가 `diag.make` 로 진짜 바탕화면에 '워프레임도우미-신고-<시각>.zip'을 만들던 것 고침 (`test_overlay_report_without_community` 가 `diag.out_dir`을 임시 폴더로).
+
+- 2.37.0 (설정 변경 없음, Edge Function `world`·`push` 다시 배포, 안드로이드 1.8.0) 코다·테넷 상인 보너스 원소·% + 50% 알림 (사용자: '그게 제일 중요'):
+  - 위키 api.php `action=query&prop=revisions&rvprop=content|timestamp&titles=Coda_Weapons|Tenet_Weapons` (공개, CORS *) → `vendors.parse`:
+    표 줄 `<tr><td>이름 또는 {{Weapon|이름}}</td><td>{{D|원소}}</td><td>{{ValenceBonusPercentageColor|%}}</td></tr>` 중 이번 순환 묶음 무기만,
+    **글을 고친 시각(rev)이 이번 순환 시작 뒤일 때만** (아니면 items 빔 = '아직 위키에 없음'). 원소는 게임 표기(충격·냉기…), % 는 0 초과 100 이하.
+  - 월드 정보 `vendors` = {coda·tenet: {start, expiry, rev, items[{k, name, el, pct}]}} — PC 는 `world.vendor_source`(= `vendors.current`, `serve()`에서만 켬,
+    30분 · 제보 전이면 10분에 한 번 위키) → `world.get`에 붙여 world_cache 로도 올림. Edge Function `world` 도 `build()`에서 같게 (NEW_KEYS 에 vendors —
+    2.36 이하 PC가 올린 월드면 함수가 붙여 줌). 휴대폰은 `vendors`가 없으면 함수를 부름, 안드로이드도 `vendors`가 없으면 함수(1.8.0).
+    **함수를 다시 배포하기 전에 docs 를 올리면 휴대폰 상인 칸은 '보너스 정보를 받지 못했습니다'** — 함수 먼저.
+  - 화면: 무기 옆 '원소 %' 칩, 50% 이상은 금색 테두리 + '★' 칩, 칸 제목 옆 '★ 보너스 50% 넘음 n개', 아래 '위키 사용자 제보 (○월 ○일 고침)'.
+  - 알림 설정 `vendor`(기본 켬, PC 커뮤니티 알림 칸 `#alVendor`, 휴대폰 내 정보) — 상인마다 순환에 한 번 `vendor:<coda|tenet>:<start>`,
+    제목 '코다 무기 보너스 50% 넘음', 내용 '코다 히루도 냉기 57%'. 예전 버전이 알림 설정을 저장하면 `vendor`가 빠짐 → 기본(켬)으로 보임.
+  - 안드로이드는 2.36 이하에서 `p.circuit`만 켜 둔 사람은 월드 알림을 안 받던 것도 같이 고침(조건에 circuit·vendor).
+  - 위키 표 모양이 바뀌면 값이 비어 '아직 위키에 없음'으로만 보임 → `_ROW`·`vdParse` 둘 다 고치기.
 
 ## 디스코드 봇 (끝남, 봇 이름 '스토커')
 
@@ -438,7 +457,7 @@ python tools\build_items_gear.py <WFCD json 폴더>  :: items_extra.json 의 조
   `ESC[200~`…를 붙여서 `token()`이 토큰 글자만 남김. **토큰을 PowerShell 프롬프트에 그대로 붙이면 화면에 남아 대화로 들어옴** → 그러면 Reset Token
   (2026-12-03에 한 번 그랬음). 'Enter 한 번만'이라고 안내.
 
-## 안드로이드 앱 (`android/`, 앱 버전은 PC와 따로: `android/app/build.gradle.kts`의 versionName, 지금 1.7.0)
+## 안드로이드 앱 (`android/`, 앱 버전은 PC와 따로: `android/app/build.gradle.kts`의 versionName, 지금 1.8.0)
 
 - **형태**: 휴대폰 웹앱(GitHub Pages)을 WebView로 감싼 앱 "WF 도우미" (`io.github.issac98.wfhelper`, 안드로이드 8.0+, targetSdk 34 —
   35로 올리면 안드로이드 15가 화면을 상태 표시줄 밑까지 늘려서 웹 위쪽이 가려짐). 우리 사이트만 열고 다른 링크는 브라우저로.

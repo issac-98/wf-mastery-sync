@@ -1073,7 +1073,7 @@ def test_world_and_chore_alerts():
     assert alerts.chores_due(d, {}, ms(2026, 12, 7, 0, 0)) == []  # 새 주
     # 설정: 저장·맞추기 (at 이 더 나중 것), 한 번만 띄우기
     with TempAppData():
-        assert alerts.prefs() == {"at": 0, "arb": "S", "reward": True, "baro": True, "chores": True, "circuit": True} and alerts.export() is None
+        assert alerts.prefs() == {"at": 0, "arb": "S", "reward": True, "baro": True, "chores": True, "circuit": True, "vendor": True} and alerts.export() is None
         p = alerts.set_prefs({"arb": "SA", "baro": False, "junk": 1})
         assert p["arb"] == "SA" and not p["baro"] and "junk" not in p and p["at"] > 0
         assert alerts.merge_remote({"at": p["at"] - 1, "arb": "off"})["arb"] == "SA"
@@ -3751,3 +3751,75 @@ def test_calendar_parse():
     assert c["days"][3]["ev"] == [{"t": "p", "name": "레티 생일", "desc": ""}]
     assert world.parse({}, now=1797300000)["calendar"] is None
     assert world.parse({"KnownCalendarSeasons": {"x": 1}}, now=1797300000)["calendar"] is None
+
+
+def _wiki_api(coda_ts: str, tenet_ts: str, coda_b_mire: str = "") -> dict:
+    """위키 api.php (query·revisions) 모양 — 표 줄은 실제 위키 글 그대로"""
+    coda = ("<table>\n<tr><th>Weapon (Batch A)</th><th>Element</th><th>Bonus %</th></tr>\n"
+            "   <tr><td>Coda Mire</td><td>{{D|Heat}}</td><td>{{ValenceBonusPercentageColor|42.8}}</td></tr>\n"
+            "   <tr><td>Dual Coda Torxica</td><td>{{D|Cold}}</td><td>{{ValenceBonusPercentageColor|28.2}}</td></tr>\n</table>\n|\n"
+            "<table>\n<tr><th>Weapon (Batch B)</th><th>Element</th><th>Bonus %</th></tr>\n"
+            "    <tr><td>Coda Tysis</td><td>{{D|Electricity}}</td><td>{{ValenceBonusPercentageColor|25.1}}</td></tr>\n"
+            "    <tr><td>Coda Bassocyst</td><td>{{D|Impact}}</td><td>{{ValenceBonusPercentageColor|29.3}}</td></tr>\n"
+            "    <tr><td>Coda Hirudo</td><td>{{D|Cold}}</td><td>{{ValenceBonusPercentageColor|57}}</td></tr>\n"
+            "    <tr><td>Coda Synapse</td><td>{{D|Wind}}</td><td>{{ValenceBonusPercentageColor|30}}</td></tr>\n"  # 모르는 원소 → 뺌
+            "    <tr><td>Coda Pathocyst</td><td>{{D|Toxin}}</td><td>{{ValenceBonusPercentageColor|}}</td></tr>\n"  # 값 없음 → 뺌
+            + coda_b_mire + "</table>")
+    tenet = ("<table class=\"wikitable\">\n    <tr>\n        <th>Weapon</th>\n    </tr>\n"
+             "    <tr><td>{{Weapon|Tenet Ferrox}}</td><td>{{D|Radiation}}</td><td>{{ValenceBonusPercentageColor|36.5}}</td></tr>\n"
+             "    <tr><td>{{Weapon|Tenet Livia}}</td><td>{{D|Heat}}</td><td>{{ValenceBonusPercentageColor|25}}</td></tr>\n"
+             "    <tr><td>{{Weapon|Tenet Agendus}}</td><td>{{D|Magnetic}}</td><td>{{ValenceBonusPercentageColor|60.0}}</td></tr>\n</table>")
+    page = lambda title, ts, text: {"title": title, "revisions": [{"timestamp": ts, "slots": {"main": {"content": text}}}]}  # noqa: E731
+    return {"query": {"pages": [page("Tenet Weapons", tenet_ts, tenet), page("Coda Weapons", coda_ts, coda)]}}
+
+
+def test_vendor_wiki_parse():
+    """위키 Coda Weapons·Tenet Weapons 사용자 제보 표 → 이번 순환 묶음의 원소·% (이번 순환 시작 뒤에 고친 글만)"""
+    from wf_mastery_sync import vendors
+    now = 1797314400000  # 2026-12-15 06:00 UTC — 코다 B 묶음 12-14 시작, 테넷 12-13 시작
+    coda_start, tenet_start = 1797206400000, 1797120000000
+    v = vendors.parse(_wiki_api("2026-12-14T03:05:26Z", "2026-12-13T00:12:20Z"), now)
+    assert v["coda"]["start"] == coda_start and v["coda"]["expiry"] == coda_start + 4 * 86400_000
+    assert v["coda"]["rev"] == 1797217526000
+    assert v["coda"]["items"] == [  # 묶음 순서 (CODA_SETS), A 묶음 줄(마이어)은 안 섞임
+        {"k": "coda bassocyst", "name": "코다 바소시스트", "el": "충격", "pct": 29.3},
+        {"k": "coda tysis", "name": "코다 타이시스", "el": "전기", "pct": 25.1},
+        {"k": "coda hirudo", "name": "코다 히루도", "el": "냉기", "pct": 57}]
+    assert v["tenet"]["start"] == tenet_start and v["tenet"]["expiry"] == tenet_start + 4 * 86400_000
+    assert [(x["name"], x["el"], x["pct"]) for x in v["tenet"]["items"]] == [("테넷 아젠더스", "자성", 60), ("테넷 리비아", "화염", 25), ("테넷 페록스", "방사능", 36.5)]
+    # 이번 순환 전에 고친 글 → 아직 제보 없음 (rev 는 그대로 알려 줌)
+    old = vendors.parse(_wiki_api("2026-12-13T23:59:59Z", "2026-12-12T08:00:00Z"), now)
+    assert old["coda"]["items"] == [] and old["coda"]["rev"] == 1797206399000 and old["tenet"]["items"] == []
+    # 이상한 자료
+    for bad in (None, {}, {"query": {"pages": {"x": 1}}}, {"query": {"pages": [None, {"title": "Coda Weapons", "revisions": "x"}]}},
+                {"query": {"pages": [{"title": "Coda Weapons", "revisions": [{"timestamp": True, "slots": {"main": {"content": 5}}}]}]}}):
+        b = vendors.parse(bad, now)
+        assert b["coda"]["items"] == [] and b["coda"]["rev"] == 0 and b["tenet"]["items"] == [] and b["coda"]["start"] == coda_start
+    # 같은 무기가 두 줄이면 앞 줄
+    dup = vendors.parse(_wiki_api("2026-12-14T03:05:26Z", "2026-12-13T00:12:20Z",
+                                  "<tr><td>Coda Tysis</td><td>{{D|Heat}}</td><td>{{ValenceBonusPercentageColor|55}}</td></tr>\n"), now)
+    assert dup["coda"]["items"][1] == {"k": "coda tysis", "name": "코다 타이시스", "el": "전기", "pct": 25.1}
+    # 8일 뒤엔 B 묶음 다음 순환 → 글이 그 전이면 비어 있음, 4일 뒤엔 A 묶음
+    assert vendors.parse(_wiki_api("2026-12-18T01:00:00Z", "2026-12-17T01:00:00Z"), now + 4 * 86400_000)["coda"]["items"] == [
+        {"k": "dual coda torxica", "name": "듀얼 코다 톡시카", "el": "냉기", "pct": 28.2},
+        {"k": "coda mire", "name": "코다 마이어", "el": "화염", "pct": 42.8}]
+
+
+def test_vendor_alert():
+    """코다·테넷 상인 보너스 50% 이상 → 순환마다 한 번 알림 (설정 vendor, 기본 켬)"""
+    from wf_mastery_sync import alerts, vendors
+    now = 1797314400000
+    v = vendors.parse(_wiki_api("2026-12-14T03:05:26Z", "2026-12-13T00:12:20Z"), now)
+    w = {"fetchedAt": now - 60_000, "vendors": v}
+    assert alerts.clean({})["vendor"] is True and alerts.clean({"vendor": False})["vendor"] is False
+    got = alerts.world_alerts(w, {"arb": "off", "reward": False, "baro": False, "circuit": False}, now)
+    assert got == [
+        {"key": f"vendor:coda:{v['coda']['start']}", "title": "코다 무기 보너스 50% 넘음", "text": "코다 히루도 냉기 57%"},
+        {"key": f"vendor:tenet:{v['tenet']['start']}", "title": "테넷 근접 무기 보너스 50% 넘음", "text": "테넷 아젠더스 자성 60%"}]
+    assert alerts.world_alerts(w, {"arb": "off", "vendor": False}, now) == []
+    assert alerts.world_alerts(w, {"arb": "off"}, v["tenet"]["expiry"]) == []  # 순환이 끝난 자료로는 안 알림 (월드도 오래됨)
+    later = {"fetchedAt": v["tenet"]["expiry"] + 1000, "vendors": v}
+    assert [x["key"] for x in alerts.world_alerts(later, {"arb": "off"}, v["tenet"]["expiry"] + 2000)] == [f"vendor:coda:{v['coda']['start']}"]
+    low = {"fetchedAt": now, "vendors": {"coda": {**v["coda"], "items": [{"k": "a", "name": "가", "el": "독성", "pct": 49.9}]}, "tenet": "x"}}
+    assert alerts.world_alerts(low, {"arb": "off"}, now) == []
+    assert alerts.world_alerts({"fetchedAt": now, "vendors": [1]}, {"arb": "off"}, now) == []

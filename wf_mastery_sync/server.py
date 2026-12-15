@@ -22,7 +22,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from . import __version__, catalog_update, chores, eelog, library, login, paths, profile as prof, store, winutil, world
-from . import alerts, cloudsync, codex, diag, favs, honoria, hotkey, market, modscan, mxp, net, notify, ocr, relic, relicpicks, riven_session, settings, share, stats, update
+from . import alerts, cloudsync, codex, diag, favs, honoria, hotkey, market, modscan, mxp, net, notify, ocr, relic, relicpicks, riven_session, settings, share, stats, update, vendors
 from .catalog import Catalog
 
 WEB_DIR = paths.DATA_DIR / "web"
@@ -929,6 +929,7 @@ def serve(open_window: bool = True, port: int = 0) -> None:
     app = AppState()
     app.cloud.start()
     alerts.baro_source = app.baro_alert_source  # 바로 키티어 알림에 마스터 안 한 것 (테스트는 켜지 않음)
+    world.vendor_source = vendors.current  # 코다·테넷 상인 보너스 (위키 사용자 제보, 테스트는 켜지 않음)
     app.notifier.start()
     stats.start()
     app.stats_kick(10)  # 켤 때 한 번 (이미 올린 것과 같으면 안 올림)

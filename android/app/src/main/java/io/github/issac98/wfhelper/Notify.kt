@@ -285,13 +285,14 @@ object Notify {
     private val WORDS = listOf("카탈리스트", "리액터", "포르마", "엑실러스", "니타인", "catalyst", "reactor", "forma", "exilus", "nitain")
     private val PULSE_COST = mapOf("netracell" to 1, "deepArchimedea" to 2, "temporalArchimedea" to 2)
 
-    data class Prefs(val arb: String = "S", val reward: Boolean = true, val baro: Boolean = true, val chores: Boolean = true, val circuit: Boolean = true)
+    data class Prefs(val arb: String = "S", val reward: Boolean = true, val baro: Boolean = true, val chores: Boolean = true, val circuit: Boolean = true,
+                     val vendor: Boolean = true)
 
     fun prefsOf(o: JSONObject?): Prefs {
         if (o == null) return Prefs()
         fun b(k: String) = if (o.opt(k) is Boolean) o.getBoolean(k) else true
         val arb = o.optString("arb").takeIf { it in listOf("S", "SA", "off") } ?: "S"
-        return Prefs(arb, b("reward"), b("baro"), b("chores"), b("circuit"))
+        return Prefs(arb, b("reward"), b("baro"), b("chores"), b("circuit"), b("vendor"))
     }
 
     private fun tiersOf(arb: String) = when (arb) { "SA" -> setOf("S", "A"); "off" -> emptySet(); else -> setOf("S") }
@@ -353,6 +354,28 @@ object Notify {
                     (if (goods.isNotEmpty()) listOf("좋은 인카논 " + goods.joinToString(", ")) else emptyList())
                 out += Item("world", "world", "두비리 순환로 이번 주 보상", "", 1, "", parts.joinToString(" · "), 1, "circuit:${toLong(c.opt("activation"))}")
             }
+        }
+        val v = w.optJSONObject("vendors")
+        if (p.vendor && v != null) out += vendorAlerts(v, now)
+        return out
+    }
+
+    /** 코다·테넷 상인: 월드 vendors(위키 사용자 제보) 중 이번 순환 보너스 50% 이상 → 상인마다 순환에 한 번 (rules.js vendorAlerts) */
+    const val VENDOR_HOT = 50.0
+    fun vendorAlerts(v: JSONObject, now: Long): List<Item> {
+        val out = mutableListOf<Item>()
+        fun num(x: Any?): Double = if (x is Number && x.toDouble().isFinite()) x.toDouble() else 0.0
+        fun pctTxt(x: Double): String = if (x == Math.floor(x) && Math.abs(x) < 1e15) x.toLong().toString() else x.toString()
+        for ((kind, label) in listOf("coda" to "코다 무기", "tenet" to "테넷 근접 무기")) {
+            val x = v.optJSONObject(kind) ?: continue
+            val items = x.optJSONArray("items") ?: continue
+            val start = toLong(x.opt("start"))
+            if (!(start <= now && now < toLong(x.opt("expiry")))) continue
+            val hot = (0 until items.length()).mapNotNull { items.optJSONObject(it) }.filter { num(it.opt("pct")) >= VENDOR_HOT }
+            if (hot.isNotEmpty())
+                out += Item("world", "world", "$label 보너스 50% 넘음", "", 1, "",
+                    hot.joinToString(" · ") { "${it.opt("name") as? String ?: ""} ${it.opt("el") as? String ?: ""} ${pctTxt(num(it.opt("pct")))}%" },
+                    1, "vendor:$kind:$start")
         }
         return out
     }
@@ -495,7 +518,7 @@ object Notify {
         val p = prefsOf(data?.optJSONObject("alerts") ?: prefs.getString("alerts", null)?.let { JSONObject(it) })
         val now = System.currentTimeMillis()
         val items = mutableListOf<Item>()
-        if (p.arb != "off" || p.reward || p.baro) {
+        if (p.arb != "off" || p.reward || p.baro || p.circuit || p.vendor) {
             val api = api(ctx)
             var w: JSONObject? = null
             var at = 0L
@@ -503,11 +526,11 @@ object Notify {
                 val r = JSONObject(api.rpc("wf_get_world", JSONObject()))
                 w = r.optJSONObject("data"); at = toLong(r.opt("fetched_at"))
             } catch (e: Exception) { /* 아래에서 새로 */ }
-            val old = w != null && !w.has("circuit")  // 예전 PC(2.28 이하)가 올린 것엔 순환로가 없음 → 함수가 붙여 줌
+            val old = w != null && (!w.has("circuit") || !w.has("vendors"))  // 예전 PC가 올린 것엔 순환로(2.28 이하)·상인 보너스(2.36 이하)가 없음 → 함수가 붙여 줌
             if ((w == null || now - at > 10 * 60000L || old) && api.base.isNotEmpty()) try {
                 val r = JSONObject(Net.get(api.base + "/functions/v1/world"))
                 val d = r.optJSONObject("data")
-                if (toLong(r.opt("fetched_at")) > at || (old && d?.has("circuit") == true)) w = d
+                if (toLong(r.opt("fetched_at")) > at || (old && d?.has("circuit") == true && (w?.has("vendors") != true || d.has("vendors")))) w = d
             } catch (e: Exception) { /* 예전 것 그대로 */ }
             val snap = data?.optJSONObject("snapshot")
             val ux = if (snap != null && (w?.optJSONObject("baro")?.optJSONArray("items")?.length() ?: 0) > 0) baroUx(ctx, now) else null
