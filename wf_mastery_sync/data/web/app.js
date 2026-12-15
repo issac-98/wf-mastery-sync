@@ -768,6 +768,7 @@
     // 아너리아는 따로 오지만 목록·검색·필터는 같이 쓰려고 행 모양을 맞춤 (slot·category)
     ITEMS = [...items.items, ...(items.honoria || []).map((h) => ({ ...h, slot: "honoria", category: h.group }))];
     byKey = new Map(ITEMS.map((r) => [r.key, r]));
+    window.dispatchEvent(new Event("wf-items"));  // extra.js 코다·테넷 상인 이름·마스터리 다시 그림
     $("#founderChk").checked = !!st.settings?.founderOff;
     renderHeader();
     renderStats();

@@ -424,19 +424,21 @@ def test_riven_show_text_and_one_buff():
 
 
 def test_overlay_report_without_community():
-    """판정 창 [신고]: 커뮤니티가 꺼져 있으면 신고용 파일로 (탐색기는 안 엶)"""
+    """판정 창 [신고]: 커뮤니티가 꺼져 있으면 신고용 파일로 (탐색기는 안 엶, 파일은 임시 폴더에 — 진짜 바탕화면에 만들지 않게)"""
     from wf_mastery_sync import diag, server
-    with TempAppData():
-        old = diag.reveal
+    with TempAppData() as d:
+        old, old_out = diag.reveal, diag.out_dir
         diag.reveal = lambda p: None
+        diag.out_dir = lambda: Path(d)
         os.environ["WFMS_SHARE_REST"] = ""  # 커뮤니티 꺼짐 (진짜 서버로 안 보냄)
         try:
             app = server.AppState()
             assert app.riven.reporter == app.overlay_report
             msg, err = app.overlay_report("리벤 읽기가 이상합니다 (판정 창에서 신고): 시험")
             assert msg.startswith("신고용 파일을 만들었습니다") and not err
+            assert list(Path(d).glob("워프레임도우미-신고-*.zip"))
         finally:
-            diag.reveal = old
+            diag.reveal, diag.out_dir = old, old_out
             os.environ.pop("WFMS_SHARE_REST", None)
 
 
@@ -3714,7 +3716,38 @@ def test_relicpicks_rules_same_pc_phone():
     pc = _rp_block(ROOT / "wf_mastery_sync" / "data" / "web" / "extra.js")
     phone = _rp_block(ROOT / "docs" / "app.js")
     assert pc == phone
-    for name in ("RP_TIERS", "function rpPicks", "TESHIN", "function tsWeek"):
+    for name in ("RP_TIERS", "function rpPicks", "TESHIN", "function tsWeek", "CODA_SETS", "TENET_ALL", "function vdCycle"):
         assert name in pc
     assert json.loads((ROOT / "docs" / "data" / "relics.json").read_text(encoding="utf-8")) == \
         json.loads((ROOT / "wf_mastery_sync" / "data" / "relics.json").read_text(encoding="utf-8"))
+
+
+# ---------------------------------------------------------------- 1999 달력 (2.36.0)
+def test_calendar_parse():
+    """월드 KnownCalendarSeasons → 날짜순 과제·보상·강화·생일 (한국어 표 data/worldtext.json calendar, 모르는 것은 영어 낱말)"""
+    from wf_mastery_sync import world
+    assert world.cal_date(1) == "1월 1일" and world.cal_date(31) == "1월 31일" and world.cal_date(32) == "2월 1일"
+    assert world.cal_date(59) == "2월 28일" and world.cal_date(60) == "3월 1일" and world.cal_date(365) == "12월 31일"
+    assert world.cal_date(366) == "" and world.cal_date(0) == "" and world.cal_date(True) == ""
+    d = lambda n: {"$date": {"$numberLong": str(n)}}  # noqa: E731
+    ws = {"KnownCalendarSeasons": [
+        {"Activation": d(1000), "Expiry": d(2000), "Season": "CST_FALL", "Days": [{"day": 1, "events": []}]},  # 끝난 것
+        {"Activation": d(1797206400000), "Expiry": d(1797811200000), "Season": "CST_WINTER", "Days": [
+            {"day": 37, "events": [{"type": "CET_CHALLENGE", "challenge": "/Lotus/Types/Challenges/Calendar1999/CalendarKillEnemiesWithMeleeMedium"}]},
+            {"day": 4, "events": [{"type": "CET_UPGRADE", "upgrade": "/Lotus/Upgrades/Calendar/MagazineCapacity"},
+                                  {"type": "CET_UPGRADE", "upgrade": "/Lotus/Upgrades/Calendar/BrandNewThing"}]},
+            {"day": 13, "events": [{"type": "CET_REWARD", "reward": "/Lotus/StoreItems/Upgrades/Mods/FusionBundles/CircuitSilverSteelPathFusionBundle"},
+                                   {"type": "CET_REWARD", "reward": "/Lotus/StoreItems/Types/Items/MiscItems/Forma"}]},
+            {"day": 45, "events": [{"type": "CET_PLOT", "dialogueName": "x", "dialogueConvo": "LettieBirthdayConvo"}]},
+            {"day": 50, "events": []}, "bad", {"day": "x", "events": [{"type": "CET_REWARD", "reward": "a"}]},
+        ]}]}
+    c = world.parse(ws, now=1797300000)["calendar"]
+    assert c["season"] == "겨울" and c["activation"] == 1797206400000 and c["expiry"] == 1797811200000
+    assert [x["day"] for x in c["days"]] == [4, 13, 37, 45]
+    assert c["days"][0]["date"] == "1월 4일" and c["days"][0]["ev"] == [
+        {"t": "u", "name": "탄창 용량 +25%", "desc": ""}, {"t": "u", "name": "Brand New Thing", "desc": ""}]
+    assert [e["name"] for e in c["days"][1]["ev"]] == ["엔도 6,000", "포르마"]
+    assert c["days"][2]["ev"] == [{"t": "c", "name": "검의 이름으로", "desc": "근접 무기로 적 300체 처치하기"}]
+    assert c["days"][3]["ev"] == [{"t": "p", "name": "레티 생일", "desc": ""}]
+    assert world.parse({}, now=1797300000)["calendar"] is None
+    assert world.parse({"KnownCalendarSeasons": {"x": 1}}, now=1797300000)["calendar"] is None

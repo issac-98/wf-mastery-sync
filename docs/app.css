@@ -620,3 +620,13 @@ button.rv-chip { cursor: pointer; }
 .ts-all summary { color: var(--muted); }
 .ts-list { margin: 4px 0 0 18px; padding: 0; }
 .ts-list li.on { font-weight: 700; }
+
+/* 1999 달력 */
+.cal-row { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 8px; padding: 6px 0; border-top: 1px solid var(--border); }
+.cal-date { font-size: 12.5px; color: var(--muted); padding-top: 2px; }
+.cal-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; }
+.cal-it { flex-basis: 100%; font-size: 13px; }
+.cal-k { font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 6px; background: var(--accent-soft); color: var(--accent); }
+.cal-k.cal-r { background: var(--ok-soft); color: var(--ok); }
+.cal-k.cal-u { background: rgba(139, 92, 246, .16); color: #8b5cf6; }
+.cal-k.cal-p { background: rgba(236, 72, 153, .16); color: #db2777; }

@@ -116,6 +116,8 @@
     renderCycles();
     renderCircuit();
     renderTeshin();
+    renderVendors();
+    renderCalendar();
     renderRelicPicks();
     loadRelicPicks();
     renderBaro();
@@ -296,6 +298,22 @@
     const i = ((w % L) + L) % L;
     return { cur: at(i), next: at((i + 1) % L), start: TS_START + w * TS_WEEK, expiry: TS_START + (w + 1) * TS_WEEK, list: TESHIN.map((_, k) => at(k)) };
   }
+  // 코다 무기 상인(라이브 심장 세포 10개): 7개 묶음 둘이 4일마다 번갈아 · 테넷 근접 무기(에르고 글래스트, 커럽티드 홀로키 40개): 5개 늘 같고 4일마다 보너스만 바뀜
+  // 게임 자료 ExportVendors + SpaceNinjaServer 의 계산을 옮긴 것 (공식 확인 아님, 보너스 원소·%는 무작위라 모름). 값 = 컬렉션 열쇠
+  const VD_DAYS = 4 * 86400000, CODA_START = Date.UTC(2025, 2, 3), TENET_START = Date.UTC(2025, 3, 18);
+  const CODA_SETS = [
+    ["coda bassocyst", "coda tysis", "coda caustacyst", "coda synapse", "coda hirudo", "coda pathocyst", "coda bubonico"],
+    ["coda hema", "dual coda torxica", "coda motovore", "coda sporothrix", "coda catabolyst", "coda mire", "coda pox"],
+  ];
+  const TENET_ALL = ["tenet agendus", "tenet exec", "tenet livia", "tenet grigori", "tenet ferrox"];
+  function vdCycle(start, now) {
+    const i = Math.floor((now - start) / VD_DAYS);
+    return { i, start: start + i * VD_DAYS, expiry: start + (i + 1) * VD_DAYS };
+  }
+  function vdNow(now) {
+    const c = vdCycle(CODA_START, now), b = ((c.i % 2) + 2) % 2;
+    return { coda: { ...c, cur: CODA_SETS[b], next: CODA_SETS[1 - b] }, tenet: { ...vdCycle(TENET_START, now), cur: TENET_ALL } };
+  }
   // ---- 성유물 추천·테신 끝
 
   // 성유물 추천 (가장 비싼 부품 값 순, WFInfo 시세 — 서버 /api/relicpicks 가 1시간 기억) — 휴대폰 docs/app.js 성유물 추천 칸과 같게
@@ -360,6 +378,45 @@
       <details class="ts-all"><summary>8주 순서 보기</summary><ol class="ts-list">${t.list.map((x) => `<li class="${x.i === t.cur.i ? "on" : ""}">${esc(x.ko)} <span class="fine">${x.cost}</span></li>`).join("")}</ol></details>`;
     $("#teshinPanel").innerHTML = panel("강철의 길 상점 (테신)", `바뀌기까지 ${until(t.expiry)}`, body);
   }
+
+  // 1999 달력 (이번 주 과제·보상·강화·생일, 날짜순) — 휴대폰 docs/app.js calHtml 과 같은 모양. 진행도·고른 것은 공식 자료에 없음
+  const CAL_KIND = { c: ["과제", "cal-c"], r: ["보상", "cal-r"], u: ["강화", "cal-u"], p: ["생일", "cal-p"] };
+  function calHtml(cal) {
+    if (!cal || !Array.isArray(cal.days) || !cal.days.length) return `<div class="muted-box">1999 달력 정보가 없습니다.</div>`;
+    return cal.days.map((d) => {
+      const ev = Array.isArray(d.ev) ? d.ev : [];
+      const kinds = [...new Set(ev.map((e) => e.t))];
+      return `<div class="cal-row"><div class="cal-date">${esc(d.date || "")}</div><div>${kinds.map((k) => {
+        const xs = ev.filter((e) => e.t === k), [label, cls] = CAL_KIND[k] || ["", ""];
+        const pick = (k === "r" || k === "u") && xs.length > 1 ? ` <span class="fine">${xs.length}개 중 1개</span>` : "";
+        return `<div class="cal-line"><span class="cal-k ${cls}">${label}</span>${pick}${xs.map((e) => `<div class="cal-it"><b>${esc(e.name)}</b>${e.desc ? ` <span class="fine">${esc(e.desc)}</span>` : ""}</div>`).join("")}</div>`;
+      }).join("")}</div></div>`;
+    }).join("") + `<div class="fine">내 진행도·고른 것은 게임에서 확인해 주세요. 강화 효과는 위키를 옮긴 것입니다.</div>`;
+  }
+  function renderCalendar() {
+    const cal = WORLD.calendar && (!WORLD.calendar.expiry || WORLD.calendar.expiry > Date.now()) ? WORLD.calendar : null;
+    $("#calPanel").innerHTML = panel(`1999 달력${cal?.season ? ` · ${esc(cal.season)}` : ""}`, cal?.expiry ? `바뀌기까지 ${until(cal.expiry)}` : "", calHtml(cal));
+  }
+
+  // 코다·테넷 무기 상인 (계산한 순서, vdNow) — 컬렉션 이름·내 마스터리 표시. 휴대폰 docs/app.js vdHtml 과 같은 모양
+  function vdMark(key) {  // 게임 동기화 전이면 표시 안 함 (순환로와 같게)
+    const r = (window.WF.items() || []).find((x) => x.key === key);
+    const st = window.WF.state()?.synced ? r?.status : "";
+    const m = st === "mastered" || st === "check40" ? "done" : st === "progress" ? "prog" : st === "none" ? "todo" : "";
+    return { name: r ? r.ko || r.en : key, m, rank: r?.rank };
+  }
+  function renderVendors() {
+    const v = vdNow(Date.now());
+    const pill = (x) => (x.m === "todo" ? ` <span class="pill prog">마스터 안 함</span>` : x.m === "prog" ? ` <span class="pill prog">랭크 ${x.rank ?? 0}</span>`
+      : x.m === "done" ? ` <span class="pill done">✔</span>` : "");
+    const list = (keys) => `<div class="circ-list">${keys.map(vdMark).map((x) => `<span class="circ-it ${x.m === "todo" || x.m === "prog" ? "want" : ""}">${esc(x.name)}${pill(x)}</span>`).join("")}</div>`;
+    const body = `<div class="circ-h">코다 무기 <span class="fine">· 라이브 심장 세포 10개 · 바뀌기까지 ${until(v.coda.expiry)}</span></div>${list(v.coda.cur)}
+      <div class="fine">다음: ${v.coda.next.map((k) => esc(vdMark(k).name)).join(", ")}</div>
+      <div class="circ-h">테넷 근접 무기 <span class="fine">· 에르고 글래스트 · 커럽티드 홀로키 40개 · 보너스 바뀌기까지 ${until(v.tenet.expiry)}</span></div>${list(v.tenet.cur)}
+      <div class="fine">게임 자료로 계산한 순서입니다 (보너스 원소·%는 알 수 없음). 게임과 다르면 신고해 주세요.</div>`;
+    $("#vendorPanel").innerHTML = panel("코다·테넷 무기 상인", "", body);
+  }
+  window.addEventListener("wf-items", () => { if (WORLD) renderVendors(); });
 
   // 두비리 순환로 이번 주 보상 (일반 = 워프레임 + 내 마스터리 표시, 강철의 길 = 인카논 제네시스 + 좋은 것 강조)
   function renderCircuit() {

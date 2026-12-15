@@ -76,6 +76,59 @@ function ms(v: any): number | null {
 }
 const title = (s: string) => s.toLowerCase().replace(/(^|[^a-z])([a-z])/g, (_m, p, c) => p + c.toUpperCase());  // 파이썬 str.title()
 
+// 1999 달력 (KnownCalendarSeasons, 매주 월요일 바뀜) — PC world.py calendar_parse·cal_date 와 같은 규칙
+const CAL_SEASON: Record<string, string> = { CST_WINTER: "겨울", CST_SPRING: "봄", CST_SUMMER: "여름", CST_FALL: "가을" };
+const MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];  // 1999년 (윤년 아님)
+function calDate(day: any): string {
+  if (typeof day !== "number" || !Number.isInteger(day) || day < 1) return "";
+  for (let m = 0; m < 12; m++) {
+    if (day <= MONTH_DAYS[m]) return `${m + 1}월 ${day}일`;
+    day -= MONTH_DAYS[m];
+  }
+  return "";
+}
+function calParse(ws: any, table: any, nowMs: number): any {
+  const words = (s: string) => s.replace(/(?<=[a-z])(?=[A-Z])/g, " ").trim();
+  const tb = (k: string) => (table && typeof table === "object" && table[k] && typeof table[k] === "object" ? table[k] : {});
+  const arr = (v: any): any[] => (Array.isArray(v) ? v : []);
+  const txt = (v: any): string => (typeof v === "string" ? v : "");
+  for (const s of arr(ws.KnownCalendarSeasons)) {
+    if (!s || typeof s !== "object" || Array.isArray(s)) continue;
+    const exp = ms(s.Expiry);
+    if (exp && exp < nowMs) continue;
+    const days: any[] = [];
+    for (const dd of arr(s.Days)) {
+      if (!dd || typeof dd !== "object" || Array.isArray(dd)) continue;
+      const ev: any[] = [];
+      for (const e of arr(dd.events)) {
+        if (!e || typeof e !== "object" || Array.isArray(e)) continue;
+        const t = txt(e.type);
+        if (t === "CET_CHALLENGE") {
+          const tail = txt(e.challenge).split("/").pop() || "";
+          const hit = tb("c")[tail];
+          const [name, desc] = Array.isArray(hit) && hit.length >= 2 ? [hit[0], hit[1]] : [words(tail.startsWith("Calendar") ? tail.slice(8) : tail), ""];
+          ev.push({ t: "c", name, desc });
+        } else if (t === "CET_REWARD") {
+          const p = txt(e.reward), hit = tb("r")[p];
+          ev.push({ t: "r", name: typeof hit === "string" ? hit : words(p.split("/").pop() || ""), desc: "" });
+        } else if (t === "CET_UPGRADE") {
+          const tail = txt(e.upgrade).split("/").pop() || "", hit = tb("u")[tail];
+          ev.push({ t: "u", name: typeof hit === "string" ? hit : words(tail), desc: "" });
+        } else if (t === "CET_PLOT") {
+          const c = txt(e.dialogueConvo), hit = tb("p")[c];
+          ev.push({ t: "p", name: typeof hit === "string" ? hit : words(c.endsWith("Convo") ? c.slice(0, -5) : c), desc: "" });
+        }
+      }
+      const day = dd.day;
+      if (ev.length && typeof day === "number" && Number.isInteger(day)) days.push({ day, date: calDate(day), ev });
+    }
+    days.sort((a, b) => a.day - b.day);
+    const season = txt(s.Season);
+    return { season: Object.hasOwn(CAL_SEASON, season) ? CAL_SEASON[season] : season, activation: ms(s.Activation), expiry: exp, days };
+  }
+  return null;
+}
+
 function parse(ws: any, rows: [number, string][], tiers: Record<string, string>, d: Names, now = Date.now()) {
   const nowMs = Math.trunc(now);
   const node = (nid: string) => d.nodes[nid] || { name: nid, enemy: "", type: "" };
@@ -275,7 +328,7 @@ function parse(ws: any, rows: [number, string][], tiers: Record<string, string>,
   }
   archimedea.sort((a, b) => Number(a.kind !== "lab") - Number(b.kind !== "lab"));
   return { time: (ws.Time || Math.floor(now / 1000)) * 1000, fissures, alerts, arbitration: arb, sortie, archon, baro, circuit, cetus,
-    invasions, nightwave, archimedea };
+    invasions, nightwave, archimedea, calendar: calParse(ws, (d as any).calendar || {}, nowMs) };
 }
 
 // ---------------------------------------------------------------- 받기 → 정리 → 올리기
@@ -319,9 +372,9 @@ Deno.serve(async (req) => {
   let cur: { fetched_at: number; data: any } | null = null;
   try { cur = await readCache(); } catch (e) { console.error("read", e); /* 서버 표를 못 읽어도 새로 만들어서 돌려줌 */ }
   if (cur?.data && Date.now() - cur.fetched_at < FRESH) {
-    const NEW_KEYS = ["circuit", "cetus", "invasions", "nightwave", "archimedea"];
+    const NEW_KEYS = ["circuit", "cetus", "invasions", "nightwave", "archimedea", "calendar"];
     if (cur.data && typeof cur.data === "object" && NEW_KEYS.some((k) => !(k in cur!.data))) {
-      // 예전 PC가 올린 것엔 두비리 순환로·낮밤(2.28 이하)·침공·나이트웨이브·아르키메디아(2.30 이하)가 없음
+      // 예전 PC가 올린 것엔 두비리 순환로·낮밤(2.28 이하)·침공·나이트웨이브·아르키메디아(2.30 이하)·1999 달력(2.35 이하)이 없음
       // → 빠진 것만 직접 만들어 붙임 (서버 표는 그대로)
       try {
         building ||= build().finally(() => { building = null; });

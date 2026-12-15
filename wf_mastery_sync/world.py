@@ -45,6 +45,7 @@ def data() -> dict:
         d["factions"] = {**d.get("factions", {}), **(extra.get("factions") or {})}
         d["nightwave"] = extra.get("nightwave") or {}
         d["conquest"] = extra.get("conquest") or {}
+        d["calendar"] = extra.get("calendar") or {}  # 1999 달력 (tools/build_calendar.py)
         _data = d
     return _data
 
@@ -64,17 +65,15 @@ def _get(url: str, timeout: int = 20) -> bytes:
 def ms(v) -> int | None:
     """{"$date":{"$numberLong":"..."}} / {"$date": 123} / 123 → 밀리초"""
     if isinstance(v, dict):
-        d = v.get("$date", v)
-        if isinstance(d, dict):
-            d = d.get("$numberLong")
-        try:
-            return int(d)
-        except (TypeError, ValueError):
-            return None
-    try:
+        v = v.get("$date", v)
+        if isinstance(v, dict):
+            v = v.get("$numberLong")
+    if isinstance(v, str):  # Edge Function ms() 와 같게: 숫자 글자만, true·'1_000'·'+5' 는 아님
+        s = v.strip()
+        return int(s) if re.fullmatch(r"-?[0-9]+", s) else None
+    if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v):
         return int(v)
-    except (TypeError, ValueError):
-        return None
+    return None
 
 
 def node(nid: str) -> dict:
@@ -314,6 +313,70 @@ def _archon_ko(name: str) -> str:
     return name.replace("Archon ", "집정관 ")
 
 
+CAL_SEASON = {"CST_WINTER": "겨울", "CST_SPRING": "봄", "CST_SUMMER": "여름", "CST_FALL": "가을"}
+_MONTH_DAYS = (31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)  # 1999년 (윤년 아님)
+
+
+def cal_date(day) -> str:
+    """달력 날짜(1999년 1월 1일 = 1) → '1월 3일'"""
+    if not isinstance(day, int) or isinstance(day, bool) or day < 1:
+        return ""
+    for m, n in enumerate(_MONTH_DAYS, 1):
+        if day <= n:
+            return f"{m}월 {day}일"
+        day -= n
+    return ""
+
+
+def calendar_parse(ws: dict, table: dict, now_ms: int) -> dict | None:
+    """1999 달력 (KnownCalendarSeasons, 매주 월요일 바뀜): 날마다 과제 c · 보상 r(둘 중 하나) · 강화 u(셋 중 하나) · 생일 p
+    — Edge Function world centry 아래 calParse 와 같은 규칙. 내 진행도·고른 것은 공식 자료에 없음"""
+    arr = lambda v: v if isinstance(v, list) else []  # noqa: E731
+    txt = lambda v: v if isinstance(v, str) else ""  # noqa: E731
+    for s in arr(ws.get("KnownCalendarSeasons")):
+        if not isinstance(s, dict):
+            continue
+        exp = ms(s.get("Expiry"))
+        if exp and exp < now_ms:
+            continue
+        days = []
+        for dd in arr(s.get("Days")):
+            if not isinstance(dd, dict):
+                continue
+            ev = []
+            for e in arr(dd.get("events")):
+                if not isinstance(e, dict):
+                    continue
+                t = txt(e.get("type"))
+                if t == "CET_CHALLENGE":
+                    tail = txt(e.get("challenge")).rsplit("/", 1)[-1]
+                    hit = (table.get("c") or {}).get(tail)
+                    name, desc = (hit[0], hit[1]) if isinstance(hit, list) and len(hit) >= 2 else \
+                        (_CAMEL.sub(" ", tail.removeprefix("Calendar")).strip(), "")
+                    ev.append({"t": "c", "name": name, "desc": desc})
+                elif t == "CET_REWARD":
+                    p = txt(e.get("reward"))
+                    hit = (table.get("r") or {}).get(p)
+                    ev.append({"t": "r", "name": hit if isinstance(hit, str) else _CAMEL.sub(" ", p.rsplit("/", 1)[-1]).strip(), "desc": ""})
+                elif t == "CET_UPGRADE":
+                    tail = txt(e.get("upgrade")).rsplit("/", 1)[-1]
+                    hit = (table.get("u") or {}).get(tail)
+                    ev.append({"t": "u", "name": hit if isinstance(hit, str) else _CAMEL.sub(" ", tail).strip(), "desc": ""})
+                elif t == "CET_PLOT":
+                    c = txt(e.get("dialogueConvo"))
+                    hit = (table.get("p") or {}).get(c)
+                    ev.append({"t": "p", "name": hit if isinstance(hit, str) else _CAMEL.sub(" ", c.removesuffix("Convo")).strip(), "desc": ""})
+            day = dd.get("day")
+            if isinstance(day, float) and day.is_integer():  # JSON 3.0 = JS 3
+                day = int(day)
+            if ev and isinstance(day, int) and not isinstance(day, bool):
+                days.append({"day": day, "date": cal_date(day), "ev": ev})
+        days.sort(key=lambda x: x["day"])
+        season = txt(s.get("Season"))
+        return {"season": CAL_SEASON.get(season, season), "activation": ms(s.get("Activation")), "expiry": exp, "days": days}
+    return None
+
+
 def parse(ws: dict, arb_rows: list[tuple[int, str]] | None = None, now: float | None = None,
           tiers: dict[str, str] | None = None) -> dict:
     now = now or time.time()
@@ -515,9 +578,11 @@ def parse(ws: dict, arb_rows: list[tuple[int, str]] | None = None, now: float | 
                            "vars": [_cq_name(cq, "pers", v) for v in c.get("Variables") or []]})
     archimedea.sort(key=lambda a: a["kind"] != "lab")
 
+    calendar = calendar_parse(ws, d.get("calendar") or {}, now_ms)
+
     return {"time": (ws.get("Time") or int(now)) * 1000, "fissures": fissures, "alerts": alerts,
             "arbitration": arb, "sortie": sortie, "archon": archon, "baro": baro, "circuit": circuit, "cetus": cetus,
-            "invasions": invasions, "nightwave": nightwave, "archimedea": archimedea}
+            "invasions": invasions, "nightwave": nightwave, "archimedea": archimedea, "calendar": calendar}
 
 
 def get(force: bool = False) -> dict:

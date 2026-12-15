@@ -21,7 +21,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "wf_mastery_sync" / "data" / "worldtext.json"
-ORACLE = "https://raw.githubusercontent.com/calamity-inc/wf.browse.oracle/main/dicts/ko.json"
+ORACLE = "https://oracle.browse.wf/dicts/ko.json"  # (예전 GitHub raw 주소는 2026-12 에 없어짐)
 CQ = "/Lotus/Language/Conquest/"
 
 # 게임 자료 이름 ↔ 월드 상태 이름이 다른 것 (browse.wf live.ts conquestVariableTagToLoc)
@@ -87,6 +87,10 @@ def main(argv: list[str]) -> int:
         conquest[box] = dict(sorted(conquest[box].items()))
 
     out = {"nightwave": nightwave, "conquest": conquest, "factions": FACTIONS}
+    if OUT.exists():  # 1999 달력(tools/build_calendar.py)은 남김
+        old = json.loads(OUT.read_text(encoding="utf-8"))
+        if "calendar" in old:
+            out["calendar"] = old["calendar"]
     OUT.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print(f"{OUT.name}: 나이트웨이브 {len(nightwave)} · 심층 {len(conquest['lab'])} · 템포럴 {len(conquest['hex'])} · "
           f"위험 {len(conquest['risk'])} · 개인 {len(conquest['pers'])}")
