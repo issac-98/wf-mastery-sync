@@ -1,5 +1,5 @@
 -- =====================================================================
--- 워프레임 도우미: 커뮤니티 (빌드 · 질문·답변 · 공략·팁 · 버그 신고) + 댓글 + 추천 + 관리자 + 내 체크 저장 + 휴대폰(월드·커뮤니티) + 글 수정 기록 + 동반자·아크 빌드 + 닉네임 로그인 + 나눔 게시판 + 관리자 지정·이름 태그 + 건의함·자유게시판 + 휴대폰 알림(웹 푸시) + 같이 쓰는 빌드 + 대댓글 + 컬렉션 통계(모두 보기)     [설정 v20]
+-- 워프레임 도우미: 커뮤니티 (빌드 · 질문·답변 · 공략·팁 · 버그 신고) + 댓글 + 추천 + 관리자 + 내 체크 저장 + 휴대폰(월드·커뮤니티) + 글 수정 기록 + 동반자·아크 빌드 + 닉네임 로그인 + 나눔 게시판 + 관리자 지정·이름 태그 + 건의함·자유게시판 + 휴대폰 알림(웹 푸시) + 같이 쓰는 빌드 + 대댓글 + 컬렉션 통계(모두 보기) + 관리자 사람 목록에 친구 통계 사람     [설정 v21]
 -- Supabase → SQL Editor → New query → 이 파일 내용을 전부 붙여 넣기 → Run
 -- 여러 번 실행해도 괜찮습니다. 예전(v1) 빌드·댓글·추천이 있으면 새 표로 옮겨 줍니다.
 --
@@ -1029,20 +1029,28 @@ begin
         union all select author_key, author, created_at, 0, 1 from public.post_comments
         union all select owner_key, name, updated_at, 0, 0 from public.wf_accounts where owner_key is not null and name <> ''
         union all select author_key, '', created_at, 0, 0 from public.wf_admins
+        -- v21: 글·댓글이 없어도 친구 통계에 올라온 사람 (PC 게임 동기화 = wf_collections, 예전 버전·휴대폰 = user_data 의 snapshot)
+        union all select owner_key, left(btrim(name), 40), updated_at, 0, 0 from public.wf_collections where btrim(name) <> ''
+        union all select owner_key, left(btrim(data #>> '{snapshot,name}'), 40), updated_at, 0, 0 from public.user_data
+          where jsonb_typeof(data #> '{snapshot,name}') = 'string' and btrim(data #>> '{snapshot,name}') <> ''
       ) u where k is not null group by k
     ) x left join public.wf_tags t on t.author_key = x.k), '[]'::jsonb);
 end $$;
 
--- author_id → 열쇠 (글·댓글·계정·관리자 중에서)
+-- author_id → 열쇠 (글·댓글·계정·관리자·친구 통계 중에서)
+-- v21: plpgsql 로 (아래에서 만드는 wf_collections 를 읽어서 — sql 함수는 만들 때 표가 있어야 함)
 create or replace function public._wf_key_of(p_id text) returns text
-language sql stable security definer set search_path = '' as $$
-  select k from (
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  return (select k from (
     select author_key as k from public.posts where author_id = p_id
     union all select author_key from public.post_comments where author_id = p_id
     union all select owner_key from public.wf_accounts where left(owner_key, 16) = p_id
     union all select author_key from public.wf_admins where left(author_key, 16) = p_id
-  ) u where k is not null limit 1
-$$;
+    union all select owner_key from public.wf_collections where left(owner_key, 16) = p_id
+    union all select owner_key from public.user_data where left(owner_key, 16) = p_id and jsonb_typeof(data -> 'snapshot') = 'object'
+  ) u where k is not null limit 1);
+end $$;
 
 -- 관리자 지정·해제: 최고 관리자만. 최고 관리자는 해제 못 함 (실수로 아무도 관리 못 하게 되는 것 막기)
 create or replace function public.wf_set_admin(p_secret text, p_id text, p_on boolean) returns boolean

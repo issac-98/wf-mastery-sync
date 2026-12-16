@@ -1481,7 +1481,7 @@
         <select class="tag-color" aria-label="태그 색">${colors.map((c) => `<option value="${c}" ${c === (p.color || "blue") ? "selected" : ""}>${COLOR_KO[c] || c}</option>`).join("")}</select>
         <button type="button" class="btn small" data-act="save-tag">태그 저장</button>
         ${r.owner && !p.owner ? `<button type="button" class="btn small ${p.admin ? "ghost danger" : ""}" data-act="toggle-admin" data-on="${p.admin ? "0" : "1"}">${p.admin ? "관리자 해제" : "관리자로"}</button>` : ""}</div>
-      </div>`).join("") : `<div class="fine">아직 글이나 댓글을 쓴 사람이 없습니다.</div>`;
+      </div>`).join("") : `<div class="fine">아직 글·댓글을 쓰거나 친구 통계에 올라온 사람이 없습니다.</div>`;
   }
   async function onPeopleClick(e) {
     const b = e.target.closest("[data-act]");

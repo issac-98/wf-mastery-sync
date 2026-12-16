@@ -1532,6 +1532,14 @@ class FakeRest:
             if not admin:
                 raise share.ShareError("관리자만 할 수 있습니다")
             keys = {x["author_key"]: x["author"] for x in self.posts + self.comments}
+            if self.v19:  # v21: 글·댓글이 없어도 친구 통계에 올라온 사람 (wf_collections · user_data 의 snapshot)
+                for kk, c in self.colls.items():
+                    if c["name"].strip():
+                        keys.setdefault(kk, c["name"])
+                for kk, u in self.userdata.items():
+                    nm = ((u["data"] or {}).get("snapshot") or {}).get("name") if isinstance((u["data"] or {}).get("snapshot"), dict) else None
+                    if isinstance(nm, str) and nm.strip():
+                        keys.setdefault(kk, nm.strip())
             if name == "wf_list_people":
                 return [{"id": kk[:16], "name": nm, "admin": kk in self.admins, "owner": kk in self.owners, "me": kk == k,
                          "posts": sum(x["author_key"] == kk for x in self.posts), "comments": sum(x["author_key"] == kk for x in self.comments),
@@ -2587,6 +2595,12 @@ def test_people_admins_and_tags():
             assert all(x["is_admin"] for x in fake.posts if x["author_key"] == fk)
             assert share.set_tag(fid, "  고인물  ", "purple") and fake.tags[fk] == {"tag": "고인물", "color": "purple"}
             share.set_tag(people["Yundol"]["id"], "방장", "nope")  # 모르는 색은 파랑
+            # 글·댓글 없이 친구 통계에만 올라온 사람도 목록에 나오고 태그를 붙일 수 있음 (설정 v21)
+            newbie = "9" * 64
+            fake("POST", "rpc/wf_put_collection", body={"p_secret": newbie, "p_name": "changdong", "p_mr": 28, "p_at": 5, "p_done": ["soma"]})
+            nb = {p["name"]: p for p in share.list_people()}["changdong"]
+            assert nb["posts"] == 0 and nb["comments"] == 0
+            assert share.set_tag(nb["id"], "뉴비", "green") and fake.tags[fake.key(newbie)] == {"tag": "뉴비", "color": "green"}
             assert fake.tags[me]["color"] == "blue"
             posts = {p["author"]: p for p in share.list_posts()["posts"]}
             assert posts["친구"]["tag"] == "고인물" and posts["친구"]["tag_color"] == "purple" and posts["Yundol"]["tag"] == "방장"
