@@ -1146,6 +1146,11 @@ button.rv-chip { cursor: pointer; }
 .pill.inc1 { color: #8a5a00; background: #fff3cd; }
 .pill.vd { color: var(--muted); background: var(--surface-2); font-weight: 500; }
 .b3-line { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border); }
+.ds-list { display: grid; gap: 2px; margin-bottom: 6px; }
+.ds-row { display: grid; grid-template-columns: 3.2em 1fr 1fr; gap: 8px; align-items: center; padding: 5px 6px; border-radius: 6px; font-size: 13px; }
+.ds-row.ds-head { color: var(--muted); font-size: 12px; padding-bottom: 2px; }
+.ds-row.good2 { outline: 2px solid #d4a017; outline-offset: -2px; font-weight: 600; }
+.ds-row:not(.ds-head) + .ds-row { border-top: 1px solid var(--border); }
 
 /* 집정관 사냥: 이번 주 샤드 색 */
 .archon-shard { display: inline-flex; align-items: center; gap: 7px; margin-left: 8px; font-weight: 500; font-size: 13px; color: var(--muted); }

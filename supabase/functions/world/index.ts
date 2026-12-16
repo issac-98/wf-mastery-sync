@@ -334,7 +334,7 @@ function parse(ws: any, rows: [number, string][], tiers: Record<string, string>,
 // ---------------------------------------------------------------- 코다·테넷 상인 보너스 (PC vendors.py 와 같은 규칙)
 // 위키 Coda Weapons·Tenet Weapons 의 '사용자 제보' 표 → 이번 순환 묶음의 원소·% (이번 순환 시작 뒤에 고친 글만)
 const WIKI_URL = "https://wiki.warframe.com/api.php?action=query&prop=revisions&rvprop=content%7Ctimestamp&rvslots=main"
-  + "&titles=Coda_Weapons%7CTenet_Weapons%7CAcrithis/Current_Offerings&format=json&formatversion=2";
+  + "&titles=Coda_Weapons%7CTenet_Weapons%7CAcrithis/Current_Offerings%7CThe_Descendia&format=json&formatversion=2";
 const VD_DAYS = 4 * 86400_000, CODA_START = 1742256000000, TENET_START = 1744934400000;
 const CODA_SETS = [
   ["coda hema", "dual coda torxica", "coda motovore", "coda sporothrix", "coda catabolyst", "coda mire", "coda pox"],
@@ -437,11 +437,123 @@ function acParse(api: any, now: number): any {
   }
   return { start: s, expiry: e, obs, items };
 }
+// 디센디아 이번 주 층별 보상 (PC vendors.descendia_parse 와 같은 규칙, 위키 '이번 주 미션' 표 날짜가 이번 주일 때만)
+const DS_TITLE = "The Descendia", DS_FLOORS = [2, 4, 6, 9, 11, 13, 16, 18, 20, 21];
+const DS_KO: Record<string, string> = {
+  "Vosfor": "보스퍼",
+  "Ignia": "이그니아",
+  "Maphica": "마피카",
+  "Endo": "엔도",
+  "Steel Essence": "스틸 에센스",
+  "10,000 Credits Cache": "10,000 크레딧 캐시",
+  "Forma Blueprint": "포르마 설계도",
+  "Omni Forma Blueprint": "옴니 포르마 설계도",
+  "Orokin Catalyst Blueprint": "오로킨 카탈리스트 설계도",
+  "Orokin Reactor Blueprint": "오로킨 리액터 설계도",
+  "Crimson Archon Shard": "적색 집정관 샤드",
+  "Azure Archon Shard": "청색 집정관 샤드",
+  "Amber Archon Shard": "황색 집정관 샤드",
+  "Primary Arcane Adapter": "주무기 아케인 어댑터",
+  "Secondary Arcane Adapter": "보조 무기 아케인 어댑터",
+  "Melee Arcane Adapter": "근접 아케인 어댑터",
+  "Amp Arcane Adapter": "앰프 아케인 어댑터",
+  "Melee Riven Mod": "근접 무기 리벤 모드",
+  "Pistol Riven Mod": "보조 무기 리벤 모드",
+  "Rifle Riven Mod": "소총 리벤 모드",
+  "Shotgun Riven Mod": "산탄총 리벤 모드",
+  "Zaw Riven Mod": "조우 리벤 모드",
+  "Kitgun Riven Mod": "키트건 리벤 모드",
+  "3 Day Affinity Booster": "3일 숙련도 부스터",
+  "3 Day Resource Drop Chance Booster": "3일 자원 드롭 확률 부스터",
+  "3 Day Mod Drop Chance Booster": "3일 모드 드롭 확률 부스터",
+  "Eidolon Madurai Lens Blueprint": "아이돌론 마두라이 렌즈 설계도",
+  "Eidolon Vazarin Lens Blueprint": "아이돌론 바자린 렌즈 설계도",
+  "Eidolon Zenurik Lens Blueprint": "아이돌론 제누릭 렌즈 설계도",
+  "Eidolon Naramon Lens Blueprint": "아이돌론 나라몬 렌즈 설계도",
+  "Eidolon Unairu Lens Blueprint": "아이돌론 유나이루 렌즈 설계도",
+  "Eidolon Lens Blueprint": "아이돌론 렌즈 설계도",
+  "Arcane Acceleration": "아케인 액셀러레이션",
+  "Arcane Aegis": "아케인 이지스",
+  "Arcane Agility": "아케인 어질리티",
+  "Arcane Arachne": "아케인 아라크네",
+  "Arcane Avenger": "아케인 어벤저",
+  "Arcane Awakening": "아케인 어웨이크닝",
+  "Arcane Consequence": "아케인 콘시퀀스",
+  "Arcane Deflection": "아케인 디플렉션",
+  "Arcane Eruption": "아케인 이럽션",
+  "Arcane Fury": "아케인 퓨리",
+  "Arcane Healing": "아케인 힐링",
+  "Arcane Ice": "아케인 아이스",
+  "Arcane Momentum": "아케인 모멘텀",
+  "Arcane Nullifier": "아케인 널리파이어",
+  "Arcane Phantasm": "아케인 판타즘",
+  "Arcane Precision": "아케인 프리시젼",
+  "Arcane Pulse": "아케인 펄스",
+  "Arcane Rage": "아케인 레이지",
+  "Arcane Resistance": "아케인 레지스턴스",
+  "Arcane Strike": "아케인 스트라이크",
+  "Arcane Tempo": "아케인 템포",
+  "Arcane Trickery": "아케인 트리커리",
+  "Arcane Ultimatum": "아케인 얼티메이텀",
+  "Arcane Velocity": "아케인 벨로시티",
+  "Arcane Victory": "아케인 빅토리",
+  "Arcane Warmth": "아케인 웜스",
+  "Arcane Guardian": "아케인 가디언",
+  "Primary Bulwark": "프라이머리 불워크",
+  "Primary Debilitate": "프라이머리 디빌리테이트",
+  "Primary Overcharge": "프라이머리 오버차지",
+  "Arcane Concentration": "아케인 컨센트레이션",
+  "Arcane Expertise": "아케인 엑스퍼티즈",
+  "Arcane Persistence": "아케인 퍼시스턴스",
+  "Arcane Circumvent": "아케인 서컴벤트",
+  "Secondary Irradiate": "세컨더리 이레디에이트",
+  "Melee Careen": "밀리 커린",
+};
+const DS_GOOD = ["Orokin Catalyst Blueprint", "Orokin Reactor Blueprint", "Omni Forma Blueprint", "Crimson Archon Shard", "Azure Archon Shard", "Amber Archon Shard"];
+function dsReward(cell: string): any {
+  let s = cell.replace(/\{\{([^{}]*)\}\}/g, (_m, g: string) => { const p = g.split("|"); return p.length > 1 ? p[1] : p[0]; });
+  s = s.replace(/''+/g, "").replace(/[ \t\r\n]+/g, " ").replace(/^ +| +$/g, "");
+  s = Array.from(s).slice(0, 80).join("");  // 파이썬 [:80] 처럼 글자(코드 포인트) 수로
+  if (s === "" || s === "-") return null;
+  let k = s, n = 1;
+  if (!Object.hasOwn(DS_KO, k)) {
+    const m = /^([0-9][0-9,]{0,9})x? (.+)$/.exec(s);
+    if (m && Object.hasOwn(DS_KO, m[2])) { k = m[2]; n = Number(m[1].replace(/,/g, "")); }
+  }
+  return { name: Object.hasOwn(DS_KO, k) ? DS_KO[k] : k, n, good: DS_GOOD.includes(k) };
+}
+function dsParse(api: any, now: number): any {
+  const i = Math.floor((now - AC_START) / WEEK), s = AC_START + i * WEEK, e = AC_START + (i + 1) * WEEK;
+  const [, text] = vdPage(api, DS_TITLE);
+  let obs = 0;
+  const floors: any[] = [];
+  const m = text !== null ? /===[ \t]*This Week's Missions[ \t]*\(([0-9]{1,2})\/([0-9]{1,2})\/([0-9]{4})\)[ \t]*===/.exec(text) : null;
+  if (m && Number(m[1]) >= 1 && Number(m[1]) <= 12 && Number(m[2]) >= 1 && Number(m[2]) <= 31) obs = Date.UTC(Number(m[3]), Number(m[1]) - 1, Number(m[2]));
+  if (m && s <= obs && obs < e) {
+    const rows: string[][] = [];
+    let cur: string[] | null = null;
+    for (const line of (text as string).slice(m.index + m[0].length).split("\n")) {
+      if (line.startsWith("|}")) break;
+      if (line.startsWith("|-")) { cur = []; rows.push(cur); }
+      else if (line.startsWith("|") && cur !== null) cur.push(line.slice(1));
+    }
+    const seen = new Set<number>();
+    for (const r of rows) {
+      const f = r.length ? r[0].replace(/[' ]/g, "") : "";
+      if (r.length < 6 || !/^[0-9]{1,2}$/.test(f) || !DS_FLOORS.includes(Number(f)) || seen.has(Number(f))) continue;
+      seen.add(Number(f));
+      floors.push({ f: Number(f), n: dsReward(r[4]), s: dsReward(r[5]) });
+    }
+    floors.sort((a, b) => a.f - b.f);
+  }
+  return { start: s, expiry: e, obs, floors };
+}
 let WIKI: { at: number; api: any } = { at: 0, api: null };
-async function wikiNow(now: number): Promise<{ vendors: any; acrithis: any } | null> {  // 30분(제보 전이면 10분)에 한 번, 못 받으면 마지막 것
-  const read = (api: any) => (api ? { vendors: vdParse(api, now), acrithis: acParse(api, now) } : null);
+async function wikiNow(now: number): Promise<{ vendors: any; acrithis: any; descendia: any } | null> {  // 30분(제보 전이면 10분)에 한 번, 못 받으면 마지막 것
+  const read = (api: any) => (api ? { vendors: vdParse(api, now), acrithis: acParse(api, now), descendia: dsParse(api, now) } : null);
   let r = read(WIKI.api);
-  const waiting = !r || Object.values(r.vendors).some((x: any) => x.rev < x.start) || !(r.acrithis.start <= r.acrithis.obs && r.acrithis.obs < r.acrithis.expiry);
+  const waiting = !r || Object.values(r.vendors).some((x: any) => x.rev < x.start) || !(r.acrithis.start <= r.acrithis.obs && r.acrithis.obs < r.acrithis.expiry)
+    || !r.descendia.floors.length;
   if (Date.now() - WIKI.at >= (waiting ? 10 : 30) * 60_000) {
     WIKI.at = Date.now();
     try {
@@ -494,9 +606,9 @@ Deno.serve(async (req) => {
   let cur: { fetched_at: number; data: any } | null = null;
   try { cur = await readCache(); } catch (e) { console.error("read", e); /* 서버 표를 못 읽어도 새로 만들어서 돌려줌 */ }
   if (cur?.data && Date.now() - cur.fetched_at < FRESH) {
-    const NEW_KEYS = ["circuit", "cetus", "invasions", "nightwave", "archimedea", "calendar", "vendors", "acrithis"];
+    const NEW_KEYS = ["circuit", "cetus", "invasions", "nightwave", "archimedea", "calendar", "vendors", "acrithis", "descendia"];
     if (cur.data && typeof cur.data === "object" && NEW_KEYS.some((k) => !(k in cur!.data))) {
-      // 예전 PC가 올린 것엔 두비리 순환로·낮밤(2.28 이하)·침공·나이트웨이브·아르키메디아(2.30 이하)·1999 달력(2.35 이하)·상인 보너스(2.36 이하)·아크리티스(2.37 이하)가 없음
+      // 예전 PC가 올린 것엔 두비리 순환로·낮밤(2.28 이하)·침공·나이트웨이브·아르키메디아(2.30 이하)·1999 달력(2.35 이하)·상인 보너스(2.36 이하)·아크리티스(2.37 이하)·디센디아(2.38 이하)가 없음
       // → 빠진 것만 직접 만들어 붙임 (서버 표는 그대로)
       try {
         building ||= build().finally(() => { building = null; });

@@ -1,5 +1,5 @@
 """코다·테넷 무기 상인 이번 순환 보너스 원소·% (위키 Coda Weapons·Tenet Weapons 의 '사용자 제보' 표)
-+ 두비리 아크리티스 이번 주 상품 (위키 Acrithis/Current Offerings) — 한 번의 요청으로 같이 받음.
++ 두비리 아크리티스 이번 주 상품 (위키 Acrithis/Current Offerings) + 디센디아 층별 보상 (위키 The Descendia) — 한 번의 요청으로 같이 받음.
 
 - 보너스는 게임 서버가 순환마다 무작위로 정하고 공식으로는 로그인해야 받는 상점 정보에만 있어서 (안 씀),
   위키 사람들이 4일마다 고쳐 올리는 표를 읽는다: https://wiki.warframe.com/api.php (공개, 몇 시간 안에 고쳐짐)
@@ -18,7 +18,7 @@ import urllib.request
 from . import __version__, net
 
 WIKI_URL = ("https://wiki.warframe.com/api.php?action=query&prop=revisions&rvprop=content%7Ctimestamp&rvslots=main"
-            "&titles=Coda_Weapons%7CTenet_Weapons%7CAcrithis/Current_Offerings&format=json&formatversion=2")
+            "&titles=Coda_Weapons%7CTenet_Weapons%7CAcrithis/Current_Offerings%7CThe_Descendia&format=json&formatversion=2")
 VD_DAYS = 4 * 86400_000
 CODA_START = 1742256000000   # 2025-03-18 00:00 UTC
 TENET_START = 1744934400000  # 2025-04-18 00:00 UTC
@@ -56,6 +56,39 @@ MONTHS = {m: i + 1 for i, m in enumerate(["January", "February", "March", "April
                                            "November", "December"])}
 _AC_OBS = re.compile(r"\{\{#vardefine:AcrithisObserved\|([A-Za-z]+) ([0-9]{1,2}), ([0-9]{4})\}\}")
 _AC_ITEM = re.compile(r"\{\{#vardefine:AcrithisItem([1-5])\|([^{}|]*)\}\}")
+# 디센디아 이번 주 층별 보상 (위키 The Descendia 의 '이번 주 미션' 표 — 사람들이 매주 월요일 채움, 보상이 있는 층만)
+DESC_TITLE = "The Descendia"
+DESC_FLOORS = (2, 4, 6, 9, 11, 13, 16, 18, 20, 21)
+DESC_KO = {  # 위키 보상 글(틀 벗긴 것) → 게임 공식 한국어 (export-plus dict.ko · 도감 codex.json)
+    "Vosfor": "보스퍼", "Ignia": "이그니아", "Maphica": "마피카", "Endo": "엔도", "Steel Essence": "스틸 에센스",
+    "10,000 Credits Cache": "10,000 크레딧 캐시", "Forma Blueprint": "포르마 설계도", "Omni Forma Blueprint": "옴니 포르마 설계도",
+    "Orokin Catalyst Blueprint": "오로킨 카탈리스트 설계도", "Orokin Reactor Blueprint": "오로킨 리액터 설계도",
+    "Crimson Archon Shard": "적색 집정관 샤드", "Azure Archon Shard": "청색 집정관 샤드", "Amber Archon Shard": "황색 집정관 샤드",
+    "Primary Arcane Adapter": "주무기 아케인 어댑터", "Secondary Arcane Adapter": "보조 무기 아케인 어댑터",
+    "Melee Arcane Adapter": "근접 아케인 어댑터", "Amp Arcane Adapter": "앰프 아케인 어댑터",
+    "Melee Riven Mod": "근접 무기 리벤 모드", "Pistol Riven Mod": "보조 무기 리벤 모드", "Rifle Riven Mod": "소총 리벤 모드",
+    "Shotgun Riven Mod": "산탄총 리벤 모드", "Zaw Riven Mod": "조우 리벤 모드", "Kitgun Riven Mod": "키트건 리벤 모드",
+    "3 Day Affinity Booster": "3일 숙련도 부스터", "3 Day Resource Drop Chance Booster": "3일 자원 드롭 확률 부스터",
+    "3 Day Mod Drop Chance Booster": "3일 모드 드롭 확률 부스터",
+    "Eidolon Madurai Lens Blueprint": "아이돌론 마두라이 렌즈 설계도", "Eidolon Vazarin Lens Blueprint": "아이돌론 바자린 렌즈 설계도",
+    "Eidolon Zenurik Lens Blueprint": "아이돌론 제누릭 렌즈 설계도", "Eidolon Naramon Lens Blueprint": "아이돌론 나라몬 렌즈 설계도",
+    "Eidolon Unairu Lens Blueprint": "아이돌론 유나이루 렌즈 설계도", "Eidolon Lens Blueprint": "아이돌론 렌즈 설계도",
+    "Arcane Acceleration": "아케인 액셀러레이션", "Arcane Aegis": "아케인 이지스", "Arcane Agility": "아케인 어질리티",
+    "Arcane Arachne": "아케인 아라크네", "Arcane Avenger": "아케인 어벤저", "Arcane Awakening": "아케인 어웨이크닝",
+    "Arcane Consequence": "아케인 콘시퀀스", "Arcane Deflection": "아케인 디플렉션", "Arcane Eruption": "아케인 이럽션",
+    "Arcane Fury": "아케인 퓨리", "Arcane Healing": "아케인 힐링", "Arcane Ice": "아케인 아이스", "Arcane Momentum": "아케인 모멘텀",
+    "Arcane Nullifier": "아케인 널리파이어", "Arcane Phantasm": "아케인 판타즘", "Arcane Precision": "아케인 프리시젼",
+    "Arcane Pulse": "아케인 펄스", "Arcane Rage": "아케인 레이지", "Arcane Resistance": "아케인 레지스턴스",
+    "Arcane Strike": "아케인 스트라이크", "Arcane Tempo": "아케인 템포", "Arcane Trickery": "아케인 트리커리",
+    "Arcane Ultimatum": "아케인 얼티메이텀", "Arcane Velocity": "아케인 벨로시티", "Arcane Victory": "아케인 빅토리",
+    "Arcane Warmth": "아케인 웜스", "Arcane Guardian": "아케인 가디언",
+    "Primary Bulwark": "프라이머리 불워크", "Primary Debilitate": "프라이머리 디빌리테이트", "Primary Overcharge": "프라이머리 오버차지",
+    "Arcane Concentration": "아케인 컨센트레이션", "Arcane Expertise": "아케인 엑스퍼티즈", "Arcane Persistence": "아케인 퍼시스턴스",
+    "Arcane Circumvent": "아케인 서컴벤트", "Secondary Irradiate": "세컨더리 이레디에이트", "Melee Careen": "밀리 커린",
+}
+DESC_GOOD = {"Orokin Catalyst Blueprint", "Orokin Reactor Blueprint", "Omni Forma Blueprint",
+             "Crimson Archon Shard", "Azure Archon Shard", "Amber Archon Shard"}
+_DS_WEEK = re.compile(r"===[ \t]*This Week's Missions[ \t]*\(([0-9]{1,2})/([0-9]{1,2})/([0-9]{4})\)[ \t]*===")
 TTL = 30 * 60      # 초 — 이번 순환 값을 다 받았으면
 TTL_WAIT = 10 * 60  # 아직 제보가 없으면 더 자주
 _lock = threading.Lock()
@@ -151,6 +184,55 @@ def acrithis_parse(api, now: int) -> dict:
     return {"start": s, "expiry": e, "obs": obs, "items": items}
 
 
+def _ds_tpl(m) -> str:
+    p = m.group(1).split("|")
+    return p[1] if len(p) > 1 else p[0]
+
+
+def _ds_reward(cell: str) -> dict | None:
+    """'50x {{Resource|Vosfor}}' → {name: '보스퍼', n: 50, good} (빈칸·'-'는 None, 모르는 이름은 영어 그대로)"""
+    s = re.sub(r"\{\{([^{}]*)\}\}", _ds_tpl, cell)
+    s = re.sub(r"[ \t\r\n]+", " ", re.sub(r"''+", "", s)).strip(" ")[:80]
+    if s in ("", "-"):
+        return None
+    k, n = s, 1
+    if k not in DESC_KO:
+        m = re.fullmatch(r"([0-9][0-9,]{0,9})x? (.+)", s)
+        if m and m.group(2) in DESC_KO:
+            k, n = m.group(2), int(m.group(1).replace(",", ""))
+    return {"name": DESC_KO.get(k, k), "n": n, "good": k in DESC_GOOD}
+
+
+def descendia_parse(api, now: int) -> dict:
+    """api.php 결과 → {start, expiry, obs(표 날짜 ms), floors: [{f: 층, n: 일반 보상, s: 강철의 길 보상}]} (표 날짜가 이번 주일 때만)"""
+    i, s, e = cycle(ACRITHIS_START, now, WEEK)
+    _ts, text = _page(api, DESC_TITLE)
+    obs, floors = 0, []
+    m = _DS_WEEK.search(text) if text is not None else None
+    if m and 1 <= int(m.group(1)) <= 12 and 1 <= int(m.group(2)) <= 31:
+        from calendar import timegm
+        obs = timegm((int(m.group(3)), int(m.group(1)), int(m.group(2)), 0, 0, 0, 0, 0, 0)) * 1000
+    if m and s <= obs < e:
+        rows, cur = [], None
+        for line in text[m.end():].split("\n"):
+            if line.startswith("|}"):
+                break
+            if line.startswith("|-"):
+                cur = []
+                rows.append(cur)
+            elif line.startswith("|") and cur is not None:
+                cur.append(line[1:])
+        seen = set()
+        for r in rows:
+            f = re.sub(r"[' ]", "", r[0]) if r else ""
+            if len(r) < 6 or not re.fullmatch(r"[0-9]{1,2}", f) or int(f) not in DESC_FLOORS or int(f) in seen:
+                continue
+            seen.add(int(f))
+            floors.append({"f": int(f), "n": _ds_reward(r[4]), "s": _ds_reward(r[5])})
+        floors.sort(key=lambda x: x["f"])
+    return {"start": s, "expiry": e, "obs": obs, "floors": floors}
+
+
 def _fetch() -> dict:
     req = urllib.request.Request(WIKI_URL, headers={"User-Agent": f"wf-mastery-sync/{__version__} (friends tool)", "Accept": "application/json"})
     with net.urlopen(req, timeout=20) as r:
@@ -165,7 +247,9 @@ def current(now: int | None = None) -> dict | None:
         api, at = _cache["api"], _cache["at"]
         v = parse(api, now) if api else None
         a = acrithis_parse(api, now) if api else None
-        waiting = v is None or any(x["rev"] < x["start"] for x in v.values()) or not (a and a["start"] <= a["obs"] < a["expiry"])
+        ds = descendia_parse(api, now) if api else None
+        waiting = (v is None or any(x["rev"] < x["start"] for x in v.values()) or not (a and a["start"] <= a["obs"] < a["expiry"])
+                   or not (ds and ds["floors"]))
         if time.time() - at >= (TTL_WAIT if waiting else TTL):
             _cache["at"] = time.time()  # 실패해도 잠깐은 다시 안 부름
             try:
@@ -184,3 +268,12 @@ def acrithis_now(now: int | None = None) -> dict | None:
     with _lock:
         api = _cache["api"]
     return acrithis_parse(api, now) if api else None
+
+
+def descendia_now(now: int | None = None) -> dict | None:
+    """월드 정보에 붙일 `descendia` (같은 위키 응답)"""
+    now = now or int(time.time() * 1000)
+    current(now)
+    with _lock:
+        api = _cache["api"]
+    return descendia_parse(api, now) if api else None

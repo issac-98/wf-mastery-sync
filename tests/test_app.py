@@ -3898,3 +3898,67 @@ def test_acrithis_wiki_parse():
         assert vendors.acrithis_parse(api, now) == {"start": week, "expiry": week + 7 * 86400_000, "obs": 0, "items": []}
     assert vendors.acrithis_parse(None, now)["items"] == []
 
+
+
+def _descendia_page(week: str, rows: list[tuple]) -> dict:
+    """위키 The Descendia 의 '이번 주 미션' 표 모양 (rows = (층, 미션, 일반 보상, 강철의 길 보상))"""
+    body = "".join(f"|-\n|{f}\n|{m}\n| -\n|\n|{n}\n|{s}\n" for f, m, n, s in rows)
+    text = ("intro\n==Mission Preview==\nx\n===This Week's Missions (%s)===\n{{UpdateMe}}\n{| class=\"wikitable\" width=100%%\n"
+            "! colspan=\"6\" |Week Of: %s\n|-\n!#\n!Mission Title\n!Penance\n!Notes\n!Normal Reward\n!Steel Path Reward\n%s|}\n\n==Mechanics==\n"
+            "|-\n|2\n|Fake\n|\n|\n|50x {{Resource|Endo}}\n|bad\n|}\n") % (week, week, body)
+    return {"title": "The Descendia", "revisions": [{"timestamp": "2026-12-14T03:59:59Z", "slots": {"main": {"content": text}}}]}
+
+
+DESC_ROWS = [
+    (1, "Excavation", "", ""),
+    (2, "Plunder Roulette", "50x {{Resource|Vosfor}}", "15x {{Resource|Maphica}}"),
+    (4, "Pressure Cooker", "5x {{Resource|Maphica}}", "{{Resource|3 Day Resource Drop Chance Booster}}"),
+    (6, "Extermination", "{{Arcane|Arcane Fury}}", "{{Arcane|Arcane Concentration}}"),
+    ("'''7'''", "  '''''Marie's Sanctuary'''''", "", ""),
+    (9, "Techrot Tank", "50x {{Resource|Vosfor}}", "75x {{Resource|Ignia}}"),
+    (11, "Alchemy", "3x 10,000 {{Resource|Credits}} Cache", "{{Resource|Forma}} Blueprint"),
+    (13, "Plunder", "{{Arcane|Arcane Fury}}", ""),
+    (16, "Defense", "2,500 {{Resource|Endo}}", "15x {{Resource|Maphica}}"),
+    (18, "Destroy Hologlobes", "3x 10,000 {{Resource|Credits}} Cache", "25x {{Resource|Steel Essence}}"),
+    (20, "Legacyte Capture", "3x {{Arcane|Arcane Victory}}", "3x {{Arcane|Arcane Expertise}}"),
+    ("'''21'''", "  '''''Roathe's Oblivion'''''", "{{Resource|Secondary Arcane Adapter}}", "{{Resource|Omni Forma}} Blueprint"),
+]
+
+
+def test_descendia_wiki_parse():
+    """디센디아 이번 주 층별 보상 (위키 The Descendia '이번 주 미션' 표, 표 날짜가 이번 주일 때만)"""
+    from wf_mastery_sync import vendors
+    now = 1797314400000  # 2026-12-15 06:00 UTC
+    week = 1797206400000
+    api = {"query": {"pages": [_descendia_page("12/14/2026", DESC_ROWS)]}}
+    d = vendors.descendia_parse(api, now)
+    assert d["start"] == week and d["expiry"] == week + 7 * 86400_000 and d["obs"] == week
+    g = lambda name, n=1, good=False: {"name": name, "n": n, "good": good}
+    assert d["floors"] == [
+        {"f": 2, "n": g("보스퍼", 50), "s": g("마피카", 15)},
+        {"f": 4, "n": g("마피카", 5), "s": g("3일 자원 드롭 확률 부스터")},
+        {"f": 6, "n": g("아케인 퓨리"), "s": g("아케인 컨센트레이션")},
+        {"f": 9, "n": g("보스퍼", 50), "s": g("이그니아", 75)},
+        {"f": 11, "n": g("10,000 크레딧 캐시", 3), "s": g("포르마 설계도")},
+        {"f": 13, "n": g("아케인 퓨리"), "s": None},
+        {"f": 16, "n": g("엔도", 2500), "s": g("마피카", 15)},
+        {"f": 18, "n": g("10,000 크레딧 캐시", 3), "s": g("스틸 에센스", 25)},
+        {"f": 20, "n": g("아케인 빅토리", 3), "s": g("아케인 엑스퍼티즈", 3)},
+        {"f": 21, "n": g("보조 무기 아케인 어댑터"), "s": g("옴니 포르마 설계도", good=True)}]
+    # 같은 응답에 코다·테넷·아크리티스가 있어도 서로 안 섞임
+    api["query"]["pages"].append(_acrithis_page("December 14, 2026", ["Forma"]))
+    assert vendors.descendia_parse(api, now)["floors"] == d["floors"] and vendors.acrithis_parse(api, now)["items"][0]["k"] == "Forma"
+    # 모르는 이름은 영어 그대로, 좋은 것(카탈리스트·리액터·옴니 포르마·집정관 샤드)은 good
+    rows = [(2, "x", "{{Resource|Orokin Catalyst}} Blueprint", "{{Resource|Crimson Archon Shard}}"), (4, "x", "Mystery <b>Box</b>", " -"),
+            (2, "x", "{{Resource|Forma}} Blueprint", ""), (3, "x", "{{Resource|Endo}}", ""), ("x", "x", "{{Resource|Endo}}", "")]
+    api = {"query": {"pages": [_descendia_page("12/14/2026", rows)]}}
+    assert vendors.descendia_parse(api, now)["floors"] == [
+        {"f": 2, "n": g("오로킨 카탈리스트 설계도", good=True), "s": g("적색 집정관 샤드", good=True)},
+        {"f": 4, "n": g("Mystery <b>Box</b>"), "s": None}]
+    # 지난주 표 → 아직 제보 없음, 이상한 날짜 → obs 0
+    old = vendors.descendia_parse({"query": {"pages": [_descendia_page("12/7/2026", DESC_ROWS)]}}, now)
+    assert old["floors"] == [] and old["obs"] == week - 7 * 86400_000
+    for bad in ("2026-12-14", "13/14/2026", "12/14/26", ""):
+        r = vendors.descendia_parse({"query": {"pages": [_descendia_page(bad, DESC_ROWS)]}}, now)
+        assert r == {"start": week, "expiry": week + 7 * 86400_000, "obs": 0, "floors": []}, bad
+    assert vendors.descendia_parse(None, now)["floors"] == []

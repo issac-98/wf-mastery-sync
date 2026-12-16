@@ -118,6 +118,7 @@
     renderTeshin();
     renderVendors();
     renderAcrithis();
+    renderDescendia();
     renderCalendar();
     renderRelicPicks();
     loadRelicPicks();
@@ -373,6 +374,23 @@
         <div class="fine">위키 사용자 제보 (${new Date(a.obs).toLocaleDateString("ko-KR", { month: "long", day: "numeric", timeZone: "UTC" })} 기준) · 매주 5개가 바뀝니다.</div>`;
     return { sub: `바뀌기까지 ${until(expiry)}${good ? " · ★ 카탈리스트·리액터" : ""}`, body };
   }
+  // 디센디아 이번 주 층별 보상 (월드 descendia = 위키 사용자 제보, PC vendors.descendia_parse ↔ Edge Function world dsParse) — 좋은 보상 강조
+  function dsItem(x) {
+    if (!x || typeof x.name !== "string") return `<span class="fine">제보 전</span>`;
+    const n = Number(x.n) > 1 ? ` ×${Number(x.n).toLocaleString("ko-KR")}` : "";
+    return x.good === true ? `<span class="pill inc2">★ ${esc(x.name)}${n}</span>` : `${esc(x.name)}${n}`;
+  }
+  function dsBodyHtml(now, d) {
+    const start = AC_START + Math.floor((now - AC_START) / WEEK_MS) * WEEK_MS, expiry = start + WEEK_MS;
+    const ok = !!d && typeof d === "object" && d.start === start && Array.isArray(d.floors) && d.floors.length > 0;
+    const floors = ok ? d.floors.filter((f) => f && Number.isInteger(f.f)) : [];
+    const good = floors.filter((f) => (f.n && f.n.good === true) || (f.s && f.s.good === true)).length;
+    const body = !d || typeof d !== "object" ? `<div class="fine">디센디아 정보를 받지 못했습니다.</div>`
+      : !ok ? `<div class="fine">이번 주 보상이 아직 위키에 없습니다 (보통 월요일 안에 올라옵니다).</div>`
+      : `<div class="ds-list"><div class="ds-row ds-head"><span>층</span><span>일반</span><span>강철의 길</span></div>${floors.map((f) => `<div class="ds-row${(f.n && f.n.good === true) || (f.s && f.s.good === true) ? " good2" : ""}"><b>${f.f}층</b><span>${dsItem(f.n)}</span><span>${dsItem(f.s)}</span></div>`).join("")}</div>
+        <div class="fine">위키 사용자 제보 (${new Date(d.obs).toLocaleDateString("ko-KR", { month: "long", day: "numeric", timeZone: "UTC" })} 주) · 보상은 층마다 주에 한 번 · 21층 로스는 깰 때마다 우리엘·빈퀴부스 부품도 나옵니다.</div>`;
+    return { sub: `바뀌기까지 ${until(expiry)}${good ? ` · ★ 좋은 보상 ${good}층` : ""}`, body };
+  }
   // ---- 성유물 추천·테신 끝
 
   // 성유물 추천 (가장 비싼 부품 값 순, WFInfo 시세 — 서버 /api/relicpicks 가 1시간 기억) — 휴대폰 docs/app.js 성유물 추천 칸과 같게
@@ -469,6 +487,10 @@
     $("#vendorPanel").innerHTML = panel("코다·테넷 무기 상인", r.sub, r.body);
   }
   window.addEventListener("wf-items", () => { if (WORLD) renderVendors(); });
+  function renderDescendia() {  // 디센디아 이번 주 층별 보상 (공통 블록 dsBodyHtml)
+    const r = dsBodyHtml(Date.now(), WORLD.descendia);
+    $("#descendiaPanel").innerHTML = panel("디센디아 이번 주 보상", r.sub, r.body);
+  }
   function renderAcrithis() {  // 아크리티스 이번 주 상품 (공통 블록 acBodyHtml)
     const r = acBodyHtml(Date.now(), WORLD.acrithis);
     $("#acrithisPanel").innerHTML = panel("아크리티스 이번 주 상품 (두비리)", r.sub, r.body);
