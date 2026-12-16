@@ -637,3 +637,22 @@ button.rv-chip { cursor: pointer; }
 .cal-k.cal-r { background: var(--ok-soft); color: var(--ok); }
 .cal-k.cal-u { background: rgba(139, 92, 246, .16); color: #8b5cf6; }
 .cal-k.cal-p { background: rgba(236, 72, 153, .16); color: #db2777; }
+
+/* 히든 보스 (도감 '히든 보스', 2.40.0 — PC app.css 와 같은 모양) */
+.bs-intro { margin: 0 2px 8px; }
+.bs-row { margin-bottom: 6px; }
+.bs-n { font-size: 12px; color: var(--muted); font-weight: 600; flex: none; }
+.bs-n.full { color: var(--ok); }
+.bs-body h3 { font-size: 14px; margin: 14px 0 6px; display: flex; align-items: baseline; gap: 8px; }
+.bs-steps, .bs-list { margin: 0; padding-left: 20px; display: grid; gap: 4px; font-size: 13.5px; }
+.bs-tip { margin: 8px 0 0; padding: 8px 10px; background: var(--surface-2); border-radius: 10px; font-size: 13px; color: var(--muted); }
+.bs-glyphs { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin: 6px 0; }
+.bs-g { display: flex; align-items: center; gap: 10px; text-align: left; padding: 9px 10px; border-radius: 10px; border: 1px solid var(--border);
+  background: var(--surface); color: inherit; font: inherit; }
+.bs-g.on { border-color: var(--ok); background: var(--ok-soft); }
+.bs-mark { flex: none; width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid var(--border); display: grid; place-items: center;
+  font-size: 12px; color: #fff; }
+.bs-g.on .bs-mark { background: var(--ok); border-color: var(--ok); }
+.bs-gt { display: flex; flex-direction: column; min-width: 0; }
+.bs-gt b { font-size: 13.5px; }
+.bs-gt small { color: var(--muted); font-size: 12px; }

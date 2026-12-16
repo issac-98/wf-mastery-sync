@@ -60,10 +60,76 @@
   }
   // ------------------------------------------------------------------ 여기까지 같은 규칙
 
+  // ---- 히든 보스 시작 (2.40.0, PC data/web/codex.js ↔ 휴대폰 docs/app.js 글자 그대로 같게 — 테스트가 비교, 자료 data/bosses.json)
+  // owned = {체크한 글리프 열쇠: true}, prog = 게임 기록 글리프 수 (보스 아너리아의 도전 과제 진행도, 모르면 null)
+  const BS_NEED = 6;
+  const BS_INTRO = "히든 보스(하드모드 보스)는 숨은 단계를 더 해야 나오는 훨씬 어려운 보스입니다. 정해진 워프레임으로 혼자 잡으면 그 워프레임의 어콜레이드 글리프를 줍니다.";
+  function bsCount(b, owned, prog) {  // 모은 글리프 수: 체크한 것과 게임 기록 중 큰 것 (6까지)
+    const n = b.glyphs.filter((g) => owned[g.k]).length;
+    return Math.min(BS_NEED, Math.max(n, Number(prog) || 0));
+  }
+  function bsRowHtml(b, owned, prog, esc, on) {
+    const n = bsCount(b, owned, prog);
+    return `<button type="button" class="cx-row bs-row${on ? " on" : ""}" data-bs="${esc(b.id)}">
+      <span class="cx-name"><b>${esc(b.name)}</b><span class="bs-n${n >= BS_NEED ? " full" : ""}">글리프 ${n}/${BS_NEED}</span></span>
+      <span class="cx-eff">${esc(b.where)}</span></button>`;
+  }
+  function bsBodyHtml(b, owned, prog, esc) {
+    const all = Number(prog) >= BS_NEED, n = bsCount(b, owned, prog);
+    const li = (xs) => xs.map((x) => `<li>${esc(x)}</li>`).join("");
+    const rec = prog == null ? "게임 기록이 없습니다. 게임 동기화(휴대폰은 [게임 기록 불러오기])를 하면 모은 개수를 자동으로 셉니다."
+      : `게임 기록: ${Number(prog)}개${all ? " (모두 얻음)" : ". 어느 워프레임으로 얻었는지는 게임 기록에 없어서 직접 체크해 주세요."}`;
+    return `<div class="bs-body"><div class="cx-meta">${esc(b.en)} · ${esc(b.where)}</div>
+      <h3>여는 법</h3><ol class="bs-steps">${li(b.steps)}</ol>
+      ${b.tip ? `<p class="bs-tip">${esc(b.tip)}</p>` : ""}
+      ${b.rules.length ? `<h3>주의할 점</h3><ul class="bs-list">${li(b.rules)}</ul>` : ""}
+      <h3>보상</h3><ul class="bs-list">${li(b.reward)}</ul>
+      <h3>어콜레이드 글리프 <span class="bs-n${n >= BS_NEED ? " full" : ""}">${n}/${BS_NEED}</span></h3>
+      <p class="fine">아래 워프레임으로 <b>혼자</b> 잡으면 그 글리프를 줍니다 (프라임도 됨). 누르면 얻음 체크입니다.${b.note ? ` ${esc(b.note)}` : ""}</p>
+      <div class="bs-glyphs">${b.glyphs.map((g) => {
+        const on = all || !!owned[g.k];
+        return `<button type="button" class="bs-g${on ? " on" : ""}" data-bsg="${esc(g.k)}" aria-pressed="${on}"><span class="bs-mark">${on ? "✔" : ""}</span><span class="bs-gt"><b>${esc(g.name)}</b><small>${esc(g.wf)}</small></span></button>`;
+      }).join("")}</div>
+      <p class="fine">${esc(rec)}</p>
+      <p class="fine"><a href="https://wiki.warframe.com/w/${encodeURI(b.wiki)}" target="_blank" rel="noopener">위키에서 자세히 보기 ↗</a> (영어)</p></div>`;
+  }
+  // ---- 히든 보스 끝
+
   let D = null;            // /api/codex
   let kind = "mods";       // mods | arcanes | res
   let grp = "", rar = "", q = "", limit = 200, pick = null, seq = 0;
   const full = {};         // 영문 소문자 → 전체 얻는 곳
+  let BS = null, bsPick = "";  // 히든 보스 (/api/bosses: {bosses, owned, prog}) · 고른 보스 id
+
+  async function loadBosses() {
+    let r;
+    try {
+      r = await api("/api/bosses");
+    } catch {
+      r = { ok: false };
+    }
+    if (!r.ok) { if (!BS) $("#cxList").innerHTML = `<div class="cx-none">히든 보스 자료를 불러오지 못했습니다.</div>`; return; }
+    BS = r;
+    if (!bsPick && r.bosses.length) bsPick = r.bosses[0].id;
+    if (kind === "bosses") render();
+  }
+
+  function renderBosses() {
+    if (!BS) { $("#cxList").innerHTML = `<div class="cx-none">불러오는 중입니다…</div>`; $("#cxDetail").innerHTML = ""; loadBosses(); return; }
+    $("#cxList").innerHTML = `<p class="fine bs-intro">${esc(BS_INTRO)}</p>`
+      + BS.bosses.map((b) => bsRowHtml(b, BS.owned, BS.prog[b.id], esc, b.id === bsPick)).join("");
+    const b = BS.bosses.find((x) => x.id === bsPick);
+    $("#cxDetail").innerHTML = b ? `<div class="cx-d-head"><h2>${esc(b.name)}</h2></div>${bsBodyHtml(b, BS.owned, BS.prog[b.id], esc)}`
+      : `<div class="cx-none">왼쪽에서 보스를 고르면 여는 법과 글리프가 나옵니다.</div>`;
+  }
+
+  async function toggleGlyph(key) {
+    const on = !BS.owned[key];
+    const r = await api("/api/flag", { key, field: "owned", value: on });
+    if (!r.ok) return toast("체크를 저장하지 못했습니다.", "warn");
+    if (on) BS.owned[key] = true; else delete BS.owned[key];
+    render();
+  }
 
   async function load() {
     if (D) return render();
@@ -93,8 +159,10 @@
   }
 
   function render() {
-    if (!D) return;
     $$cx(".cx-kind button").forEach((b) => b.classList.toggle("on", b.dataset.kind === kind));
+    $(".cx-tools").hidden = $("#cxChips").hidden = kind === "bosses";  // 히든 보스는 찾기·분류 없음
+    if (kind === "bosses") return renderBosses();
+    if (!D) return;
     $("#cxRar").hidden = kind === "res";  // 자원은 희귀도 없음
     $("#cxQ").placeholder = kind === "res" ? "이름으로 찾기 (한글·영문)" : "이름·효과로 찾기 (예: 위력, 근접 치명타)";
     $("#cxChips").innerHTML = [["", "전체"], ...cxChipList(D, kind)].map(([id, name]) =>
@@ -157,6 +225,10 @@
     if (e.target.closest("[data-cxmore]")) { limit += 200; return render(); }
     const n = e.target.closest("[data-cxn]");
     if (n) { pick = D[kind].find((x) => x.n === n.dataset.cxn) || null; seq++; return render(); }
+    const bs = e.target.closest("[data-bs]");
+    if (bs) { bsPick = bs.dataset.bs; return render(); }
+    const bg = e.target.closest("[data-bsg]");
+    if (bg && BS) return toggleGlyph(bg.dataset.bsg);
     if (e.target.closest("[data-cxall]")) return showAll();
     if (e.target.closest("[data-cxprice]")) return showPrice();
   });
@@ -167,6 +239,6 @@
   document.addEventListener("change", (e) => {
     if (e.target.id === "cxRar") { rar = e.target.value; limit = 200; render(); }
   });
-  document.addEventListener("wf:view", (e) => { if (e.detail === "codex") load(); });
+  document.addEventListener("wf:view", (e) => { if (e.detail === "codex") { if (kind === "bosses") loadBosses(); load(); } });  // 보스: 게임 동기화·다른 기기 체크를 다시 받음
   if (!$("#view-codex").hidden) load();
 })();

@@ -4000,3 +4000,64 @@ def test_descendia_wiki_parse():
         r = vendors.descendia_parse({"query": {"pages": [_descendia_page(bad, DESC_ROWS)]}}, now)
         assert r == {"start": week, "expiry": week + 7 * 86400_000, "obs": 0, "floors": []}, bad
     assert vendors.descendia_parse(None, now)["floors"] == []
+
+
+# ---------------------------------------------------------------- 히든 보스 · 어콜레이드 글리프 (2.40.0)
+def test_bosses_data():
+    """data/bosses.json: 하드모드 보스 4종, 보스마다 어콜레이드 글리프 6개(열쇠 'glyph:'), 아너리아(6개 모으기)와 이어짐"""
+    from wf_mastery_sync import bosses, honoria
+    bs = bosses.load()
+    assert [b["id"] for b in bs] == ["vor", "apex", "fragmented", "guilty"]
+    hon = {h["id"]: h for h in honoria.load()}
+    keys = [g["k"] for b in bs for g in b["glyphs"]]
+    assert len(keys) == 24 == len(set(keys)) and all(k.startswith(bosses.PREFIX) for k in keys)
+    for b in bs:
+        assert b["name"] and b["en"] and b["where"] and b["steps"] and b["reward"] and b["wiki"]
+        assert len(b["glyphs"]) == 6 and hon[b["hon"]]["need"] == 6
+        assert all(g["k"].startswith(f"{bosses.PREFIX}{b['id']}:") for g in b["glyphs"])
+        assert all(g["name"].endswith("어콜레이드 글리프") and g["wf"] for g in b["glyphs"])
+    assert bs[0]["glyphs"][0]["name"] == "코라 어콜레이드 글리프"
+    apex = {g["name"]: g["wf"] for g in bs[1]["glyphs"]}
+    assert apex["아오이 어콜레이드 글리프"].startswith("매그") and apex["퀸시 어콜레이드 글리프"].startswith("Cyte-09")
+    # 휴대폰도 같은 자료 (build_mobile 이 복사)
+    assert json.loads((ROOT / "docs" / "data" / "bosses.json").read_text(encoding="utf-8")) == json.loads(
+        (ROOT / "wf_mastery_sync" / "data" / "bosses.json").read_text(encoding="utf-8"))
+
+
+def test_bosses_api():
+    """/api/bosses: 보스 목록 + 체크한 글리프(owned, 'glyph:' 열쇠만) + 게임 기록 글리프 수(prog = 아너리아 도전 과제 진행도)"""
+    from wf_mastery_sync import profile as prof, server, store
+    with TempAppData() as d:
+        os.environ["LOCALAPPDATA"] = str(d)
+        app = server.AppState()
+        httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.make_handler(app, "tok"))
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        base = f"http://127.0.0.1:{httpd.server_address[1]}"
+        try:
+            r = _call(base, "tok", "/api/bosses")
+            assert r["ok"] and len(r["bosses"]) == 4 and r["owned"] == {} and r["prog"] == {"vor": None, "apex": None, "fragmented": None, "guilty": None}
+            store.set_flag("glyph:vor:khora", "owned", True)
+            store.set_flag("honoria:mr30title", "owned", True)
+            app.profile = prof.parse(make_profile_json({uid("Rhino"): 1_000_000}, "Yundol", 25, {
+                "VorHardModeTitleChallenge": 2, "HardPeritaTitleChallenge": 1, "PeritaHardModeSoloTitleChallenge": 4}))
+            r = _call(base, "tok", "/api/bosses")
+            assert r["owned"] == {"glyph:vor:khora": True}
+            assert r["prog"] == {"vor": 2, "apex": None, "fragmented": None, "guilty": 4}
+        finally:
+            httpd.shutdown()
+
+
+def _bs_block(path):
+    lines = [ln.strip() for ln in path.read_text(encoding="utf-8").splitlines()]
+    start = next(i for i, ln in enumerate(lines) if ln.startswith("// ---- 히든 보스 시작"))
+    end = next(i for i, ln in enumerate(lines) if ln.startswith("// ---- 히든 보스 끝"))
+    return "\n".join(lines[start:end])
+
+
+def test_bosses_rules_same_pc_phone():
+    """히든 보스 화면 코드: PC codex.js ↔ 휴대폰 app.js 글자 그대로 같음"""
+    pc = _bs_block(ROOT / "wf_mastery_sync" / "data" / "web" / "codex.js")
+    phone = _bs_block(ROOT / "docs" / "app.js")
+    assert pc == phone
+    for name in ("function bsCount", "function bsRowHtml", "function bsBodyHtml"):
+        assert name in pc

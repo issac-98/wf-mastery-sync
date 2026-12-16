@@ -22,7 +22,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from . import __version__, catalog_update, chores, eelog, library, login, paths, profile as prof, store, winutil, world
-from . import alerts, cloudsync, codex, diag, favs, honoria, hotkey, market, modscan, mxp, net, notify, ocr, relic, relicpicks, riven_session, settings, share, stats, update, vendors
+from . import alerts, bosses, cloudsync, codex, diag, favs, honoria, hotkey, market, modscan, mxp, net, notify, ocr, relic, relicpicks, riven_session, settings, share, stats, update, vendors
 from .catalog import Catalog
 
 WEB_DIR = paths.DATA_DIR / "web"
@@ -593,6 +593,8 @@ def make_handler(app: AppState, token: str):
                     return self._json(chores.state())
                 if url.path == "/api/codex":  # 모드·아케인 도감 (codex.py, data/codex.json)
                     return self._json({"ok": True, **codex.data()})
+                if url.path == "/api/bosses":  # 히든 보스 · 어콜레이드 글리프 (bosses.py, data/bosses.json)
+                    return self._json({"ok": True, **bosses.view(store.load(), app.hon_rows(False))})
                 if url.path == "/api/codex/src":  # 도감 [전부 보기]
                     return self._json({"ok": True, "src": codex.full_sources(q.get("n", [""])[0][:80])})
                 if url.path == "/api/mxp":  # 다음 MR까지 (mxp.py)

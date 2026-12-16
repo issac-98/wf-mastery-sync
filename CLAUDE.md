@@ -13,7 +13,7 @@
   PC와 같은 비밀번호(또는 게임 닉네임)로 연결해 컬렉션·체크·도감·월드·커뮤니티·알림을 쓴다 (숙제는 2.32.0부터 PC만). 빌드 도구 없음(순수 HTML/JS/CSS).
 - **안드로이드 앱**: `android/` (휴대폰 웹앱을 감싼 WebView 앱, 버전은 따로 — 아래 '안드로이드 앱').
 - **디스코드 봇 '스토커'**: Edge Function `discord-build` (`/빌드`·`/다운로드`·`/월드`) — 아래 '디스코드 봇'.
-- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.39.1), Supabase 설정 **v21** (`supabase/setup.sql` 맨 위),
+- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.40.0), Supabase 설정 **v21** (`supabase/setup.sql` 맨 위),
   안드로이드 1.8.0.
 - UI·주석·커밋 설명은 한국어. 화면 문구는 "~입니다·~됩니다"(2.18.0부터, 사용자가 "~해요"는 AI 같다고 함), 부탁은 "~해 주세요"·"~하세요" 그대로.
   디스코드 봇 `/다운로드` 맨 아래 줄 "문제나 버그가 있으면 양윤석한테 카톡하셈"은 사용자가 정한 문구라 그대로. 컴퓨터를 잘 모르는 친구도 쓰게 선택지는 적게.
@@ -27,7 +27,7 @@ build_exe.bat
 
 :: 따로 할 때
 python -m pip install -r requirements.txt pyinstaller pytest
-python -m pytest -q tests                 :: 전부 통과해야 함 (지금 88개)
+python -m pytest -q tests                 :: 전부 통과해야 함 (지금 91개)
 python -m PyInstaller --noconfirm --clean wf-mastery-sync.spec
 python tools\make_release.py              :: release\wf-mastery-sync-v<버전>-windows.zip + SHA256SUMS.txt
 python tools\build_mobile.py              :: docs\data\*.json (휴대폰용 고정 데이터) — 버전 올릴 때마다
@@ -122,6 +122,8 @@ python tools\build_items_gear.py <WFCD json 폴더>  :: items_extra.json 의 조
     디센디아 PC `vendors.descendia_parse`·`_ds_reward`(+ `DESC_KO`·`DESC_GOOD`·`DESC_FLOORS`) ↔ `dsParse`·`dsReward`(+ `DS_KO`…) — 무작위 1500경우 같음
     일정·묶음(`CODA_START`·`CODA_SETS`…)은 화면 공통 블록과도 같게
   - 모드·아케인·자원 도감: PC `data/web/codex.js` ↔ 휴대폰 `docs/app.js` (`CX_RARITY`~`cxMeta`: `cxMatch`·`cxEff`·`cxSkel`·`cxLoose`·`cxSrcHtml`·`cxChipList` 글자 그대로 같게, 테스트 `test_codex_rules_same_pc_phone`), 자료는 둘 다 `data/codex.json`·`codex_src.json`
+  - 히든 보스: PC `data/web/codex.js` ↔ 휴대폰 `docs/app.js`의 `// ---- 히든 보스 시작`~`끝` 블록(`BS_NEED`·`bsCount`·`bsRowHtml`·`bsBodyHtml`) 글자 그대로 같게
+    (테스트 `test_bosses_rules_same_pc_phone`), owned·prog 는 PC `/api/bosses`(`bosses.view`) ↔ 휴대폰 `bsMine`
   - 확인 방법: 파이썬으로 무작위 경우 수백 개를 만들어 브라우저에서 JS 코드를 그대로 돌려 비교 (알림 600개, 즐겨찾기 593개 모두 같음).
     시각 비교는 서버 시각 ms(1ms 아래 버림)로 해서 파이썬과 JS가 같은 결과를 내게 한다.
 - 커뮤니티에 게임 화면·기록(버그 신고)이 공개되는 건 괜찮다고 함 — 친구끼리만 쓰는 도구.
@@ -471,6 +473,14 @@ python tools\build_items_gear.py <WFCD json 폴더>  :: items_extra.json 의 조
     `codex.MANUAL`(위키 2026-12-16) — 자료에 얻는 곳이 하나라도 있으면 자료를 씀.
   - `build_codex.py`가 예전 codex.json 에 있다가 이번 목록에서 빠진 줄(나이트웨이브 증강 4개)을 그대로 남기게 함 (예전엔 손으로 넣었음).
     다시 만든 입력: WFCD 1.1276.58(scratchpad dl9, all.slim.json 같이) + export-plus 44(dl3) + 마켓 items.json — 새 줄 말고는 예전 파일과 같은 것 확인.
+
+- 2.40.0 (설정 변경 없음) 도감 '히든 보스' (설계 `design/2026-12-16-secret-bosses.md`, 사용자가 '히든 보스 4종만'으로 정함 — 스토커 같은 암살자 보스는 뺌):
+  - 자료 `data/bosses.json`은 직접 씀(위키 Accolade Glyphs·각 보스 문서 2026-12-16 + 게임 공식 한국어 dict.ko) — 만드는 도구 없음, 휴대폰은 build_mobile 이 복사.
+    야누스 캡틴 보어(수성 Tolstoj)·H-09 에이펙스(홀바니아 Victory Plaza)·조각난 자(데이모스 Effervo)·죄인(페리타 반란) — 어디서·여는 법·주의·보상·글리프 6개(어느 워프레임).
+    Victory Plaza·Effervo·Tolstoj 는 게임 한국어도 영어, 비상 송신기·아트로포스 탐침은 게임 한국어를 못 찾아 뜻 + 영어.
+  - 글리프 체크 = 컬렉션 체크 `glyph:<보스>:<워프레임>`.owned (아너리아처럼 user_data.collection 으로 맞춰짐, 친구 통계·알림엔 안 넣음).
+    게임 기록 = 보스 아너리아(`hon`, 글리프 6개 모으기)의 도전 과제 진행도 → 모은 수 = max(체크한 수, 진행도), 6 이상이면 6개 다 ✔. 어느 워프레임인지는 안 나옴.
+  - PC 도감 칸 '히든 보스'(찾기·분류 줄 숨김, 왼쪽 목록 · 오른쪽 상세), 휴대폰 도감 칸 '히든 보스'(누르면 시트).
 
 - 설정 v21 (프로그램 버전과 따로, SQL Editor 에서 한 번 실행) 관리자 '사람 관리'에 글·댓글이 없는 친구도: `wf_list_people`이 친구 통계 자리
   (`wf_collections` 이름 · `user_data` snapshot 이름)도 읽고, `_wf_key_of`(태그·관리자 지정 대상 찾기)도 같이 — 그래서 `language plpgsql`로 바꿈

@@ -172,6 +172,7 @@ def main() -> None:
              ("modset.json", modset),
              ("riven_attrs.json", json.loads((paths.DATA_DIR / "riven_attrs.json").read_text(encoding="utf-8"))["attrs"]),
              ("honoria.json", json.loads((paths.DATA_DIR / "honoria.json").read_text(encoding="utf-8"))),  # 아너리아 (tools/build_honoria.py)
+             ("bosses.json", json.loads((paths.DATA_DIR / "bosses.json").read_text(encoding="utf-8"))),  # 히든 보스 (직접 씀, 2.40.0)
              ("mxp.json", json.loads((paths.DATA_DIR / "mxp.json").read_text(encoding="utf-8"))),  # 다음 MR까지 (tools/build_mxp.py)
              ("codex.json", json.loads((paths.DATA_DIR / "codex.json").read_text(encoding="utf-8"))),  # 모드·아케인 도감 (tools/build_codex.py)
              ("codex_src.json", json.loads((paths.DATA_DIR / "codex_src.json").read_text(encoding="utf-8"))),
