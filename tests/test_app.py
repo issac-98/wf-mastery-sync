@@ -3536,6 +3536,44 @@ def test_codex_sources():
     assert sim2 == [{"w": "세팔론 시마리스 상점", "k": "shop", "c": None, "x": "평판 100,000"}]
 
 
+def test_codex_new_enemies():
+    """업데이트 45 새 적(게임 자료에 아직 없음)은 세력·나오는 곳을 붙이고, 묶은 줄도 적 이름을 남김 (2.39.1)"""
+    from wf_mastery_sync import codex
+    d = codex.line("Drowner Soldato", "0.16")
+    assert d == {"w": "Drowner Soldato 처치 (Fornax Drowners 적)", "k": "enemy", "c": 0.16, "x": "Fornax에서 나옵니다"}
+    assert codex.line("Sump Captor", 0.43)["w"] == "Sump Captor 처치 (Sump Dazannah 적)"
+    assert codex.line("Sump Captor", 0.43)["x"] == "페리타에서 나옵니다"
+    kb = codex.line("Kuva Bailiff", 0.92)
+    assert kb["w"] == "쿠바 베일리프 처치 (그리니어 적)" and kb["x"] == "쿠바 요새에서 나옵니다"
+    assert codex.line("Alliance Clotholyst", 0.13) == {"w": "Alliance Clotholyst 처치", "k": "enemy", "c": 0.13}  # 나오는 곳 모름
+    assert "x" not in codex.line("Lancer", 2)
+    g = codex.summarize([_drop("Drowner Soldato", 0.16), _drop("Drowner Alkonost", 0.16), _drop("Drowner Brachiolyst", 0.16),
+                         _drop("Kuva Bailiff", 0.92)], [])
+    assert g[0]["w"] == "쿠바 베일리프 처치 (그리니어 적)"
+    assert g[1] == {"w": "Fornax Drowners 적 3종", "k": "enemy", "c": 0.16, "x": "Fornax에서 나옵니다",
+                    "u": ["Drowner Alkonost", "Drowner Brachiolyst", "Drowner Soldato"]}
+    mixed = codex.summarize([_drop("Lancer", 1), _drop("Trooper", 1), _drop("Drowner Soldato", 1), _drop("Sump Captor", 1)], [])
+    assert len(mixed) == 4  # 세력이 다르면 안 묶음
+    # 5곳 이하(codex_src.json 에 없음)면 화면이 이름을 보이게 u 를 남김, 6곳 넘으면 n(수)만 (전부 보기에서 u)
+    m = {"name": "Test Mod", "uniqueName": "/T", "type": "Primary Mod", "rarity": "Rare", "polarity": "naramon", "baseDrain": 6, "fusionLimit": 5}
+    assert codex.row(m, {}, g, "")["src"][1]["u"] == g[1]["u"] and codex.row(m, {}, g, "")["src"][1]["n"] == 3
+    many = g + [{"w": f"곳 {i}", "k": "mission", "c": 1} for i in range(5)]
+    assert "u" not in codex.row(m, {}, many, "")["src"][1] and codex.row(m, {}, many, "")["src"][1]["n"] == 3
+    # 게임 자료에 아직 얻는 곳이 없는 새 모드는 위키 기준 상점·퀘스트 (자료에 생기면 자료가 먼저)
+    rb = codex.manual_src("Redline Barrage")
+    assert rb == [{"w": "아비터즈 오브 헥시스 상점 (랭크 5)", "x": "평판 25,000"}, {"w": "페린 시퀀스 상점 (랭크 5)", "x": "평판 25,000"}]
+    assert codex.manual_lines("Kinbound Gunslinger") == [{"w": "퀘스트 '옥빛의 그림자: 성좌들' 보상으로 받습니다", "k": "quest", "c": 100.0}]
+    assert codex.manual_src("Serration") == [] and codex.manual_lines("Serration") == []
+    by = {r["n"]: r for r in codex.data()["mods"]}
+    assert by["Redline Barrage"]["h"] == "" and by["Redline Barrage"]["src"][0]["k"] == "shop"
+    assert by["Kinbound Hornet Strike"]["src"][0]["k"] == "quest"
+    sc = {x["w"]: x for x in by["Sensate Claws"]["src"]}  # 같은 0.02% 는 이름순
+    assert set(sc) == {"Fornax Drowners 적 6종", "Alliance Clotholyst 처치"} and len(sc["Fornax Drowners 적 6종"]["u"]) == 6
+    assert any(x.get("x") == "쿠바 요새에서 나옵니다" for x in by["Evasive Recovery"]["src"])
+    assert by["Caustic Induction"]["src"][0]["w"] == "Sump Dazannah 적 3종" and by["Caustic Induction"]["src"][0]["x"] == "페리타에서 나옵니다"
+    assert {"Combat Reload", "Range Advantage", "Metamorphic Magazine", "Eximus Advantage"} <= set(by)  # 예전 빌드 글용으로 남긴 줄
+
+
 def test_codex_vendor_only():
     from wf_mastery_sync import codex
     got = codex.summarize([], [{"w": "스테일러스 상점 (랭크 3)", "x": "25,000 평판"}])
@@ -3582,7 +3620,7 @@ def test_codex_res_count():
 def test_codex_data_file():
     from wf_mastery_sync import codex, paths
     p, ps = paths.DATA_DIR / "codex.json", paths.DATA_DIR / "codex_src.json"
-    assert p.stat().st_size < 800 * 1024 and ps.stat().st_size < 1536 * 1024  # 자원을 넣어 760KB (gzip 126KB)
+    assert p.stat().st_size < 850 * 1024 and ps.stat().st_size < 1536 * 1024  # 자원 760KB → 5곳 이하 묶은 적 이름 807KB (gzip 136KB)
     d = json.loads(p.read_text(encoding="utf-8"))
     assert len(d["mods"]) >= 1200 and len(d["arcanes"]) >= 160
     ids = {k: {g for g, _ in v} for k, v in d["groups"].items()}

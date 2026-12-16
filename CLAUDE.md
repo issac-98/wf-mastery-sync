@@ -13,7 +13,7 @@
   PC와 같은 비밀번호(또는 게임 닉네임)로 연결해 컬렉션·체크·도감·월드·커뮤니티·알림을 쓴다 (숙제는 2.32.0부터 PC만). 빌드 도구 없음(순수 HTML/JS/CSS).
 - **안드로이드 앱**: `android/` (휴대폰 웹앱을 감싼 WebView 앱, 버전은 따로 — 아래 '안드로이드 앱').
 - **디스코드 봇 '스토커'**: Edge Function `discord-build` (`/빌드`·`/다운로드`·`/월드`) — 아래 '디스코드 봇'.
-- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.39.0), Supabase 설정 **v21** (`supabase/setup.sql` 맨 위),
+- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.39.1), Supabase 설정 **v21** (`supabase/setup.sql` 맨 위),
   안드로이드 1.8.0.
 - UI·주석·커밋 설명은 한국어. 화면 문구는 "~입니다·~됩니다"(2.18.0부터, 사용자가 "~해요"는 AI 같다고 함), 부탁은 "~해 주세요"·"~하세요" 그대로.
   디스코드 봇 `/다운로드` 맨 아래 줄 "문제나 버그가 있으면 양윤석한테 카톡하셈"은 사용자가 정한 문구라 그대로. 컴퓨터를 잘 모르는 친구도 쓰게 선택지는 적게.
@@ -27,7 +27,7 @@ build_exe.bat
 
 :: 따로 할 때
 python -m pip install -r requirements.txt pyinstaller pytest
-python -m pytest -q tests                 :: 전부 통과해야 함 (지금 87개)
+python -m pytest -q tests                 :: 전부 통과해야 함 (지금 88개)
 python -m PyInstaller --noconfirm --clean wf-mastery-sync.spec
 python tools\make_release.py              :: release\wf-mastery-sync-v<버전>-windows.zip + SHA256SUMS.txt
 python tools\build_mobile.py              :: docs\data\*.json (휴대폰용 고정 데이터) — 버전 올릴 때마다
@@ -460,6 +460,17 @@ python tools\build_items_gear.py <WFCD json 폴더>  :: items_extra.json 의 조
     (PC `world.descendia_source` = `vendors.descendia_now`, 함수 NEW_KEYS 에 descendia, 휴대폰은 `descendia`가 없으면 함수를 부름).
     화면 '디센디아 이번 주 보상' 층·일반·강철의 길 표, good 은 금색 줄·★. 알림 없음. 미션 이름·층 조건은 안 보여 줌(게임 한국어를 못 찾음).
     공식 월드 `Descents`(21층 미션 종류·조건, 6주치)는 안 씀. 보상이 RandSeed 로 계산되는지는 모름 — 위키 표 모양이 바뀌면 `_DS_WEEK`·`dsParse` 둘 다.
+
+- 2.39.1 (설정 변경 없음, 도감 자료만) 업데이트 45 새 모드의 적·나오는 곳 — 사용자: '정확하게 드랍하는 몬스터 이름, 어디서 나오는지까지':
+  - 묶은 적 줄('적 3종')의 이름 u 는 예전엔 codex_src.json(6곳 이상)에만 있어서 5곳 이하 모드는 이름을 볼 수 없었음 → `codex._top5`가 5곳 이하면 u 를 남김
+    (codex.json 772→807KB, gzip 136KB, 테스트 한도 850KB). 6곳 이상은 예전처럼 [전부 보기]에서.
+  - 게임 자료(export-plus 44)에 없는 새 적은 `codex.ENEMY_NEW`(Drowner → 'Fornax Drowners 적'·Fornax, Sump → 'Sump Dazannah 적'·페리타)로 세력과
+    x '…에서 나옵니다'를 붙임 (공식 한국어가 없어서 영어, 페리타만 게임 공식 이름). 묶은 줄은 모두 같은 곳이면 x 도. `ENEMY_WHERE` 쿠바 베일리프 = 쿠바 요새.
+    Alliance Clotholyst 는 위키에 문서가 없어서 그대로. export-plus 45 가 나오면 세력은 자료가 먼저(이 표는 나오는 곳만 더함).
+  - 얻는 곳이 비어 있던 증강 4개(라칼리 차지·레드라인 배러지·언다잉 램페이지·블레이징 글로리 — 신디케이트 랭크 5, 평판 25,000)·킨바운드 2개(퀘스트 '옥빛의 그림자: 성좌들')는
+    `codex.MANUAL`(위키 2026-12-16) — 자료에 얻는 곳이 하나라도 있으면 자료를 씀.
+  - `build_codex.py`가 예전 codex.json 에 있다가 이번 목록에서 빠진 줄(나이트웨이브 증강 4개)을 그대로 남기게 함 (예전엔 손으로 넣었음).
+    다시 만든 입력: WFCD 1.1276.58(scratchpad dl9, all.slim.json 같이) + export-plus 44(dl3) + 마켓 items.json — 새 줄 말고는 예전 파일과 같은 것 확인.
 
 - 설정 v21 (프로그램 버전과 따로, SQL Editor 에서 한 번 실행) 관리자 '사람 관리'에 글·댓글이 없는 친구도: `wf_list_people`이 친구 통계 자리
   (`wf_collections` 이름 · `user_data` snapshot 이름)도 읽고, `_wf_key_of`(태그·관리자 지정 대상 찾기)도 같이 — 그래서 `language plpgsql`로 바꿈

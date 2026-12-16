@@ -161,6 +161,8 @@ def main(wfcd: Path, export: Path, market_file: str | None) -> None:
     english_left: Counter = Counter()
     for m in best.values():
         lines = codex.summarize(by_item.get(m["name"].lower(), []), shop.get(m["uniqueName"], []))
+        if not lines:  # 게임 자료에 아직 없는 새 모드 → 위키 기준 (codex.MANUAL)
+            lines = codex.manual_lines(m["name"]) or codex.summarize([], codex.manual_src(m["name"]))
         for x in lines:
             if re.search(r"[A-Za-z]{4,}", re.sub(r"\([^)]*\)", "", x["w"])) and x["k"] != "relic":
                 english_left[x["w"]] += 1
@@ -185,6 +187,15 @@ def main(wfcd: Path, export: Path, market_file: str | None) -> None:
         rows["res"].append(codex.res_row(m, ko, lines, slug, loc))
         if len(lines) > 5:
             full[name.lower()] = lines
+    # 예전 파일에 있었지만 이번 목록에서 빠진 것(WFCD 가 뺀 나이트웨이브 증강 등)은 빌드 글이 깨지지 않게 그대로 남김
+    if OUT.exists():
+        prev = json.loads(OUT.read_text(encoding="utf-8"))
+        for kind in rows:
+            have = {r["n"] for r in rows[kind]}
+            kept = [r for r in prev.get(kind, []) if r["n"] not in have]
+            rows[kind] += kept
+            if kept:
+                print(f"{kind}: 예전 줄 그대로 남김", [r["n"] for r in kept])
     order = {g: i for kind in codex.GROUPS.values() for i, (g, _) in enumerate(kind)}
     for kind in rows:
         rows[kind].sort(key=lambda r: (order.get(r["g"], 99), r["k"]))

@@ -5,7 +5,7 @@ tools/build_codex.py 가 이 함수들로 data/codex.json(목록 + 얻는 곳 �
 
 얻는 곳 한 줄 = {w: 장소, k: mission|enemy|bounty|shop|quest|relic|other, c: 확률(%)|None, x?: 설명·가격, e?: 1(이벤트 때만), u?: [적 이름…]}
 - 순서: 이벤트 아닌 드롭(확률 높은 순) → 상점 → 이벤트. 미션(로테이션당)·적(한 마리당)·현상금(단계당) 확률은 그냥 같은 숫자로 비교.
-- 같은 확률·같은 세력의 적이 3종 이상이면 '그리니어 적 4종' 한 줄로 묶음 (u = 이름들).
+- 같은 확률·같은 세력의 적이 3종 이상이면 '그리니어 적 4종' 한 줄로 묶음 (u = 이름들, 모두 같은 곳에서 나오면 x 도).
 """
 from __future__ import annotations
 
@@ -94,6 +94,19 @@ PLACE_FIX = [
 ]
 
 
+# 게임 자료(export-plus)에 아직 없는 새 적 (업데이트 45, 위키 2026-12-16) → (세력, 나오는 곳). 게임 공식 한국어가 없어서 영어 그대로,
+# 자료에 생기면(enemy_ko 가 세력을 붙이면) 이 표는 세력을 덮지 않고 나오는 곳만 더함
+ENEMY_NEW = [(r"Drowner \w+", "Fornax Drowners", "Fornax"), (r"Sump \w+", "Sump Dazannah", "페리타")]
+ENEMY_WHERE = {"Kuva Bailiff": "쿠바 요새"}  # 이미 아는 적이지만 나오는 곳이 한 곳뿐인 것
+
+
+def _new_enemy(raw: str):
+    for pat, fac, where in ENEMY_NEW:
+        if re.fullmatch(pat, raw):
+            return fac, where
+    return None
+
+
 def _fix_place(raw: str):
     for pat, fn in PLACE_FIX:
         m = re.fullmatch(pat, raw)
@@ -110,6 +123,14 @@ def line(place_en: str, chance, rarity: str | None = None) -> dict:
     out = {"w": w, "k": kind, "c": c if c is not None and c == c and kind != "shop" else None}  # NaN 은 모름으로, 상점은 확률 없음
     if note and kind != "enemy":  # 적 설명('그리니어 미션에서 나옵니다')은 이름의 '(그리니어 적)'과 같아서 뺌
         out["x"] = note
+    if kind == "enemy":
+        raw = acquisition._HTML.sub("", place_en).strip()
+        new = _new_enemy(raw)
+        if new and not _faction(w):
+            out["w"] = f"{w} ({new[0]} 적)"
+        where = new[1] if new else ENEMY_WHERE.get(raw)
+        if where:
+            out["x"] = f"{where}에서 나옵니다"
     if EVENT_RE.search(acquisition._HTML.sub("", place_en)):
         out["e"] = 1
     return out
@@ -166,7 +187,9 @@ def summarize(drops: list[dict], shop: list[dict]) -> list[dict]:
     for (c, fac), g in groups.items():
         if len(g) >= 3:
             names = sorted(_enemy_name(x["w"]) for x in g)
-            out.append({"w": f"{fac + ' ' if fac else ''}적 {len(g)}종", "k": "enemy", "c": c, "u": names})
+            wh = {x.get("x") for x in g}
+            out.append({"w": f"{fac + ' ' if fac else ''}적 {len(g)}종", "k": "enemy", "c": c,
+                        **({"x": wh.pop()} if len(wh) == 1 and None not in wh else {}), "u": names})
     shops = [{"w": s["w"], "k": "shop", "c": None, **({"x": s["x"]} if s.get("x") else {}), **({"e": 1} if s.get("e") else {})}
              for s in shop]
     sold = {s["w"] for s in shops}
@@ -186,6 +209,33 @@ def special(name_en: str, lines: list[dict], group: str = "") -> str:
     return "event" if all(x.get("e") for x in lines) else ""
 
 
+def _top5(lines: list[dict]) -> list[dict]:
+    """codex.json 의 상위 5곳. 묶은 적 줄은 n(수)을 붙이고, 이름 u 는 전체 목록(codex_src.json, 6곳 이상)이 없을 때만 남김"""
+    keep_u = len(lines) <= 5
+    return [{kk: v for kk, v in x.items() if kk != "u" or keep_u} | ({"n": len(x["u"])} if "u" in x else {}) for x in lines[:5]]
+
+
+# 게임 자료에 아직 얻는 곳이 없는 새 모드 (위키 2026-12-16). 자료에 하나라도 생기면 자료를 씀 (build_codex)
+_SYN = {"hexis": "아비터즈 오브 헥시스", "perrin": "페린 시퀀스", "veil": "레드 베일"}
+MANUAL = {
+    "Rakhali's Charge": ["perrin", "veil"], "Redline Barrage": ["hexis", "perrin"],
+    "Undying Rampage": ["hexis", "perrin"], "Blazing Glory": ["hexis", "veil"],
+    "Kinbound Gunslinger": "옥빛의 그림자: 성좌들", "Kinbound Hornet Strike": "옥빛의 그림자: 성좌들",
+}
+
+
+def manual_src(name_en: str) -> list[dict]:
+    """상점 줄 (summarize 의 shop 인자 모양) — 증강 모드는 신디케이트 랭크 5, 평판 25,000"""
+    v = MANUAL.get(name_en)
+    return [{"w": f"{_SYN[k]} 상점 (랭크 5)", "x": "평판 25,000"} for k in v] if isinstance(v, list) else []
+
+
+def manual_lines(name_en: str) -> list[dict]:
+    """퀘스트 보상 줄 (summarize 결과 모양)"""
+    v = MANUAL.get(name_en)
+    return [{"w": f"퀘스트 '{v}' 보상으로 받습니다", "k": "quest", "c": 100.0}] if isinstance(v, str) else []
+
+
 def row(m: dict, ko: dict, lines: list[dict], slug: str) -> dict:
     """codex.json 한 줄 (src 는 상위 5곳, 적 이름 목록 u 는 빼고 — 전체는 codex_src.json)"""
     k = ko.get(m["uniqueName"]) or {}
@@ -194,8 +244,7 @@ def row(m: dict, ko: dict, lines: list[dict], slug: str) -> dict:
     if not is_arcane(m):
         out["p"] = (m.get("polarity") or "")[:3]
         out["d"] = int(m.get("baseDrain") or 0)
-    out.update({"t": slug, "src": [{kk: v for kk, v in x.items() if kk != "u"} | ({"n": len(x["u"])} if "u" in x else {})
-                                   for x in lines[:5]],
+    out.update({"t": slug, "src": _top5(lines),
                 "ns": len(lines), "h": special(m["name"], lines, group_of(m))})
     return out
 
@@ -278,8 +327,7 @@ def res_row(m: dict, ko: dict, lines: list[dict], slug: str, loc: str) -> dict:
     pl = res_places(loc)
     if pl:
         out["pl"] = pl
-    out.update({"t": slug, "src": [{kk: v for kk, v in x.items() if kk != "u"} | ({"n": len(x["u"])} if "u" in x else {})
-                                   for x in lines[:5]],
+    out.update({"t": slug, "src": _top5(lines),
                 "ns": len(lines), "h": "" if lines or loc else "none"})
     return out
 
