@@ -78,25 +78,12 @@ def stat_text(ko_entry: dict | None) -> str:
 # ---------------------------------------------------------------- 얻는 곳
 
 # 드롭표 장소 중 place_ko 가 적('처치')으로 잘못 보거나 영어로 남기는 것 (정규식, 처음 맞는 것) → (한국어, 종류)
-PLACE_FIX = [
-    (r"Derelict Vault", lambda m: ("오로킨 유적 금고", "mission")),
-    (r"Cephalon Simaris", lambda m: ("세팔론 시마리스 상점", "shop")),
-    (r"Arbitrations, Rotation ([ABC])", lambda m: (f"중재, 로테이션 {m[1]}", "mission")),
-    (r"Nightmare Mode Rewards, Rotation ([ABC])", lambda m: (f"악몽 미션 보상, 로테이션 {m[1]}", "mission")),
-    (r"Duviri Static Undercroft Portal( \(Steel Path\))?", lambda m: ("두비리 언더크로프트 포털" + (" (강철의 길)" if m[1] else ""), "mission")),
-    (r"Orb Vallis - (.+) Enemies", lambda m: (f"오브 협곡 {m[1]} 구역의 적", "enemy")),
-    (r"(Eidolon \w+) \(Capture\)", lambda m: (f"{m[1]} 포획", "enemy")),
-    (r"The Descendia: (.+) Arcane Rewards( \(Steel Path\))?",
-     lambda m: (f"디센디아 {m[1].replace(' and ', '·').replace(' Triple', '')} 아케인 보상" + (" (강철의 길)" if m[2] else ""), "mission")),
-    (r"(Deep|Temporal) Archimedea (Silver|Gold|Legendary) Rewards",
-     lambda m: (f"{'심층' if m[1] == 'Deep' else '템포럴'} 아르키메디아 {({'Silver': '은', 'Gold': '금', 'Legendary': '전설'})[m[2]]} 보상", "mission")),
-    (r"Entrati Netracell Coffer( \(.*\))?", lambda m: ("네트라셀 보상 상자", "mission")),
-]
+PLACE_FIX = acquisition.PLACE_FIX  # 2.40.1 부터 컬렉션 얻는 법과 같이 씀
 
 
 # 게임 자료(export-plus)에 아직 없는 새 적 (업데이트 45, 위키 2026-12-16) → (세력, 나오는 곳). 게임 공식 한국어가 없어서 영어 그대로,
 # 자료에 생기면(enemy_ko 가 세력을 붙이면) 이 표는 세력을 덮지 않고 나오는 곳만 더함
-ENEMY_NEW = [(r"Drowner \w+", "Fornax Drowners", "Fornax"), (r"Sump \w+", "Sump Dazannah", "페리타")]
+ENEMY_NEW = [(r"Drowner \w+", "Fornax Drowners", "포르낙스"), (r"Sump \w+", "Sump Dazannah", "페리타")]
 ENEMY_WHERE = {"Kuva Bailiff": "쿠바 요새"}  # 이미 아는 적이지만 나오는 곳이 한 곳뿐인 것
 
 
@@ -121,7 +108,7 @@ def line(place_en: str, chance, rarity: str | None = None) -> dict:
     w = fix_faction(w)
     c = acquisition._num(chance)
     out = {"w": w, "k": kind, "c": c if c is not None and c == c and kind != "shop" else None}  # NaN 은 모름으로, 상점은 확률 없음
-    if note and kind != "enemy":  # 적 설명('그리니어 미션에서 나옵니다')은 이름의 '(그리니어 적)'과 같아서 뺌
+    if note and (kind != "enemy" or not re.fullmatch(r"\S+ 미션에서 나옵니다", note)):  # '그리니어 미션에서 나옵니다'는 이름의 '(그리니어 적)'과 같아서 뺌
         out["x"] = note
     if kind == "enemy":
         raw = acquisition._HTML.sub("", place_en).strip()
@@ -137,8 +124,7 @@ def line(place_en: str, chance, rarity: str | None = None) -> dict:
 
 
 # 적 세력 표기: 자료의 영어 세력 → 게임 표기, 뜻 없는 것('Dummy' 등)은 뺌
-FACTION_KO = {"Infestation": "인페스티드", "MITW": "속삭임", "TENNO": "텐노"}
-FACTION_DROP = {"Garuda", "Ash", "Dummy", "Neutral"}
+FACTION_KO, FACTION_DROP = acquisition.FACTION_KO, acquisition.FACTION_DROP
 
 
 def fix_faction(w: str) -> str:

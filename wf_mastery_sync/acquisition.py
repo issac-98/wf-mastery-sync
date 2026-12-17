@@ -31,7 +31,7 @@ def extra() -> dict:
             _extra = json.loads((paths.DATA_DIR / "acq_extra.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
             _extra = {}
-        for k in ("missions", "regions", "nodes", "syndicates", "enemies", "phrases", "offers", "quests", "market"):
+        for k in ("missions", "regions", "nodes", "syndicates", "enemies", "phrases", "offers", "quests", "market", "dropnames"):
             _extra.setdefault(k, {})
     return _extra
 
@@ -42,6 +42,7 @@ PLANETS = {
     "Uranus": "천왕성", "Neptune": "해왕성", "Pluto": "명왕성", "Sedna": "세드나", "Eris": "에리스",
     "Void": "보이드", "Kuva Fortress": "쿠바 요새", "Zariman": "자리만", "Duviri": "두비리",
     "Hollvania": "홀바니아", "Höllvania": "홀바니아",
+    "Fornax": "포르낙스", "Perita": "페리타",  # 업데이트 45 타우 (WFCD i18n 게임 한국어)
 }
 RAILJACK_REGIONS = {"earth proxima", "venus proxima", "saturn proxima", "neptune proxima", "pluto proxima", "veil proxima"}
 RAILJACK_TYPES = {"skirmish", "volatile", "orphix", "railjack"}
@@ -53,6 +54,7 @@ MISSIONS = {
     "Void Armageddon": "보이드 대격전", "Legacyte Harvest": "레가사이트 수확", "Shrine Defense": "신사 방어",
     "Netracells": "네트라셀", "Escort": "호위", "Assault": "맹공", "Ascension": "상승", "Skirmish": "접전",
     "Volatile": "격변", "Orphix": "오르픽스",
+    "Racket": "갈취", "Mayhem": "난동",  # 업데이트 45 (WFCD i18n 게임 한국어)
 }
 BOUNTIES = {  # 'Level 50 - 55 Zariman Bounty' 의 가운데 이름
     "Zariman": "자리만 현상금", "WF1999": "홀바니아 현상금", "Entrati Lab": "해부의 성역 현상금", "Cetus": "시터스 현상금",
@@ -69,9 +71,92 @@ PLACES = {  # 미션처럼 생기지 않은 드롭 장소
     "Operation: Orphix Venom": "오르픽스 베놈 작전 (이벤트)", "Duviri Murmur Invasion Rewards": "두비리 속삭임 침공 (이벤트)",
     "The Xoris": "교착 프로토콜 퀘스트 (조리스 미션)", "Conclave": "콘클레이브",
 }
+# 드롭표 장소 중 모양이 따로인 것 (도감 codex.line 도 같이 씀)
+PLACE_FIX = [
+    (r"Derelict Vault", lambda m: ("오로킨 유적 금고", "mission")),
+    (r"Cephalon Simaris", lambda m: ("세팔론 시마리스 상점", "shop")),
+    (r"Arbitrations, Rotation ([ABC])", lambda m: (f"중재, 로테이션 {m[1]}", "mission")),
+    (r"Nightmare Mode Rewards, Rotation ([ABC])", lambda m: (f"악몽 미션 보상, 로테이션 {m[1]}", "mission")),
+    (r"Duviri Static Undercroft Portal( \(Steel Path\))?", lambda m: ("두비리 언더크로프트 포털" + (" (강철의 길)" if m[1] else ""), "mission")),
+    (r"Orb Vallis - (.+) Enemies", lambda m: (f"오브 협곡 {ORB_AREAS.get(m[1], m[1])} 근처의 적 처치", "enemy")),
+    (r"The Descendia: (.+) Arcane Rewards( \(Steel Path\))?",
+     lambda m: (f"디센디아 {m[1].replace(' and ', '·').replace(' Triple', '')} 아케인 보상" + (" (강철의 길)" if m[2] else ""), "mission")),
+    (r"(Deep|Temporal) Archimedea (Silver|Gold|Legendary) Rewards",
+     lambda m: (f"{'심층' if m[1] == 'Deep' else '템포럴'} 아르키메디아 {({'Silver': '은', 'Gold': '금', 'Legendary': '전설'})[m[2]]} 보상", "mission")),
+    (r"Entrati Netracell Coffer( \(.*\))?", lambda m: ("네트라셀 보상 상자", "mission")),
+    # 2.40.1 — 컬렉션 '얻는 법'에 영어로 남던 것
+    (r"Duviri Murmur Invasion Rewards( \(Steel Path\))?(?:, Rotation ([ABC]))?",
+     lambda m: ("두비리 속삭임 침공 (이벤트" + (", 강철의 길" if m[1] else "") + ")" + (f", 로테이션 {m[2]}" if m[2] else ""), "mission")),
+    (r"Kuva Lich Agor Rok(?: \(Level (\d+) - (\d+)\))?",
+     lambda m: ("쿠바 리치 처치 (레벨 20 이상 그리니어 미션에 나타나는 내 쿠바 리치)", "enemy")),
+    (r"Phorid Assassination", lambda m: ("포리드 암살 (인페스티드 침공 미션)", "mission")),
+    (r"Orokin Storage Container", lambda m: ("오로킨 저장고 부수기 (오로킨 유적·보이드 타일 미션)", "other")),
+    (r"Void Fissure Corrupted Enemy", lambda m: ("보이드 균열 미션의 타락한 적 처치", "enemy")),
+    (r"(Eidolon \w+) \(Capture\)", lambda m: (f"{enemy_ko(m[1]).split(' 처치')[0]} 포획 (지구 아이돌론 평원, 밤)", "enemy")),
+    (r"Duviri Circuit", lambda m: ("두비리 순환로", "mission")),
+    (r"Duviri Full Experience", lambda m: ("두비리 경험 (이야기 모드)", "mission")),
+    (r"Sister Of Parvos \(Ascension Mode( Steel Path)?\)", lambda m: ("파르보스 시스터즈 처치 (상승 미션" + (", 강철의 길" if m[1] else "") + ")", "enemy")),
+    (r"Necramech \(Tier (\d)\)", lambda m: (f"네크라메크 처치 ({m[1]}단계)", "enemy")),
+    (r"Kubrow", lambda m: ("쿠브로 처치 (지구 등 야생 쿠브로)", "enemy")),
+    (r"Kavat", lambda m: ("카밧 처치 (오로킨 폐함선 등 야생 카밧)", "enemy")),
+    (r"(Fornax|Perita)/(Survival|Spy|Assassination|Racket|Mayhem|Void Cascade)(?:, Rotation ([ABC]))?",
+     lambda m: (f"{PLANETS[m[1]]} ({mission_ko(m[2])})" + (f", 로테이션 {m[3]}" if m[3] else ""), "mission")),
+]
+ORB_AREAS = {"Spaceport": "우주항", "Enrichment Labs": "농축 연구소", "Temple of Profit": "이윤의 사원"}
+
+# 잡아야 하는 적이 어디서 나오는지 (위키 2026-12-17) — 영문 소문자 이름 → 나오는 곳. 이름 뒤 괄호에 그대로 붙임
+ENEMY_PLACE = {
+    "captain vor": "수성 Tolstoj 암살", "janus captain vor": "강철의 길 수성 Tolstoj 히든 보스",
+    "lt lech kril": "화성 War·세레스 Exta 암살", "councilor vay hek": "지구 Oro 암살", "vay hek terra frame": "지구 Oro 암살",
+    "propaganda drone": "지구 Oro 암살 · 베이 헥이 부름", "orbital strike drone": "지구 Oro 암살 · 베이 헥이 부름",
+    "tyl regor": "천왕성 Titania 암살", "kela de thaym": "세드나 Merrow 암살", "general sargas ruk": "토성 Tethys 암살",
+    "alad v": "목성 Themisto 암살", "mutalist alad v": "에리스 뮤탈리스트 알라드 V 암살 · 좌표 필요",
+    "ambulas": "명왕성 Hades 암살", "the sergeant": "포보스 Iliad 암살",
+    "raptor": "유로파 Naamah 암살", "the raptor": "유로파 Naamah 암살", "raptor mt": "유로파 Naamah 암살",
+    "raptor rv": "유로파 Naamah 암살", "raptor ns": "유로파 Naamah 암살",
+    "the hyena pack": "해왕성 Psamathe 암살", "hyena th": "해왕성 Psamathe 암살", "hyena ng": "해왕성 Psamathe 암살",
+    "hyena pb": "해왕성 Psamathe 암살", "hyena ln2": "해왕성 Psamathe 암살",
+    "jordas golem": "에리스 조르다스 골렘 암살 · 좌표 필요", "j3 jordas golem": "에리스 조르다스 골렘 암살 · 좌표 필요",
+    "lephantis": "오로킨 폐함선 레펜티스 암살 · 좌표 필요", "phorid": "인페스티드 침공 미션",
+    "kuva jester": "쿠바 요새 쿠바 사이펀·쿠바 생존", "profit-taker orb": "오브 협곡 프로핏-테이커 현상금",
+    "exploiter orb": "오브 협곡 익스플로이터 오브 현상금",
+    "coolant raknoid": "오브 협곡", "scyto raknoid": "오브 협곡", "mite raknoid": "오브 협곡", "thermic raknoid": "오브 협곡",
+    "kyta raknoid": "오브 협곡",
+    "tusk carabus": "지구 아이돌론 평원 현상금", "plains commander": "지구 아이돌론 평원 현상금",
+    "recon commander": "지구 아이돌론 평원 현상금", "aerial commander": "지구 아이돌론 평원 현상금",
+    "tusk command dargyn": "지구 아이돌론 평원 현상금",
+    "corrupted vor": "보이드 레벨 40 이상 미션 · Aten·Mithra·Mot 등", "zealoid prelate": "데이모스 Exequias 암살",
+    "legacyte": "홀바니아 레가사이트 수확",
+    "eidolon teralyst": "지구 아이돌론 평원 밤", "eidolon gantulyst": "지구 아이돌론 평원 밤",
+    "eidolon hydrolyst": "지구 아이돌론 평원 밤", "eidolon vomvalyst": "지구 아이돌론 평원 밤",
+    "vomvalyst": "지구 아이돌론 평원 밤",
+    "symbilyst": "베일 프록시마 레일잭 머렉스·집정관 사냥", "aerolyst": "오르픽스 미션·머렉스·집정관 사냥",
+    "ortholyst": "센티언트가 끼어드는 그리니어 갤리온·코퍼스 함선 미션",
+    "summulyst": "오르픽스 미션 · 해왕성·명왕성·베일·금성 프록시마", "choralyst": "오르픽스 미션 · 해왕성·명왕성·베일·금성 프록시마",
+    "typholyst": "퀘스트 '새로운 전쟁'·'옛 평화', 페리타 반란", "brachiolyst": "베일 프록시마 레일잭 머렉스·오르픽스 미션",
+    "conculyst": "루아·베일 프록시마 레일잭 머렉스·집정관 사냥", "battalyst": "루아·베일 프록시마 레일잭 머렉스·집정관 사냥",
+    "oculyst": "루아·천왕성", "decaying conculyst": "보이드·옥타비아의 찬가", "decaying battalyst": "보이드·옥타비아의 찬가",
+    "archimedean itzam": "타우 페리타", "profit-taker": "오브 협곡 프로핏-테이커 현상금",
+    "archon amar": "주간 집정관 사냥", "archon nira": "주간 집정관 사냥", "archon boreal": "주간 집정관 사냥",
+}
+ENEMY_PLACE_RE = [  # 이름 모양으로 (페리타 반란 = 퀘스트 '옛 평화' 뒤 타우)
+    (r"(anarch|dax anarch|prime grineer) .+|commandeered .+|caliban's .+|(veyor |stratal )?dactolyst", "타우 페리타 반란"),
+]
+# 적 세력 표기: 자료의 영어 세력 → 게임 표기, 뜻 없는 것은 뺌 (도감 codex.fix_faction 과 같은 표)
+FACTION_KO = {"Infestation": "인페스티드", "MITW": "속삭임", "TENNO": "텐노", "Orokin Empire": "오로킨", "OrokinEmpire": "오로킨"}
+FACTION_DROP = {"Garuda", "Ash", "Dummy", "Neutral", "Prey"}
+
+
+def enemy_place(name: str) -> str | None:
+    n = name.strip().lower()
+    if n in ENEMY_PLACE:
+        return ENEMY_PLACE[n]
+    return next((w for pat, w in ENEMY_PLACE_RE if re.fullmatch(pat, n)), None)
 NPC = {"Hok": "호크", "Father": "아버지", "Loid": "로이드", "Chipper": "치퍼", "Cavalero": "카발레로", "Hunhow": "헌하우",
        "Smokefinger": "스모크핑거", "Rude Zuud": "루드 주드", "Ticker": "티커", "Little Duck": "리틀 덕", "Son": "아들",
-       "Bird 3": "새 3호", "Nightcap": "나이트캡", "Eudico": "유디코"}
+       "Bird 3": "새 3호", "Nightcap": "나이트캡", "Eudico": "유디코", "Legs": "레그스"}
+RANK_KO = {"neutral": "중립"}
+QUEST_KO = {"the glassmaker": "글래스메이커"}  # 나이트웨이브 이야기 (게임 표기 '글래스메이커')  # 신디케이트 랭크 0 (게임 자료 ranks 에 없음)
 SYNDICATE_ALIAS = {"kahl's garrison": "garrison", "ostron": "ostron", "necraloid": "necraloid", "the holdfasts": "the holdfasts"}
 UNLOCK = {  # 'Cephalon Simaris, Unlock through …'
     "Daily Tribute": ("일일 출석 보상(로그인 마일스톤)으로 받습니다", "tribute"),
@@ -109,7 +194,7 @@ _RELIC = re.compile(r"^(Lith|Meso|Neo|Axi|Requiem|Vanguard)\s+(\S+)\s+Relic(?:\s
 _MISSION = re.compile(r"^(?P<planet>[^/]+)/(?P<node>.+?) \((?P<type>[^)]*)\)(?:, Rotation (?P<rot>\w))?(?:, (?P<extra>.+))?$")
 _PLACE = re.compile(r"^(?P<where>[^/(]+?) \((?P<type>[^)]*)\)(?:, Rotation (?P<rot>\w))?(?:, (?P<extra>.+))?$")
 _BOUNTY = re.compile(r"Level\s+(\d+)\s*-\s*(\d+)\s+(.+?)(?:\s+Bounty)?$")
-_CIRCUIT = re.compile(r"^Duviri/Endless: Tier (\d+) \((Normal|Steel Path)\)(?:, Rotation (\w))?$")
+_CIRCUIT = re.compile(r"^Duviri/Endless: Tier (\d+) \((Normal|Steel Path|Hard)\)(?:, Rotation (\w))?$")
 _VOIDSTORM = re.compile(r"^Void Storm \((.+)\)$")
 
 
@@ -121,8 +206,11 @@ def _region(name: str) -> str:
     return extra()["regions"].get(name.lower()) or PLANETS.get(name, name)
 
 
+NODES_KO = {"albrecht's laboratories": "알브레히트의 연구실"}  # 게임 한국어 (자료 nodes 에 없는 것)
+
+
 def _node(name: str) -> str:
-    return extra()["nodes"].get(name.lower(), name)
+    return extra()["nodes"].get(name.lower()) or NODES_KO.get(name.lower(), name)
 
 
 def mission_ko(name: str) -> str:
@@ -130,10 +218,17 @@ def mission_ko(name: str) -> str:
 
 
 def enemy_ko(name: str) -> str:
-    """적 이름 + 어떤 적인지 + 어디서 나오는지"""
+    """적 이름 + 어떤 적인지 + 어디서 나오는지 (나오는 곳을 아는 적은 괄호에 나오는 곳)"""
     e = extra()["enemies"].get(name.lower())
+    place = enemy_place(name)
     if not e:
-        return f"{name} 처치"
+        name = extra()["dropnames"].get(name.lower(), name)
+        return f"{name} 처치" + (f" ({place})" if place else "")
+    if place:
+        return f"{e['ko']} 처치 ({place})"
+    fac = e.get("faction") or ""
+    fac = "" if fac in FACTION_DROP else FACTION_KO.get(fac, fac)
+    e = {**e, "faction": fac}
     label = e.get("tag") or (f"{e['faction']} 적" if e.get("faction") else "")
     text = f"{e['ko']} 처치" + (f" ({label})" if label else "")
     if e.get("note"):
@@ -148,7 +243,9 @@ def _shop(who: str, rank: str) -> str:
     org, npc = (m.group(1), m.group(2)) if m else (who, "")
     syn = extra()["syndicates"].get(SYNDICATE_ALIAS.get(org.lower(), org.lower()))
     org_ko = syn["ko"] if syn else org
-    rank_ko = (syn or {}).get("ranks", {}).get(rank.lower(), rank)
+    ranks = (syn or {}).get("ranks", {})
+    rk = rank.lower()  # 드롭표는 'Clearance Modus', 게임 자료는 'clearance: modus'
+    rank_ko = ranks.get(rk) or {k.replace(":", ""): v for k, v in ranks.items()}.get(rk) or RANK_KO.get(rk, rank)
     if org.lower() == "kahl's garrison":
         org_ko = "칼의 주둔지"
     npc_ko = NPC.get(npc, npc)
@@ -158,12 +255,16 @@ def _shop(who: str, rank: str) -> str:
 def place_ko(place: str) -> tuple[str, str]:
     """드롭 장소를 한국어로. (설명, 종류) 종류: relic / mission / bounty / shop / enemy / quest / tribute / other"""
     p = re.sub(r"\s+", " ", _HTML.sub("", place)).strip()
+    for pat, fn in PLACE_FIX:
+        m = re.fullmatch(pat, p)
+        if m:
+            return fn(m)
     m = _RELIC.match(p)
     if m:
         return _relic_ko(m.group(1), m.group(2)), "relic"
     m = _CIRCUIT.match(p)
     if m:
-        return (f"두비리 순환로 {m.group(1)}단계 ({'강철의 길' if m.group(2) == 'Steel Path' else '일반'})"
+        return (f"두비리 순환로 {m.group(1)}단계 ({'일반' if m.group(2) == 'Normal' else '강철의 길'})"
                 + (f", 로테이션 {m.group(3)}" if m.group(3) else "")), "mission"
     m = _VOIDSTORM.match(p)
     if m:
@@ -177,7 +278,8 @@ def place_ko(place: str) -> tuple[str, str]:
             kind = "bounty"
         else:
             rj = planet.lower() in RAILJACK_REGIONS or mtype.lower() in RAILJACK_TYPES
-            text = f"{'레일잭 · ' if rj else ''}{_region(planet)}/{_node(node)} ({mission_ko(mtype)})"
+            spot = "" if node == mtype else f"/{_node(node)}"  # 타우 포르낙스는 노드 이름 = 미션 종류 ('Fornax/Spy (Spy)')
+            text = f"{'레일잭 · ' if rj else ''}{_region(planet)}{spot} ({mission_ko(mtype)})"
             kind = "mission"
         if m["rot"]:
             text += f", 로테이션 {m['rot']}"
@@ -204,7 +306,7 @@ def place_ko(place: str) -> tuple[str, str]:
         who, rank = [x.strip() for x in p.split(",", 1)]
         base = who.split(" (")[0]
         if rank.startswith("Rotation "):
-            where = PLACES.get(who) or mission_ko(who)
+            where = PLACES.get(who) or extra()["dropnames"].get(who.lower()) or mission_ko(who)
             return f"{where}, 로테이션 {rank.split()[-1]}", "mission"
         if rank.startswith("Unlock through "):
             what = rank[len("Unlock through "):]
@@ -212,10 +314,12 @@ def place_ko(place: str) -> tuple[str, str]:
             return f"{text} (잃어버리면 세팔론 시마리스에게 설계도를 다시 살 수 있습니다)", kind
         if rank.startswith("Complete ") or rank.startswith("Defeat "):
             q = re.sub(r"\s*\(Quest\)$", "", rank.split(" ", 1)[1]).strip()
-            qk = extra()["quests"].get(q.lower(), q)
+            qk = extra()["quests"].get(q.lower()) or QUEST_KO.get(q.lower(), q)
             if who == "Cephalon Simaris":
                 return f"퀘스트 '{qk}' 보상으로 받습니다 (잃어버리면 세팔론 시마리스에게 다시 살 수 있습니다)", "quest"
             return f"퀘스트 '{qk}' 보상 ({who})", "quest"
+        if rank.lower() in (extra()["syndicates"].get(base.lower()) or {}).get("ranks", {}):  # 'Conclave, Mistral' = 콘클레이브 랭크 상점
+            return _shop(who, rank), "shop"
         if base in PLACES or mission_ko(base) != base:
             return f"{PLACES.get(base) or mission_ko(base)}, {rank}", "mission"
         return _shop(who, rank), "shop"
@@ -225,7 +329,29 @@ def place_ko(place: str) -> tuple[str, str]:
         return mission_ko(p), "mission"
     if p.startswith("The Descendia: "):
         return f"디센디아: {enemy_ko(p[15:])}", "enemy"
+    if p.lower() not in extra()["enemies"] and not enemy_place(p):
+        d = dropname(p)
+        if d:
+            return d
     return enemy_ko(p), "enemy"
+
+
+def dropname(p: str) -> tuple[str, str] | None:
+    """규칙으로 못 바꾼 장소 → 게임 공식 한국어 이름 (acq_extra.json dropnames, tools/build_dropnames.py)"""
+    names = extra()["dropnames"]
+    m = re.fullmatch(r"(.+?)(?:, Rotation (\w))?", p)
+    base, rot = m[1], m[2]
+    if base.lower() in names:
+        ko = names[base.lower()]
+        if rot:
+            return f"{ko}, 로테이션 {rot}", "mission"
+        if re.search(r"저장고|보관고|상자|용기|캐니스터|포드|보물고|팍$|드럼|포메이션|신호|비컨", ko):
+            return f"{ko} 부수기·열기", "other"
+        return f"{ko} 처치", "enemy"
+    m = re.fullmatch(r"(.+?) Storage Container", base)
+    if m and m[1].lower() in names:
+        return f"{names[m[1].lower()]} 부수기", "other"
+    return None
 
 
 def part_ko(item_name: str, part_en: str) -> str | None:

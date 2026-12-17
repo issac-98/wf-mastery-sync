@@ -642,7 +642,8 @@
 
   // ------------------------------------------------------------------ 동기화
   let syncing = false;
-  async function syncNow() {
+  async function syncNow(auto) {
+    auto = auto === true;  // 켤 때 저절로 (실패해도 창을 띄우지 않음)
     if (syncing) return;
     if (!STATE.account.connected) return openConnect();
     syncing = true;
@@ -654,10 +655,11 @@
       const res = await api("/api/sync", {});
       if (res.ok) await afterSync(res);
       else if (res.kind === "no_account") openConnect();
+      else if (auto) return;
       else if (res.canBrowser) openBrowserSync(res.message);
       else toast(esc(res.message), "err", 6000);
     } catch (e) {
-      toast("동기화 중 문제가 생겼습니다.", "err");
+      if (!auto) toast("동기화 중 문제가 생겼습니다.", "err");
     } finally {
       syncing = false;
       btn.disabled = false;
@@ -976,5 +978,8 @@
     window.dispatchEvent(new Event("wf-news"));
     if (!STATE.account.connected) openConnect();
     else if ((STATE.settings?.newsSeen || "") !== STATE.version) openNews(true);  // 업데이트한 뒤 처음 켤 때
+    // 게임 기록이 6시간보다 오래됐으면 켤 때 한 번 받아 옴 (2.40.1 — [동기화]를 안 누르면 새로 키운 브리스코 랭크가 안 보였음,
+    // 공식 서버 30분 쿨다운은 그대로 지킴)
+    if (STATE.account.connected && !STATE.cooldown && Date.now() / 1000 - (STATE.lastSync?.time || 0) > 6 * 3600) syncNow(true);
   });
 })();

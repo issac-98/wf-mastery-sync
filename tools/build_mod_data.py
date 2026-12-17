@@ -135,6 +135,14 @@ def main() -> None:
                          "s": stat_text(ko.get(a["uniqueName"]))})
     arc_list.sort(key=lambda e: (e["g"], e["k"]))
 
+    # WFCD 목록에서 빠진 것(나이트웨이브 증강 등)은 예전 줄을 그대로 남김 — 빌드 글에 이미 쓰여 있어서 (2.33.1 부터 손으로, 2.40.1 부터 자동)
+    try:
+        old = json.loads(OUT.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        old = {}
+    for key, lst in (("mods", mod_list), ("arcanes", arc_list)):
+        have = {m["n"] for m in lst}
+        lst += [m for m in old.get(key, []) if m["n"] not in have]
     out = {"source": "WFCD/warframe-items (@wfcd/items) Mods.json·Arcanes.json·i18n/ko.json",
            "mods": mod_list, "arcanes": arc_list, "shards": SHARDS}
     OUT.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")

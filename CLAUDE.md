@@ -13,7 +13,7 @@
   PC와 같은 비밀번호(또는 게임 닉네임)로 연결해 컬렉션·체크·도감·월드·커뮤니티·알림을 쓴다 (숙제는 2.32.0부터 PC만). 빌드 도구 없음(순수 HTML/JS/CSS).
 - **안드로이드 앱**: `android/` (휴대폰 웹앱을 감싼 WebView 앱, 버전은 따로 — 아래 '안드로이드 앱').
 - **디스코드 봇 '스토커'**: Edge Function `discord-build` (`/빌드`·`/다운로드`·`/월드`) — 아래 '디스코드 봇'.
-- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.40.0), Supabase 설정 **v21** (`supabase/setup.sql` 맨 위),
+- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.40.1), Supabase 설정 **v21** (`supabase/setup.sql` 맨 위),
   안드로이드 1.8.0.
 - UI·주석·커밋 설명은 한국어. 화면 문구는 "~입니다·~됩니다"(2.18.0부터, 사용자가 "~해요"는 AI 같다고 함), 부탁은 "~해 주세요"·"~하세요" 그대로.
   디스코드 봇 `/다운로드` 맨 아래 줄 "문제나 버그가 있으면 양윤석한테 카톡하셈"은 사용자가 정한 문구라 그대로. 컴퓨터를 잘 모르는 친구도 쓰게 선택지는 적게.
@@ -27,7 +27,7 @@ build_exe.bat
 
 :: 따로 할 때
 python -m pip install -r requirements.txt pyinstaller pytest
-python -m pytest -q tests                 :: 전부 통과해야 함 (지금 91개)
+python -m pytest -q tests                 :: 전부 통과해야 함 (지금 93개)
 python -m PyInstaller --noconfirm --clean wf-mastery-sync.spec
 python tools\make_release.py              :: release\wf-mastery-sync-v<버전>-windows.zip + SHA256SUMS.txt
 python tools\build_mobile.py              :: docs\data\*.json (휴대폰용 고정 데이터) — 버전 올릴 때마다
@@ -41,6 +41,8 @@ python tools\build_codex.py <WFCD json 폴더(+all.slim.json)> <export-plus 폴�
 python tools\build_worldtext.py <export-plus 폴더> [oracle ko.json]  :: data\worldtext.json (나이트웨이브 과제·아르키메디아 조건 한국어) — 새 시즌·새 조건이 나오면, 그다음 build_mobile
 python tools\build_calendar.py <export-plus 폴더> [CalendarManifest.json]  :: worldtext.json 의 calendar (1999 달력 과제·보상·강화·생일 한국어) — 새 강화·과제·보상이 나오면 (강화는 UPGRADES 에 직접), 그다음 build_mobile
 python tools\build_items_gear.py <WFCD json 폴더>  :: items_extra.json 의 조립 장비 줄(앰프·키트건·조우·K-드라이브·네크라메크) — 새 프리즘·약실·덱이 나오면 (build_catalog 도), 그다음 build_mobile
+python tools\build_dropnames.py <export-plus 폴더> <all.slim.json>  :: acq_extra.json 의 dropnames (드롭표 퀘스트·저장고·특수 적 공식 한국어) — 그다음 build_catalog·build_codex
+python tools\build_worldko.py <export-plus 폴더> <WFCD json 폴더>  :: world.json 의 영어 이름(노드 행성·타우 노드·미션 종류·세력·소티 변형·물건) → 한국어 — build_world_data 뒤에 꼭, 그다음 build_mobile → world 함수 배포
 ```
 
 - 이 PC: 파이썬 3.12를 사용자 계정에 설치(winget, 2026-12-02), 가상환경 `.venv` (`.venv\Scripts\python.exe`). Node·JDK·안드로이드 SDK 없음.
@@ -481,6 +483,19 @@ python tools\build_items_gear.py <WFCD json 폴더>  :: items_extra.json 의 조
   - 글리프 체크 = 컬렉션 체크 `glyph:<보스>:<워프레임>`.owned (아너리아처럼 user_data.collection 으로 맞춰짐, 친구 통계·알림엔 안 넣음).
     게임 기록 = 보스 아너리아(`hon`, 글리프 6개 모으기)의 도전 과제 진행도 → 모은 수 = max(체크한 수, 진행도), 6 이상이면 6개 다 ✔. 어느 워프레임인지는 안 나옴.
   - PC 도감 칸 '히든 보스'(찾기·분류 줄 숨김, 왼쪽 목록 · 오른쪽 상세), 휴대폰 도감 칸 '히든 보스'(누르면 시트).
+
+- 2.40.1 (설정 변경 없음, Edge Function `world` 다시 배포 — names.json 바뀜) 영어 표기 → 한국어 + 적 나오는 곳 + 켤 때 자동 동기화:
+  - 브리스코 랭크가 안 보이던 것: 자료는 맞았고 PC 게임 기록이 12-07 것(그 뒤 [동기화]를 안 누름). 이제 PC `app.js`가 켤 때 게임 기록이
+    6시간보다 오래됐고 쿨다운이 아니면 `syncNow(true)`(실패해도 창·알림 없음).
+  - 얻는 법(`acquisition.py`)과 도감(`codex.py`)이 같은 표를 씀: `PLACE_FIX`(장소 규칙, 도감에서 옮김) · `ENEMY_PLACE`/`ENEMY_PLACE_RE`(보스·특수 적 → 나오는 곳,
+    위키 2026-12-17 — 켈라 = 세드나 Merrow 암살, 반란군·징발된 프라임 = 타우 페리타 반란, 집정관 = 주간 집정관 사냥 등) · `FACTION_KO`·`FACTION_DROP`.
+    남은 영어 장소는 `acq_extra.json` `dropnames`(`tools/build_dropnames.py`: 드롭표 이름 ↔ export-plus dict.en/ko 정확히 같은 것, 74개 — 퀘스트 '또 다른 배신자'·저장고·쿠아카 등).
+    타우 행성 포르낙스·페리타, 미션 갈취·난동·호송 방어(호송 방어는 게임 한국어가 아직 없어서 뜻). 노드 이름(Tolstoj 등)은 게임도 영어라 그대로.
+    오브 협곡 지역 이름(우주항·농축 연구소·이윤의 사원)은 공식 한국어를 못 찾아 뜻으로.
+  - 월드: `tools/build_worldko.py`가 world.json 을 고침 — 노드 행성(예: '… (지구 프록시마)')·타우 노드(WFCD Node.json + i18n)·미션 종류·세력(나르메르 등)·
+    집정관·사가스 럭 장군·소티 변형 이름 8개와 설명 30개(공식 문구가 없어서 뜻으로)·물건 이름(성유물 '빛나는 네오 V4 성유물', 설계도·부품 3,555개 — 칼리반 섀시 등).
+    **build_world_data 로 world.json 을 새로 만들면 이것도 다시 돌릴 것.** world.json 864KB 는 PC·함수만 씀(휴대폰은 안 받음).
+  - `build_mod_data.py`가 예전 mods.json 에 있다가 새 목록에서 빠진 줄(나이트웨이브 증강 4개)을 남김. WFCD 1.1276.61: 코스틱 모드 7개 새 이름.
 
 - 설정 v21 (프로그램 버전과 따로, SQL Editor 에서 한 번 실행) 관리자 '사람 관리'에 글·댓글이 없는 친구도: `wf_list_people`이 친구 통계 자리
   (`wf_collections` 이름 · `user_data` snapshot 이름)도 읽고, `_wf_key_of`(태그·관리자 지정 대상 찾기)도 같이 — 그래서 `language plpgsql`로 바꿈

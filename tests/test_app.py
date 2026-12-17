@@ -1,4 +1,4 @@
-"""동작 검증. 실행: python -m pytest tests   (또는 python tests/test_app.py)"""
+﻿"""동작 검증. 실행: python -m pytest tests   (또는 python tests/test_app.py)"""
 from __future__ import annotations
 
 import json
@@ -2384,6 +2384,53 @@ def test_acquisition_vendors_and_names():
     assert "마켓에서 설계도 구매: 25,000" in how("Krohkur")
 
 
+def test_acquisition_korean_and_enemy_places():
+    """2.40.1: 영어로 남던 장소·랭크·미션 이름 → 게임 한국어, 잡아야 하는 보스·특수 적은 나오는 곳까지"""
+    from wf_mastery_sync import acquisition as A
+    from wf_mastery_sync import codex
+    assert A.place_ko("Kela De Thaym") == ("켈라 드 싸임 처치 (세드나 Merrow 암살)", "enemy")
+    assert "아이돌론 평원" in A.place_ko("Plains Commander")[0]
+    assert "오르픽스" in A.place_ko("Summulyst")[0]
+    assert "페리타 반란" in A.place_ko("Anarch Arcus")[0] and "페리타 반란" in A.place_ko("Commandeered Ash Prime")[0]
+    assert A.place_ko("Zealoid Prelate")[0] == "질로이드 프렐럿 처치 (데이모스 Exequias 암살)"
+    assert "(인페스티드 적)" in A.place_ko("Deimos Saxum")[0] or "Infestation" not in A.place_ko("Charger")[0]
+    assert A.place_ko("Fornax/Survival, Rotation C")[0] == "포르낙스 (생존), 로테이션 C"
+    assert "갈취" in A.place_ko("Fornax/Elder Rustgarden To Lastbloom Lounge (Racket)")[0]
+    assert A.place_ko("Fornax/Void Cascade (Void Cascade)")[0] == "포르낙스 (보이드 범람)"
+    assert A.place_ko("Necraloid (Loid), Clearance Modus")[0] == "네크랄로이드 · 로이드 상점 (승인 레벨: 모두스 등급)"
+    assert "(중립 등급)" in A.place_ko("The Holdfasts (Cavalero), Neutral")[0]
+    assert A.place_ko("Cephalon Simaris") == ("세팔론 시마리스 상점", "shop")
+    assert A.place_ko("Kuva Lich Agor Rok (Level 70 - 79)")[0].startswith("쿠바 리치 처치")
+    assert "Phorid" not in A.place_ko("Phorid Assassination")[0]
+    assert "강철의 길" in A.place_ko("Duviri Murmur Invasion Rewards (Steel Path), Rotation A")[0]
+    # 도감도 같은 표: 특수 적은 설명(나오는 곳)을 남기고, 흔한 세력 설명만 뺌
+    assert codex.line("Shadow Stalker", 1).get("x")
+    assert "x" not in codex.line("Heavy Gunner", 1)
+    # 컬렉션 얻는 법에 영어 장소가 안 남음 (내장 목록)
+    how = lambda n: " / ".join(CAT.how_to_get(n)["how"])  # noqa: E731
+    assert "Fornax" not in how("Vondar") and "Neutral" not in how("Laetum") and "세드나 Merrow" in how("Twin Kohmak")
+    # 게임 공식 한국어 이름표 (acq_extra.json dropnames — 퀘스트·저장고·특수 적)
+    assert A.place_ko("Another Betrayer, Rotation B") == ("또 다른 배신자, 로테이션 B", "mission")
+    assert A.place_ko("Rare Grineer Storage Container")[0] == "희귀 그리니어 저장고 부수기·열기"
+    assert A.place_ko("Archon Amar")[0] == "집정관 아마르 처치 (주간 집정관 사냥)"
+    assert A.place_ko("Commandeered Ember Prime")[0] == "징발된 엠버 프라임 처치 (타우 페리타 반란)"
+    assert A.place_ko("Eidolon Teralyst (Capture)")[0] == "아이돌론 테랄리스트 포획 (지구 아이돌론 평원, 밤)"
+
+
+def test_world_names_korean():
+    """월드 탭: 타우 노드·새 미션 종류·소티 변형·집정관·칼리반 부품이 한국어 (tools/build_worldko.py)"""
+    from wf_mastery_sync import world
+    d = world.data()
+    assert d["nodes"]["TauNode155"]["name"] == "Coral (페리타)" and d["nodes"]["TauNode120"]["type"] == "갈취"
+    assert d["nodes"]["CrewBattleNode518"]["name"].endswith("(지구 프록시마)")
+    assert world.mission("MT_CONVOY_DEFENSE") == "호송 방어"
+    assert d["modifiers"]["SORTIE_MODIFIER_ARMOR"] == "적 방어력 강화"
+    assert all(re.search("[가-힣]", v) for v in d["modifierDesc"].values())
+    assert d["bosses"]["SORTIE_BOSS_AMAR"]["name"] == "집정관 아마르" and d["bosses"]["SORTIE_BOSS_RUK"]["name"] == "사가스 럭 장군"
+    assert world.item_name("/Lotus/StoreItems/Types/Recipes/WarframeRecipes/SentientBlueprint") == "칼리반 설계도"
+    assert world.item_name("/Lotus/Types/Recipes/WarframeRecipes/SentientChassisComponent") == "칼리반 섀시"
+
+
 def test_companions_and_archwing():
     """동반자·동반자 무기·아크윙·아크윙 무기: 마스터리 목록과 얻는 법"""
     from wf_mastery_sync import acquisition as A
@@ -3516,8 +3563,8 @@ def test_codex_sources():
     assert codex.line("Arbitrations, Rotation C", 2)["w"] == "중재, 로테이션 C"
     assert codex.line("Nightmare Mode Rewards, Rotation A", 2)["w"] == "악몽 미션 보상, 로테이션 A"
     assert codex.line("Duviri Static Undercroft Portal (Steel Path)", 2)["k"] == "mission"
-    assert codex.line("Orb Vallis - Spaceport Enemies", 2)["w"] == "오브 협곡 Spaceport 구역의 적"
-    assert codex.line("Eidolon Teralyst (Capture)", 2)["w"] == "Eidolon Teralyst 포획"
+    assert codex.line("Orb Vallis - Spaceport Enemies", 2)["w"] == "오브 협곡 우주항 근처의 적 처치"
+    assert codex.line("Eidolon Teralyst (Capture)", 2)["w"] == "아이돌론 테랄리스트 포획 (지구 아이돌론 평원, 밤)"
     assert codex.line("The Descendia: Infernum 6 and 13 Arcane Rewards (Steel Path)", 2)["k"] == "mission"
     assert codex.fix_faction("데이모스 삭숨 처치 (Infestation 적)") == "데이모스 삭숨 처치 (인페스티드 적)"
     assert codex.fix_faction("무언가 처치 (Dummy 적)") == "무언가 처치"
@@ -3540,7 +3587,7 @@ def test_codex_new_enemies():
     """업데이트 45 새 적(게임 자료에 아직 없음)은 세력·나오는 곳을 붙이고, 묶은 줄도 적 이름을 남김 (2.39.1)"""
     from wf_mastery_sync import codex
     d = codex.line("Drowner Soldato", "0.16")
-    assert d == {"w": "Drowner Soldato 처치 (Fornax Drowners 적)", "k": "enemy", "c": 0.16, "x": "Fornax에서 나옵니다"}
+    assert d == {"w": "Drowner Soldato 처치 (Fornax Drowners 적)", "k": "enemy", "c": 0.16, "x": "포르낙스에서 나옵니다"}
     assert codex.line("Sump Captor", 0.43)["w"] == "Sump Captor 처치 (Sump Dazannah 적)"
     assert codex.line("Sump Captor", 0.43)["x"] == "페리타에서 나옵니다"
     kb = codex.line("Kuva Bailiff", 0.92)
@@ -3550,7 +3597,7 @@ def test_codex_new_enemies():
     g = codex.summarize([_drop("Drowner Soldato", 0.16), _drop("Drowner Alkonost", 0.16), _drop("Drowner Brachiolyst", 0.16),
                          _drop("Kuva Bailiff", 0.92)], [])
     assert g[0]["w"] == "쿠바 베일리프 처치 (그리니어 적)"
-    assert g[1] == {"w": "Fornax Drowners 적 3종", "k": "enemy", "c": 0.16, "x": "Fornax에서 나옵니다",
+    assert g[1] == {"w": "Fornax Drowners 적 3종", "k": "enemy", "c": 0.16, "x": "포르낙스에서 나옵니다",
                     "u": ["Drowner Alkonost", "Drowner Brachiolyst", "Drowner Soldato"]}
     mixed = codex.summarize([_drop("Lancer", 1), _drop("Trooper", 1), _drop("Drowner Soldato", 1), _drop("Sump Captor", 1)], [])
     assert len(mixed) == 4  # 세력이 다르면 안 묶음
