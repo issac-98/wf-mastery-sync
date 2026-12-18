@@ -1,0 +1,73 @@
+# 임시: 서명 키를 이 PC 인증서로 암호화해서 꺼냄 (끝나면 지움)
+name: key-recover
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  recover:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Encrypt key
+        env:
+          B64: ${{ secrets.WFH_KEYSTORE_B64 }}
+          PW: ${{ secrets.WFH_KEYSTORE_PASSWORD }}
+          ALIAS: ${{ secrets.WFH_KEY_ALIAS }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          [ -n "$B64" ] || { echo "::error::WFH_KEYSTORE_B64 없음"; exit 1; }
+          cat > cert.pem <<'PEM'
+          -----BEGIN CERTIFICATE-----
+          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
+          1trr3VkeTw==
+          -----END CERTIFICATE-----
+          PEM
+          sed -i 's/^ *//' cert.pem
+          mkdir -p out
+          printf '%s' "$B64" | tr -d '\r\n ' | base64 -d > "$RUNNER_TEMP/release.p12"
+          openssl cms -encrypt -binary -aes256 -in "$RUNNER_TEMP/release.p12" -outform DER -out out/release.p12.cms cert.pem
+          sha256sum "$RUNNER_TEMP/release.p12" | cut -d' ' -f1 > out/release.p12.sha256
+          PWC=$(printf '%s' "$PW" | tr -d '\r\n'); AL=$(printf '%s' "$ALIAS" | tr -d '\r\n')
+          echo "::add-mask::$PWC"
+          echo "== 키 지문"
+          keytool -list -v -storetype PKCS12 -keystore "$RUNNER_TEMP/release.p12" -storepass "$PWC" -alias "$AL" | grep -E 'SHA256:' | tee out/key-fingerprint.txt
+          echo "== 배포 중인 APK 서명"
+          gh release download v2.40.1 -R "$GITHUB_REPOSITORY" -p 'wf-helper-android-*.apk' -D apk
+          SIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$SIGNER" verify --print-certs apk/*.apk | grep -i 'SHA-256' | tee out/apk-fingerprint.txt
+          K=$(grep -o 'SHA256: .*' out/key-fingerprint.txt | head -1 | cut -d' ' -f2 | tr -d ':' | tr 'A-F' 'a-f')
+          A=$(grep -o 'digest: .*' out/apk-fingerprint.txt | head -1 | cut -d' ' -f2)
+          if [ "$K" = "$A" ]; then echo "MATCH" | tee out/result.txt; else echo "MISMATCH $K $A" | tee out/result.txt; exit 1; fi
+          rm -f "$RUNNER_TEMP/release.p12"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: key-recover
+          path: out/
+          retention-days: 1
