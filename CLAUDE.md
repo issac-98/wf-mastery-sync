@@ -45,7 +45,9 @@ python tools\build_dropnames.py <export-plus 폴더> <all.slim.json>  :: acq_ext
 python tools\build_worldko.py <export-plus 폴더> <WFCD json 폴더>  :: world.json 의 영어 이름(노드 행성·타우 노드·미션 종류·세력·소티 변형·물건) → 한국어 — build_world_data 뒤에 꼭, 그다음 build_mobile → world 함수 배포
 ```
 
-- 이 PC: 파이썬 3.12를 사용자 계정에 설치(winget, 2026-12-02), 가상환경 `.venv` (`.venv\Scripts\python.exe`). Node·JDK·안드로이드 SDK 없음.
+- 이 PC(2026-12-18 새 노트북으로 옮김, 사용자 폴더 `C:\Users\SPAEON-L1`, 프로젝트 `C:\Dev\wf-mastery-sync`): 파이썬 3.12(사용자 계정 설치),
+  가상환경 `.venv` (`.venv\Scripts\python.exe`, 12-18에 새로 만듦 — 테스트 93개 통과·exe 빌드 확인). Node·JDK·안드로이드 SDK 없음.
+  git 원격 `origin` = https://github.com/issac-98/wf-mastery-sync.git (새 PC에서 다시 연결), `gh`는 issac-98로 로그인.
   파이썬으로 한국어를 찍을 때 Bash에서는 `PYTHONIOENCODING=utf-8`.
 - 화면 확인: 휴대폰은 가짜 Supabase(진짜 서버로 안 보냄)를 넣은 작은 서버로 Browser 창에서 375×812로,
   PC는 `APPDATA`를 임시 폴더로 바꾸고 `python -m wf_mastery_sync serve --port 8766` (실제 설정·계정을 안 건드림, 주소의 `?t=` 토큰은 서버 출력에).
@@ -54,10 +56,10 @@ python tools\build_worldko.py <export-plus 폴더> <WFCD json 폴더>  :: world.
 - 테스트는 `tests/test_app.py` 한 파일. Supabase는 `FakeRest`(가짜 PostgREST)로 흉내 낸다. 새 RPC·필터를 쓰면 `FakeRest`도 같이 고친다.
   실제 SQL은 로컬 Postgres + PostgREST에 `setup.sql`을 올려 따로 확인해 왔다.
 - `.github/workflows/build.yml`: GitHub에서 exe를 빌드하는 수동 워크플로(Actions → Run workflow, 결과는 Artifacts).
-- Supabase CLI 3.5.0: `C:\Users\yysdi\tools\supabase\supabase.exe` (로그인 끝남). Edge Function 다시 배포:
-  `& 'C:\Users\yysdi\tools\supabase\supabase.exe' functions deploy <이름> --no-verify-jwt --use-api --remote=vqsbqnngvmjsprsnnowi --yes`
+- Supabase CLI 3.7.0: `C:\Users\SPAEON-L1\tools\supabase\supabase.exe` (2026-12-18 설치). Edge Function 다시 배포:
+  `& 'C:\Users\SPAEON-L1\tools\supabase\supabase.exe' functions deploy <이름> --no-verify-jwt --use-api --remote=vqsbqnngvmjsprsnnowi --yes`
   (이 앱에서는 서버를 바꾸는 명령에 `--yes`가 있어야 함, `--project-ref` 대신 `--remote=`). 함수: `market-price`·`world`·`profile`·`push`·`discord-build` 모두 공개.
-  이 앱의 도구가 `%LOCALAPPDATA%`에 쓴 파일은 사용자 터미널에서 안 보일 수 있음 → 도구 설치는 `C:\Users\yysdi\tools` 같은 곳에.
+  이 앱의 도구가 `%LOCALAPPDATA%`에 쓴 파일은 사용자 터미널에서 안 보일 수 있음 → 도구 설치는 `C:\Users\SPAEON-L1\tools` 같은 곳에.
 
 ## 새 버전 내는 순서
 
@@ -538,7 +540,9 @@ python tools\build_worldko.py <export-plus 폴더> <WFCD json 폴더>  :: world.
   **PC 릴리스를 새로 게시하면 APK도 새 릴리스로 옮기기** (받기 → `gh release upload <새 태그>` → `gh release delete-asset <예전 태그> <apk> --yes`) — 안 그러면 1.2.0 이하 앱에 업데이트 안내가 안 뜸.
 - **빌드**: `.github/workflows/android.yml` (android/ 를 바꿔 push 하면 자동, 또는 `gh workflow run android.yml -f release_tag=<태그>`로 릴리스에 첨부).
   서명 키 Secrets: `WFH_KEYSTORE_B64`·`WFH_KEYSTORE_PASSWORD`·`WFH_KEY_ALIAS`(wfhelper)·`WFH_KEY_PASSWORD`.
-  **키 원본은 이 PC `%USERPROFILE%\wf-helper-signing\` (p12 + password.txt), 사용자가 따로 백업함. 잃어버리면 친구들이 앱을 지우고 새로 깔아야 함.**
+  **키 원본은 이 PC `%USERPROFILE%\wf-helper-signing\` (`wf-helper-release.p12` + password.txt). 잃어버리면 친구들이 앱을 지우고 새로 깔아야 함.**
+  노트북을 옮길 때 백업에서 p12만 빠져서, 2026-12-18 Secrets `WFH_KEYSTORE_B64`를 임시 워크플로로 암호화해 꺼내 되살림
+  (지문 `A5:EC:87:9B…7F:68:56` = 배포 중인 APK 서명과 같음 확인). **PC를 옮길 때는 이 폴더를 따로 챙길 것.**
   Secrets를 다시 넣을 때는 Bash에서 (PowerShell 파이프는 글자를 바꿔서 base64가 깨짐).
 - 이 PC에는 JDK·안드로이드 SDK가 없다. 빌드·확인은 GitHub Actions에서 (`gh`는 issac-98로 로그인돼 있음).
 
