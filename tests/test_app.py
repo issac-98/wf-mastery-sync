@@ -3738,6 +3738,37 @@ def test_codex_rules_same_pc_phone():
 
 
 # ---------------------------------------------------------------- 성유물 추천 · 강철의 길 상점 (2.35.0)
+def test_relic_reports_20261227():
+    """12-27 신고 2건: 그림과 겹쳐 깨진 '하이드로이드'가 라이노로, 표에 없던 '라우타 프라임'이 바자로 나오던 것"""
+    from PIL import Image, ImageDraw
+    from wf_mastery_sync import ocr, relic
+    p, s = relic.match("라우타 프라임 리시버")
+    assert (p["en"], p["ducats"], p["slug"], p["key"], s) == ("Rauta Prime Receiver", 100, "rauta_prime_receiver", "rauta prime", 1.0)
+    assert {"Kullervo Prime Systems Blueprint", "Vitrica Prime Handle"} <= {x["en"] for x in relic.table()}
+    # 깨진 글자는 '모르는 글자'로 두고 여러 번 읽은 것을 모아 고름, 앞 이름이 없는 읽기는 뺌
+    reads = ["-프라임 새시 설계도", "하이트 -프라임 새시 설계도", "하이브創但 프라임 새시 설계도", "하이드對e 프라임 새시 설계도",
+             "새시 설계도", "하이드남℃但 프라임 새시 설계도"]
+    assert relic.vote(reads)[0]["ko"] == "하이드로이드 프라임 섀시 설계도"
+    assert relic.vote(["-프라임 새시 설계도", "새시 설계도"]) == (None, 0.0)
+    # 표에 없는 새 프라임은 뒷부분만 맞으므로 '읽기 불확실'
+    baza = next(x for x in relic.table() if x["en"] == "Baza Prime Receiver")
+    assert not relic.head_sure("라우타 프라임 리시버", baza) and relic.head_sure("바자 프라임 리시버", baza)
+    assert relic.head_sure("포르마 설계도", relic.match("포르마 설계도")[0])
+    # 첫 낱말을 놓쳐 가운데가 치우친 카드 → 잘 읽힌 카드 간격으로 제자리
+    cards = [{"x": 795, "score": 1.0}, {"x": 1117, "score": 0.9}, {"x": 1480, "score": 0.85}, {"x": 1763, "score": 1.0}]
+    x, pitch = relic._place(cards[2], cards, 28)
+    assert abs(x - 1440) < 2 and abs(pitch - 322.7) < 1
+    assert relic._place({"x": 960, "score": 0.9}, [{"x": 960, "score": 0.9}], 20) == (960, 220)
+    # 글자색을 배워 그 색만 남기기 (UI 색은 사람마다 다름)
+    im = Image.new("RGB", (60, 30), (20, 40, 80))
+    d = ImageDraw.Draw(im)
+    d.rectangle([5, 5, 25, 9], fill=(120, 165, 210))
+    d.rectangle([40, 5, 55, 25], fill=(230, 210, 90))  # 밝은 그림
+    ink = ocr.ink_color(im, [{"x": 3, "y": 3, "w": 25, "h": 12}])
+    t = ocr.tint(im, ink)
+    assert ink == (120, 165, 210) and t.getpixel((10, 7)) == (255, 255, 255) and t.getpixel((45, 10)) == (0, 0, 0)
+
+
 _RP_RELICS = {"errors": [], "relics": {
     "Axi": {"V10": {"vaulted": False, "rare1": "Venka Prime Gauntlet", "uncommon1": "Valkyr Prime Systems", "uncommon2": "Forma Blueprint",
                     "common1": "Cernos Prime String", "common2": "Hikou Prime Stars", "common3": "Lex Prime Receiver"}},

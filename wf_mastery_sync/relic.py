@@ -32,6 +32,9 @@ _LOOK = str.maketrans({"人": "ㅅ", "入": "ㅅ", "一": "ㅡ", "工": "ㅗ", "
 _MIX = str.maketrans({"O": "ㅇ", "0": "ㅇ", "o": "ㅇ", "H": "ㅐ"})
 
 
+_HANGUL = re.compile(r"[ㄱ-ㅣ]")
+
+
 def _norm(s: str) -> str:
     s = (s or "").translate(_LOOK)
     if re.search(r"[가-힣]", s):
@@ -122,6 +125,82 @@ def match(text: str) -> tuple[dict | None, float]:
         if s > bs or (s == bs and best is not None and len(n) > max(len(x) for x in best["n"])):
             best, bs = table()[i], s
     return best, round(bs, 3)
+
+
+def _holes(text: str) -> str:
+    """읽은 글자 → 자모, 못 알아본 글자(한자·기호·영문 조각)는 '?' 하나로 (버리지 않고 '모르는 글자'로 둠)"""
+    out = ""
+    for ch in _jamo((text or "").translate(_LOOK)):
+        if "ㄱ" <= ch <= "ㅣ":
+            out += ch
+        elif not ch.isspace() and not out.endswith("?"):
+            out += "?"
+    return out
+
+
+def _cost(text: str, name: str) -> float:
+    """읽은 글자(_holes)를 이름(자모)으로 고치는 값 — '?' 는 이름의 몇 글자든 싸게 대신한다 (0 = 똑같음)"""
+    prev = [float(j) for j in range(len(name) + 1)]
+    for a in text:
+        hole = a == "?"
+        cur = [prev[0] + (0.5 if hole else 1.0)]
+        for j, b in enumerate(name, 1):
+            if hole:
+                cur.append(min(prev[j] + 0.5, prev[j - 1] + 0.3, cur[j - 1] + 0.3))
+            else:
+                cur.append(min(prev[j] + 1.0, prev[j - 1] + (a != b), cur[j - 1] + 1.0))
+        prev = cur
+    return prev[-1]
+
+
+_PRIME = _jamo("프라임")
+
+
+def _has_head(h: str) -> bool:
+    """앞 이름 + '프라임'이 다 있는 읽기인지 ('-프라임 새시 설계도'·'새시 설계도'만 읽힌 것은 어느 워프레임인지 모름)"""
+    n = len(_PRIME)
+    return any(SequenceMatcher(None, h[i:i + n], _PRIME).ratio() >= 0.75 for i in range(3, len(h) - n + 1))
+
+
+def vote(texts: list[str]) -> tuple[dict | None, float]:
+    """같은 카드를 여러 번 읽은 글자들 → (모두에 가장 잘 맞는 부품, 점수). 앞 이름을 통째로 놓친 읽기는 뺀다."""
+    reads = []
+    for t in dict.fromkeys(texts):
+        h = _holes(t)
+        if _has_head(h):
+            reads.append((t, h))
+    if not reads:
+        return None, 0.0
+    idx, flat = _index()
+    cand: set[int] = set()
+    for t, _ in reads:
+        hits: dict[int, int] = {}
+        for g in _grams(_key(t)):
+            for j in idx.get(g, ()):
+                hits[j] = hits.get(j, 0) + 1
+        cand.update(sorted(hits, key=hits.get, reverse=True)[:40])
+    best, bc = None, 0.0
+    for j in sorted(cand):
+        i, n = flat[j]
+        if not _HANGUL.search(n):
+            continue
+        c = sum(_cost(h, n) for _, h in reads) / len(n) ** 0.5
+        if best is None or c < bc:
+            best, bc = (i, n), c
+    if best is None:
+        return None, 0.0
+    return table()[best[0]], round(max(score(_key(t), best[1]) for t, _ in reads), 3)
+
+
+def head_sure(text: str, part: dict | None) -> bool:
+    """앞 이름(프라임 앞)까지 맞는지 — '라우타 프라임 리시버'가 '바자 프라임 리시버'에 뒷부분만 맞은 것 가려내기 (표에 없는 새 프라임)"""
+    ko = (part or {}).get("ko") or ""
+    if " 프라임" not in ko or not re.search(r"[가-힣]", text or ""):
+        return True
+    head = _key(ko.split(" 프라임")[0])
+    got = _key(text)[:len(head) + 2]
+    m = sum(b.size for b in SequenceMatcher(None, head, got, autojunk=False).get_matching_blocks())
+    return m / len(head) >= 0.75
 
 
 @lru_cache(maxsize=4096)
@@ -272,13 +351,16 @@ def read(img=None) -> dict:
         cards = parse_screen(lines, w, h)
         if _found(cards) > _found(best):
             best, used = cards, lines
-    again = []
+    good = [c for c in best if c["score"] >= 0.97]
+    if len(good) < len(best):
+        inside = [x for ln in used for x in (ln.get("words") or [])
+                  if any(c["box"][0] - 2 <= x["x"] <= c["box"][2] and c["box"][1] - 2 <= x["y"] <= c["box"][3] for c in good or best)]
+        ink = ocr.ink_color(img, inside)
+        for c, r in [(c, _reread(img, c, best, ink)) for c in best if c["score"] < 0.97]:
+            if r:
+                c.update(r, again=True)
     for c in best:
-        if c["score"] < 0.97:
-            again.append(_reread(img, c, best))
-    for c, r in zip([c for c in best if c["score"] < 0.97], again):
-        if r and r["score"] > c["score"]:
-            c.update(part=r["part"], score=r["score"], text=r["text"], again=True)
+        c["sure"] = c["score"] >= 0.85 and head_sure(c["text"], c["part"])
     try:
         d = ocr.debug_dir()
         small = img.copy()
@@ -292,29 +374,66 @@ def read(img=None) -> dict:
     return {"ok": bool(best), "cards": best, "lineCount": len(used), "size": [w, h]}
 
 
-def _reread(img, c: dict, cards: list[dict]) -> dict | None:
-    """덜 맞은 카드는 그 카드 이름 자리만 잘라 크게 다시 읽기 (짧은 낱말 '웜'·두 번째 줄을 통째로 놓치는 일이 있음)"""
-    lh = c.get("lh") or 20
-    xs = sorted(x["x"] for x in cards)
-    pitch = min((b - a for a, b in zip(xs, xs[1:])), default=0) or lh * 11  # 카드 사이 (1장이면 글자 높이로 짐작)
-    x0, y0, x1, y1 = c["box"]
-    box = (min(x0, c["x"] - pitch * 0.48), y0 - lh * 1.6, max(x1, c["x"] + pitch * 0.48), y1 + lh * 2.2)
-    reads = []
-    for sc in (4.0, 2.5):  # 크기에 따라 읽는 낱말이 달라짐 (3배에선 '웜'을 놓친 적 있음)
-        try:
-            reads += ocr.read_box(img, box, scale=sc, both=True)
-        except ocr.OcrError:
-            return None
-    best = None
-    for lines in reads:
-        ws = [w for ln in lines for w in (ln.get("words") or []) if _word_ok(w["text"])]
-        ws = name_rows(ws)
-        if not ws:
+def _with_broken(ws: list[dict], lines: list[dict]) -> list[dict]:
+    """이름 줄에 나란히 있는 깨진 낱말도 넣기 ('하이드남℃但 프라임') — 앞부분은 맞게 읽혀서 어느 이름인지 고를 때 쓴다"""
+    out = list(ws)
+    for w in (w for ln in lines for w in (ln.get("words") or [])):
+        if any(w is x for x in ws) or not re.search(r"[가-힣]", w["text"]):
             continue
-        t = _text(ws)
-        p, s = match(t)
-        if p and s >= MIN_SCORE and (best is None or s > best["score"]):
-            best = {"part": p, "score": s, "text": t}
+        mid = w["y"] + w["h"] / 2
+        if any(abs(mid - (x["y"] + x["h"] / 2)) < x["h"] * 0.5 and w["h"] < x["h"] * 2 for x in ws):
+            out.append(w)
+    return out
+
+
+def _place(c: dict, cards: list[dict], lh: float) -> tuple[float, float]:
+    """(카드 가운데 x, 카드 사이) — 첫 낱말을 놓친 카드는 읽은 글자의 가운데가 한쪽으로 치우쳐서, 잘 읽힌 카드에서 간격만큼 센 자리로 맞춘다"""
+    xs = sorted(x["x"] for x in cards)
+    gaps = sorted(b - a for a, b in zip(xs, xs[1:]))
+    if not gaps:
+        return c["x"], lh * 11  # 1장이면 글자 높이로 짐작
+    pitch = gaps[len(gaps) // 2]
+    good = [x["x"] for x in cards if x["score"] >= 0.97]
+    if len(good) > 1:
+        d = max(good) - min(good)
+        pitch = d / max(1, round(d / pitch))
+    if good:
+        g = min(good, key=lambda x: abs(x - c["x"]))
+        return g + round((c["x"] - g) / pitch) * pitch, pitch
+    return c["x"], pitch
+
+
+def _reread(img, c: dict, cards: list[dict], ink=None) -> dict | None:
+    """덜 맞은 카드는 그 카드 이름 자리만 잘라 크게 다시 읽기 (짧은 낱말 '웜'·두 번째 줄을 통째로 놓치는 일이 있음).
+    딱 맞게 읽힌 것이 없으면 글자색만 남긴 그림으로도 읽고, 읽은 것을 모두 모아 고른다(vote)."""
+    lh = c.get("lh") or 20
+    cx, pitch = _place(c, cards, lh)
+    x0, y0, x1, y1 = c["box"]
+    box = (min(x0, cx - pitch * 0.48), y0 - lh * 1.6, max(x1, cx + pitch * 0.48), y1 + lh * 2.2)
+    best = {"part": c["part"], "score": c["score"], "text": c["text"]}
+    texts = [c["text"]]
+    for color in (None, ink) if ink else (None,):
+        for sc in (4.0, 2.5):  # 크기에 따라 읽는 낱말이 달라짐 (3배에선 '웜'을 놓친 적 있음)
+            try:
+                reads = ocr.read_box(img, box, scale=sc, both=True, ink=color)
+            except ocr.OcrError:
+                return None
+            for lines in reads:
+                ws = name_rows([w for ln in lines for w in (ln.get("words") or []) if _word_ok(w["text"])])
+                if not ws:
+                    continue
+                t = _text(ws)
+                texts.append(_text(_with_broken(ws, lines)))
+                p, s = match(t)
+                if p and s > best["score"]:
+                    best = {"part": p, "score": s, "text": t}
+        if best["score"] >= 0.97:
+            return best
+    p, s = vote(texts)
+    if p and s >= MIN_SCORE and p is not best["part"]:
+        near = max(texts, key=lambda t: score(_key(t), _key(p["ko"])))
+        best = {"part": p, "score": s, "text": near}
+    best["reads"] = texts  # 신고 기록(last_ocr.json)에 남김
     return best
 
 
@@ -322,7 +441,7 @@ def card_view(c: dict, price: dict | None, need: dict | None) -> dict:
     p = c["part"] or {}
     return {"ko": p.get("ko", ""), "en": p.get("en", ""), "ducats": p.get("ducats", 0), "slug": p.get("slug", ""),
             "sell": (price or {}).get("sell"), "buy": (price or {}).get("buy"), "score": c["score"], "text": c["text"],
-            "need": need}
+            "sure": c.get("sure", c["score"] >= 0.85), "need": need}
 
 
 def best_pick(cards: list[dict]) -> int | None:

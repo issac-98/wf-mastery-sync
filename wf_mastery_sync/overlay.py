@@ -274,7 +274,7 @@ class RelicOverlay(Overlay):
                                "done": ("마스터 완료", "#4cc286")}.get(m, ("", DIM))
                     if txt:
                         self._label(col, txt, fg=fg, font=self.f_small).pack(anchor="w")
-                if (c.get("score") or 0) < 0.85:  # 이름 일부만 읽힘
+                if not c.get("sure", True):  # 이름 일부만 읽힘 · 표에 없는 새 프라임일 수 있음
                     self._label(col, "읽기 불확실 (틀리면 신고)", fg="#f0a24a", font=self.f_small).pack(anchor="w")
                 if best:
                     self._label(col, "★ 시세 가장 높음", fg="#e2b35a", font=self.f_small).pack(anchor="w", pady=(2, 0))

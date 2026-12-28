@@ -140,15 +140,37 @@ def enhance(img):
     return ImageOps.autocontrast(gray, cutoff=1).convert("RGB")
 
 
-def read_box(img, box, scale: float = 2.0, both: bool = True) -> list[list[dict]]:
-    """찍어 둔 화면의 한 영역만 크게 키워서 다시 읽는다 → [밝게 한 쪽 줄, 원본 줄] (원래 화면 좌표)"""
+def ink_color(img, words: list[dict]) -> tuple[int, int, int] | None:
+    """잘 읽힌 낱말들의 글자색 (게임 UI 색은 사람마다 다르게 고를 수 있어서 화면에서 배운다)"""
+    got = []
+    for w in words:
+        c = img.crop((int(w["x"]), int(w["y"]), int(w["x"] + w["w"]) + 1, int(w["y"] + w["h"]) + 1)).convert("RGB")
+        raw = c.tobytes()
+        px = sorted(zip(raw[0::3], raw[1::3], raw[2::3]), key=max, reverse=True)
+        top = px[:max(5, len(px) // 12)]  # 낱말 칸에서 가장 밝은 점들 = 글자 획
+        got.append([sorted(p[i] for p in top)[len(top) // 2] for i in range(3)])
+    return tuple(sorted(g[i] for g in got)[len(got) // 2] for i in range(3)) if got else None
+
+
+def tint(img, color: tuple[int, int, int], k: float = 3.0):
+    """글자색에 가까운 점만 밝게 남긴다 (글자 뒤에 밝은 그림이 있을 때 그림을 지움)"""
+    from PIL import Image, ImageChops
+    r, g, b = ImageChops.difference(img.convert("RGB"), Image.new("RGB", img.size, tuple(color))).split()
+    far = ImageChops.lighter(ImageChops.lighter(r, g), b)
+    return far.point([max(0, int(255 - v * k)) for v in range(256)]).convert("RGB")
+
+
+def read_box(img, box, scale: float = 2.0, both: bool = True, ink=None) -> list[list[dict]]:
+    """찍어 둔 화면의 한 영역만 크게 키워서 다시 읽는다 → [밝게 한 쪽 줄, 원본 줄] (원래 화면 좌표)
+    ink = 글자색: 그 색만 남긴 그림 두 가지(약하게·세게)로 읽는다"""
     x0, y0 = max(0, int(box[0])), max(0, int(box[1]))
     x1, y1 = min(img.width, int(round(box[2]))), min(img.height, int(round(box[3])))
     if x1 - x0 < 40 or y1 - y0 < 30:
         return []
     crop = img.crop((x0, y0, x1, y1))
     out = []
-    for src in ([enhance(crop), crop] if both else [enhance(crop)]):
+    srcs = [tint(crop, ink, 2.5), tint(crop, ink, 3.0)] if ink else [enhance(crop), crop] if both else [enhance(crop)]
+    for src in srcs:
         lines = recognize(src, scale)
         for ln in lines:
             ln["x"] += x0

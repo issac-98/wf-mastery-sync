@@ -13,7 +13,7 @@
   PC와 같은 비밀번호(또는 게임 닉네임)로 연결해 컬렉션·체크·도감·월드·커뮤니티·알림을 쓴다 (숙제는 2.32.0부터 PC만). 빌드 도구 없음(순수 HTML/JS/CSS).
 - **안드로이드 앱**: `android/` (휴대폰 웹앱을 감싼 WebView 앱, 버전은 따로 — 아래 '안드로이드 앱').
 - **디스코드 봇 '스토커'**: Edge Function `discord-build` (`/빌드`·`/다운로드`·`/월드`) — 아래 '디스코드 봇'.
-- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.40.1), Supabase 설정 **v21** (`supabase/setup.sql` 맨 위),
+- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.40.2), Supabase 설정 **v21** (`supabase/setup.sql` 맨 위),
   안드로이드 1.8.0.
 - UI·주석·커밋 설명은 한국어. 화면 문구는 "~입니다·~됩니다"(2.18.0부터, 사용자가 "~해요"는 AI 같다고 함), 부탁은 "~해 주세요"·"~하세요" 그대로.
   디스코드 봇 `/다운로드` 맨 아래 줄 "문제나 버그가 있으면 양윤석한테 카톡하셈"은 사용자가 정한 문구라 그대로. 컴퓨터를 잘 모르는 친구도 쓰게 선택지는 적게.
@@ -27,7 +27,7 @@ build_exe.bat
 
 :: 따로 할 때
 python -m pip install -r requirements.txt pyinstaller pytest
-python -m pytest -q tests                 :: 전부 통과해야 함 (지금 93개)
+python -m pytest -q tests                 :: 전부 통과해야 함 (지금 94개)
 python -m PyInstaller --noconfirm --clean wf-mastery-sync.spec
 python tools\make_release.py              :: release\wf-mastery-sync-v<버전>-windows.zip + SHA256SUMS.txt
 python tools\build_mobile.py              :: docs\data\*.json (휴대폰용 고정 데이터) — 버전 올릴 때마다
@@ -318,7 +318,7 @@ python tools\build_worldko.py <export-plus 폴더> <WFCD json 폴더>  :: world.
     시세 = 마켓 `/top` 판매 최저가(`market.prices_by_slug`, 10분 기억), 두캇·마스터(`server.relic_need`). 가장 비싼 카드에 테두리·★, 덜 맞은 카드는 '읽기 불확실'.
     [신고] = 찍은 화면·`last_ocr.json`(kind relic, 읽은 글자 전부)·카드마다 읽은 글자 → 버그 신고 (잘못 읽은 경우는 `_LOOK`·`BAND`를 고쳐 다음 버전에).
     확인: 가짜 화면 600개 다 맞음, 실제 윈도우 OCR 로 그린 화면 80개 중 78개(1600×900~3440×1440, 놓친 2개는 그림 글꼴의 '힐트'를 OCR 이 못 읽음).
-    **실제 게임 화면으로는 아직 확인 안 함** — 친구 신고로 고쳐 갈 것. EE.log 로 자동 읽기는 안 함(트리거 줄을 확인 못 함).
+    실제 게임 화면은 12-27 신고 2건으로 처음 확인(2.40.2) — 계속 신고로 고쳐 갈 것. EE.log 로 자동 읽기는 안 함(트리거 줄을 확인 못 함).
 
 - 2.30.1 (설정 변경 없음) 다음 MR까지 '새로 얻을 것 (쉬운 순)' 단계를 부품까지 보고 다시 정함 (사용자: 설계도만 보고 워프레임이 다 쉬움으로 들어감):
   `mxp.ease(how_to_get 결과 dict, 열쇠)` — 설계도와 부품마다 가장 쉬운 곳(`src_level`), 그중 가장 어려운 것이 단계.
@@ -498,6 +498,15 @@ python tools\build_worldko.py <export-plus 폴더> <WFCD json 폴더>  :: world.
     집정관·사가스 럭 장군·소티 변형 이름 8개와 설명 30개(공식 문구가 없어서 뜻으로)·물건 이름(성유물 '빛나는 네오 V4 성유물', 설계도·부품 3,555개 — 칼리반 섀시 등).
     **build_world_data 로 world.json 을 새로 만들면 이것도 다시 돌릴 것.** world.json 864KB 는 PC·함수만 씀(휴대폰은 안 받음).
   - `build_mod_data.py`가 예전 mods.json 에 있다가 새 목록에서 빠진 줄(나이트웨이브 증강 4개)을 남김. WFCD 1.1276.61: 코스틱 모드 7개 새 이름.
+
+- 2.40.2 (설정 변경 없음, PC만) 성유물 보상 읽기 신고 2건(2026-12-27, 2560×1440):
+  - 라우타 프라임이 바자로: 글자는 맞게 읽었고 `relics.json`에 업데이트 45 프라임이 없었음 → WFCD 1.1276.74 + export-plus 0.6.15(npm)로 다시 만듦
+    (라우타 = 영문 Rauta, 쿨레르보·비트리카까지 11개, 마켓의 프라임 부품과 모두 맞음). **새 프라임이 나오면 build_relics 를 꼭.**
+  - 하이드로이드가 라이노로: 두 줄 이름의 첫 줄이 밝은 그림과 겹쳐 깨짐 → 잘 읽힌 낱말에서 글자색을 배워(`ocr.ink_color`) 그 색만 남기고(`ocr.tint`) 다시 읽기,
+    깨진 글자는 '?'로 두고 여러 번 읽은 것을 모아 고르기(`relic.vote`), 첫 낱말을 놓친 카드 자리 맞추기(`_place`). 읽은 것들은 last_ocr.json 카드의 `reads`.
+  - 앞 이름이 안 맞으면 '읽기 불확실'(`head_sure` → 카드 `sure`) — 표에 없는 새 프라임도 걸림.
+  - 확인: 신고 화면(1600 폭으로 줄인 사진을 다시 키운 것) 4개 해상도에서 8장씩 다 맞음, 그림을 겹친 어려운 합성 카드 83장 중 44 → 61장,
+    경고 없이 틀린 것 18 → 1장.
 
 - 설정 v21 (프로그램 버전과 따로, SQL Editor 에서 한 번 실행) 관리자 '사람 관리'에 글·댓글이 없는 친구도: `wf_list_people`이 친구 통계 자리
   (`wf_collections` 이름 · `user_data` snapshot 이름)도 읽고, `_wf_key_of`(태그·관리자 지정 대상 찾기)도 같이 — 그래서 `language plpgsql`로 바꿈
