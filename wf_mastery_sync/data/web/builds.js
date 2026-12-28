@@ -431,7 +431,8 @@
   function tags(p, newNotice = false) {  // 안 읽은 공지는 '새 공지' 하나만
     return `${p.pinned && !newNotice ? `<span class="tag pin">공지</span>` : ""}<span class="tag b-${p.board}">${BOARD_KO[p.board] || ""}</span>`
       + (p.board === "qna" ? (p.solved ? `<span class="tag solved">해결됨</span>` : `<span class="tag open">답변 대기</span>`) : "")
-      + (p.board === "give" ? (p.solved ? `<span class="tag done">나눔 완료</span>` : `<span class="tag open">나눔 중</span>`) : "");
+      + (p.board === "give" ? (p.solved ? `<span class="tag done">나눔 완료</span>` : `<span class="tag open">나눔 중</span>`) : "")
+      + (p.board === "bug" ? (p.solved ? `<span class="tag solved">해결됨</span>` : `<span class="tag open">처리 전</span>`) : "");  // 설정 v22
   }
 
   function cardHtml(p) {
@@ -609,6 +610,7 @@
         ${p.link ? `<button type="button" class="btn small ghost" data-act="link">참고 링크 열기</button>` : ""}
         ${qnaOwner ? `<button type="button" class="btn small" data-act="solve">${p.solved ? "해결 안 됨으로" : "해결됨으로 표시"}</button>` : ""}
         ${p.board === "give" && (p.mine || admin) ? `<button type="button" class="btn small" data-act="solve">${p.solved ? "다시 나눔 중으로" : "나눔 완료로 표시"}</button>` : ""}
+        ${p.board === "bug" && (p.mine || admin) ? `<button type="button" class="btn small" data-act="solve">${p.solved ? "처리 전으로" : "해결됨으로 표시"}</button>` : ""}
         <span class="spacer"></span>
         ${admin ? `<button type="button" class="btn small" data-act="pin">${p.pinned ? "공지 해제" : "공지로 고정"}</button>` : ""}
         ${p.mine || admin ? `<button type="button" class="btn small" data-act="edit">수정</button>` : ""}

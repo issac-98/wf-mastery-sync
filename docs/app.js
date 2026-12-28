@@ -2315,7 +2315,8 @@
   function tagsOf(p, newNotice = false) {  // 안 읽은 공지는 '새 공지' 하나만
     return `${p.pinned && !newNotice ? `<span class="tag pin">공지</span>` : ""}<span class="tag b-${esc(p.board)}">${BOARD_KO[p.board] || ""}</span>`
       + (p.board === "qna" ? (p.solved ? `<span class="tag ok">해결됨</span>` : `<span class="tag open">답변 대기</span>`) : "")
-      + (p.board === "give" ? (p.solved ? `<span class="tag done">나눔 완료</span>` : `<span class="tag open">나눔 중</span>`) : "");
+      + (p.board === "give" ? (p.solved ? `<span class="tag done">나눔 완료</span>` : `<span class="tag open">나눔 중</span>`) : "")
+      + (p.board === "bug" ? (p.solved ? `<span class="tag ok">해결됨</span>` : `<span class="tag open">처리 전</span>`) : "");  // 설정 v22
   }
   // 이름 옆 태그 (관리자가 붙임, 설정 v14) — author_id → {tag, color}, 5분 기억. v14 전 서버면 없음
   let TAGS = {}, tagsAt = 0;
@@ -2436,8 +2437,8 @@
   function renderPost(md) {
     const { post: p, comments, files, edits = [] } = C.cur;
     const canDel = p.mine || C.admin;
-    const owner = (p.board === "qna" || p.board === "give") && (p.mine || C.admin);
-    const solveText = p.board === "give" ? (p.solved ? "다시 나눔 중으로" : "나눔 완료로") : p.solved ? "해결 안 됨으로" : "해결됨으로";
+    const owner = ["qna", "give", "bug"].includes(p.board) && (p.mine || C.admin);
+    const solveText = p.board === "give" ? (p.solved ? "다시 나눔 중으로" : "나눔 완료로") : p.solved ? (p.board === "bug" ? "처리 전으로" : "해결 안 됨으로") : "해결됨으로";
     const when = (iso) => new Date(iso).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
     const history = edits.length ? `<details class="p-edits"${edits.some((e) => e.by_admin) ? " open" : ""}><summary>수정 기록 ${edits.length}</summary>
       <ul>${edits.slice().reverse().map((e) => `<li><time>${esc(when(e.created_at))}</time>
@@ -2662,6 +2663,8 @@
       }
       if (act === "solve") {
         await rpc("wf_set_solved", { p_id: p.id, p_secret: LOGIN.secret, p_on: !p.solved, p_comment_id: null });
+        const lp = C.posts.find((x) => x.id === p.id);
+        if (lp) { lp.solved = !p.solved; renderPosts(); }  // 뒤쪽 목록 표시도 같이
         return openPost(p.id);
       }
       const cid = btn.closest("[data-cmt]")?.dataset.cmt;

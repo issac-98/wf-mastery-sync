@@ -1,5 +1,5 @@
 -- =====================================================================
--- 워프레임 도우미: 커뮤니티 (빌드 · 질문·답변 · 공략·팁 · 버그 신고) + 댓글 + 추천 + 관리자 + 내 체크 저장 + 휴대폰(월드·커뮤니티) + 글 수정 기록 + 동반자·아크 빌드 + 닉네임 로그인 + 나눔 게시판 + 관리자 지정·이름 태그 + 건의함·자유게시판 + 휴대폰 알림(웹 푸시) + 같이 쓰는 빌드 + 대댓글 + 컬렉션 통계(모두 보기) + 관리자 사람 목록에 친구 통계 사람     [설정 v21]
+-- 워프레임 도우미: 커뮤니티 (빌드 · 질문·답변 · 공략·팁 · 버그 신고) + 댓글 + 추천 + 관리자 + 내 체크 저장 + 휴대폰(월드·커뮤니티) + 글 수정 기록 + 동반자·아크 빌드 + 닉네임 로그인 + 나눔 게시판 + 관리자 지정·이름 태그 + 건의함·자유게시판 + 휴대폰 알림(웹 푸시) + 같이 쓰는 빌드 + 대댓글 + 컬렉션 통계(모두 보기) + 관리자 사람 목록에 친구 통계 사람 + 버그 신고 해결 표시     [설정 v22]
 -- Supabase → SQL Editor → New query → 이 파일 내용을 전부 붙여 넣기 → Run
 -- 여러 번 실행해도 괜찮습니다. 예전(v1) 빌드·댓글·추천이 있으면 새 표로 옮겨 줍니다.
 --
@@ -814,10 +814,10 @@ begin
   if b.author_key <> k and not public._wf_is_admin(k) then
     raise exception '글을 쓴 사람만 할 수 있습니다' using errcode = 'P0001';
   end if;
-  if b.board not in ('qna', 'give') then  -- v13: 나눔 글은 '나눔 완료' (답 채택은 없음)
-    raise exception '질문·나눔 글에서만 할 수 있습니다' using errcode = 'P0001';
+  if b.board not in ('qna', 'give', 'bug') then  -- v13: 나눔 글은 '나눔 완료', v22: 버그 신고 글은 '해결됨' (둘 다 답 채택은 없음)
+    raise exception '질문·나눔·버그 신고 글에서만 할 수 있습니다' using errcode = 'P0001';
   end if;
-  if b.board = 'give' then
+  if b.board <> 'qna' then
     p_comment_id := null;
   end if;
   update public.post_comments set accepted = false where post_id = p_id and accepted;

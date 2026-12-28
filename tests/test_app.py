@@ -981,7 +981,16 @@ def test_community_notify():
             # 버그 신고는 관리자에게만
             bug = friend_post("bug", "[신고] 읽기가 이상합니다")
             assert n.poll(force=True)["count"] == 0
+            try:
+                share.set_solved(bug, True)
+                raise AssertionError("남의 신고는 관리자만 해결로 (v22)")
+            except share.ShareError:
+                pass
             fake.admins.add(fake.key(share._identity()["secret"]))
+            share.set_solved(bug, True)
+            assert share.get_post(bug)["post"]["solved"] is True
+            share.set_solved(bug, False)
+            assert share.get_post(bug)["post"]["solved"] is False
             share._admin_cache.update(at=0.0)
             st = n.poll(force=True)
             assert st["admin"] and st["bugs"] == [bug] and pops[-1][0] == "새 버그 신고"
@@ -1653,8 +1662,8 @@ class FakeRest:
         if name == "wf_set_solved":
             if p["author_key"] != k and not admin:
                 raise share.ShareError("글을 쓴 사람만 할 수 있습니다")
-            if p["board"] not in ("qna", "give"):
-                raise share.ShareError("질문·나눔 글에서만 할 수 있습니다")
+            if p["board"] not in ("qna", "give", "bug"):  # setup.sql v22: 버그 신고도
+                raise share.ShareError("질문·나눔·버그 신고 글에서만 할 수 있습니다")
             for c in self.comments:
                 if c["post_id"] == p["id"]:
                     c["accepted"] = c["id"] == a.get("p_comment_id") and a["p_on"]
