@@ -25,6 +25,7 @@ TOP_SKIP = 0.12        # 화면 맨 위 (제목·구성 탭)는 뺀다
 LEFT_SKIP = 0.25       # 왼쪽 능력치 칸은 뺀다
 WAIT_SECONDS = 120     # F9를 기다리는 시간
 ZOOM = 2.0             # 장착 칸을 다시 읽을 때 키우는 배율
+BAND_WIDTH = 3200      # 장착 칸을 위·가운데·아래로 나눠 읽을 때의 화면 폭 (한 번에 읽으면 한 줄을 통째로 놓칠 때가 있음)
 
 _N = re.compile(r"[\s·:()\[\]<>.,'\"\-_/0-9+%~|`!?;=*#@&^$•・∙「」『』〔〕\u3000-\u303f\u4e00-\u9fff\uf900-\ufaff]")  # 한자 = 글자 깨짐
 _ANCHOR = re.compile(r"모두\s*표시|검색|show\s*all|search", re.I)
@@ -322,6 +323,16 @@ def parse(lines: list[dict] | list[list[dict]], width: int, height: int, groups:
                      "slot": item["slot"]} if item else None}
 
 
+def read_equip(img, box) -> list[list[dict]]:
+    """장착 칸만 다시 읽기: 통째로 한 번 + 반 높이씩 겹치는 세 띠 (띠끼리 겹쳐서 카드가 잘려도 다른 띠에 온전히 들어감)"""
+    sets = ocr.read_box(img, box, ZOOM)
+    h = box[3] - box[1]
+    for i in range(3):
+        y = box[1] + h * i / 4
+        sets += ocr.read_box(img, (box[0], y, box[2], min(box[3], y + h / 2)), BAND_WIDTH / img.width)
+    return sets
+
+
 class BuildScan:
     """빌드 편집 화면의 '게임 화면에서 모드 읽기'"""
 
@@ -406,8 +417,8 @@ class BuildScan:
             sets = [scr["lines"]] + ([scr["alt"]] if scr.get("alt") else [])
             box = equip_box([ln for s in sets for ln in s], w, h)
             if scr.get("image") is not None:
-                try:  # 장착 칸만 크게 키워서 한 번 더
-                    extra = ocr.read_box(scr["image"], box, ZOOM)
+                try:  # 장착 칸만 크게 키워서 더
+                    extra = read_equip(scr["image"], box)
                     sets += extra
                     _debug(box, extra)
                 except ocr.OcrError:

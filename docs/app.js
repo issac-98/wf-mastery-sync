@@ -2862,6 +2862,8 @@
   const RV_FIRST = ["critical_chance", "critical_damage", "multishot", "base_damage_/_melee_damage", "status_chance", "fire_rate_/_attack_speed",
     "range", "toxin_damage", "heat_damage", "cold_damage", "electric_damage", "slash_damage", "impact_damage", "puncture_damage"];
   const isRiven = (e) => e?.n === "Riven Mod";
+  // 근접 모드를 끼는 동반자 무기: 하운드 무기(라세르텐·아카텐·바토텐)와 디컨스트럭터 (나머지는 소총·산탄총 모드)
+  const petMelee = (it) => it?.slot === "companion_weapon" && (/하운드/.test(it.wtype || "") || /^deconstructor/.test(it.key || ""));
   function rivenType(slot, wtype) {  // 마켓 리벤 옵션의 무기 종류
     if (slot === "melee" || slot === "melee-x") return "melee";
     if (slot === "archweapon") return "archgun";
@@ -2976,6 +2978,7 @@
     if (it.exalted) return it.slot === "melee" ? (it.stance ? ["melee", "stance"] : ["melee"]) : it.slot === "archweapon" ? ["archgun"] : [it.slot];  // 리벤 없음
     if (it.slot === "warframe") return ["warframe"];
     if (it.slot === "companion") return ["companion"];
+    if (petMelee(it)) return ["melee", "riven"];
     if (it.slot === "companion_weapon") return /산탄/.test(it.wtype) ? ["shotgun", "riven"] : ["primary", "shotgun", "riven"];
     if (it.slot === "archwing") return ["archwing"];
     if (it.slot === "archweapon") return ["archgun", "riven"];
@@ -3056,7 +3059,7 @@
       : "칸을 누르면 그 칸에 맞는 모드만 보입니다. 극성(포르마)·랭크도 거기서 바꿉니다.";
     const rk = keys.find((k) => isRiven(WR.slots[k]));  // 리벤 모드를 넣으면 추천 옵션 고르기
     $("#wRiven").hidden = !rk;
-    $("#wRiven").innerHTML = rk ? rvEditHtml(WR.slots[rk].rv, RV_ATTRS, rivenType(it.slot, it.wtype)) : "";
+    $("#wRiven").innerHTML = rk ? rvEditHtml(WR.slots[rk].rv, RV_ATTRS, rivenType(petMelee(it) ? "melee" : it.slot, it.wtype)) : "";
     if (rk && !RV_ATTRS) rvAttrs().then(() => { if (WR.item === it) renderBuild(); });
     if (it.slot === "warframe") renderShards();
   }

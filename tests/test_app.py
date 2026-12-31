@@ -4168,3 +4168,33 @@ def test_companion_weapon_list_filter():
             assert any(p.get("slot") == "eq." + s for path, p in got if path == "posts")
     finally:
         share._req = old
+
+def test_report_lacerten_20261231():
+    """버그 신고: 라세르텐(하운드 무기)은 근접 모드 — 모드 종류가 소총·산탄총이라 하나도 못 찾았음. 장착 칸은 띠로도 나눠 읽기"""
+    import re
+    from pathlib import Path
+    from wf_mastery_sync import modscan, ocr
+    root = Path(__file__).resolve().parent.parent
+    pc = (root / "wf_mastery_sync/data/web/builds.js").read_text(encoding="utf-8")
+    ph = (root / "docs/app.js").read_text(encoding="utf-8")
+    rule = [re.search(r"const petMelee = .*", s).group(0).strip() for s in (pc, ph)]
+    assert rule[0] == rule[1] and all('if (petMelee(it)) return ["melee", "riven"];' in s for s in (pc, ph))
+    from wf_mastery_sync.library import load_curated
+    got = {it["en"] for it in load_curated()["items"] if it["slot"] == "companion_weapon"
+           and ("하운드" in it.get("wtype", "") or it["en"].lower().startswith("deconstructor"))}
+    assert got == {"Lacerten", "Akaten", "Batoten", "Deconstructor", "Deconstructor Prime"}
+    lines = [{"text": "컨디션 오버로드", "x": 1010, "y": 426, "w": 206, "h": 29}, {"text": "마그네틱 러쉬", "x": 2007, "y": 607, "w": 175, "h": 29}]
+    box = (697, 173, 2560, 801)
+    assert not modscan.parse(lines, 2560, 1440, ["primary", "shotgun", "riven"], box)["mods"]
+    assert [m["k"] for m in modscan.parse(lines, 2560, 1440, ["melee", "riven"], box)["mods"]] == ["컨디션 오버로드", "마그네틱 러쉬"]
+
+    class Img:
+        width = 2560
+    calls, old = [], ocr.read_box
+    ocr.read_box = lambda img, b, scale: calls.append((b, scale)) or [[]]
+    try:
+        assert len(modscan.read_equip(Img, box)) == 4
+    finally:
+        ocr.read_box = old
+    assert calls[0][0] == box and calls[1][0][1] == box[1] and calls[3][0][3] == box[3]  # 위에서 아래까지 빠짐없이
+    assert calls[2][0][1] < calls[1][0][3] and calls[3][0][1] < calls[2][0][3]

@@ -27,7 +27,7 @@ build_exe.bat
 
 :: 따로 할 때
 python -m pip install -r requirements.txt pyinstaller pytest
-python -m pytest -q tests                 :: 전부 통과해야 함 (지금 95개)
+python -m pytest -q tests                 :: 전부 통과해야 함 (지금 96개)
 python -m PyInstaller --noconfirm --clean wf-mastery-sync.spec
 python tools\make_release.py              :: release\wf-mastery-sync-v<버전>-windows.zip + SHA256SUMS.txt
 python tools\build_mobile.py              :: docs\data\*.json (휴대폰용 고정 데이터) — 버전 올릴 때마다
@@ -513,6 +513,8 @@ python tools\build_worldko.py <export-plus 폴더> <WFCD json 폴더>  :: world.
 
 - 2.40.4 (설정 변경 없음) 빌드 목록 '동반자 무기' 칸: PC `#bSlot` '동반자'(예전엔 `pet` = 둘 다)를 `companion`·`companion_weapon` 둘로,
   휴대폰 빌드 탭 칩 '동반자'·'동반자 무기'(`data-b` = 글 slot). `share.SLOT_GROUPS`의 `pet`은 남겨 둠.
+  버그 신고(라세르텐 '찾은 모드: 없음'): 하운드 무기 3개·디컨스트럭터는 근접 모드(위키) → PC `builds.js` ↔ 휴대폰 `docs/app.js` `petMelee`(모드 종류·리벤 옵션).
+  읽기는 `modscan.read_equip`(장착 칸을 반 높이씩 겹치는 세 띠로 더 읽음, 화면 폭 3200 기준) — 커뮤니티 빌드 글 화면 12장에서 모드 108개 중 100 → 105개, 잘못 읽은 것은 그대로.
 
 - 설정 v21 (프로그램 버전과 따로, SQL Editor 에서 한 번 실행) 관리자 '사람 관리'에 글·댓글이 없는 친구도: `wf_list_people`이 친구 통계 자리
   (`wf_collections` 이름 · `user_data` snapshot 이름)도 읽고, `_wf_key_of`(태그·관리자 지정 대상 찾기)도 같이 — 그래서 `language plpgsql`로 바꿈
