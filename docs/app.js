@@ -2285,6 +2285,9 @@
       params.board = "eq.build";
       params.item_key = `in.(${ITEMS.filter((it) => it.s === "exalted" || it.fr?.[0]).map((it) => `"${String(it.k).replace(/["\\]/g, "")}"`).join(",")})`;
       params.order = order;
+    } else if (C.board === "companion" || C.board === "companion_weapon") {  // 동반자·동반자 무기 빌드 (글 slot 그대로)
+      params.board = "eq.build";
+      params.slot = "eq." + C.board;
     } else if (C.board) params.board = "eq." + C.board;
     else params.board = "neq.build";  // 커뮤니티 '전체' (빌드는 '빌드' 탭에)
     const w = String(C.q || "").replace(/[,()*:."'\\%]/g, " ").trim().split(/\s+/)[0];

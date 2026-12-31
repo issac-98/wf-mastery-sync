@@ -13,7 +13,7 @@
   PC와 같은 비밀번호(또는 게임 닉네임)로 연결해 컬렉션·체크·도감·월드·커뮤니티·알림을 쓴다 (숙제는 2.32.0부터 PC만). 빌드 도구 없음(순수 HTML/JS/CSS).
 - **안드로이드 앱**: `android/` (휴대폰 웹앱을 감싼 WebView 앱, 버전은 따로 — 아래 '안드로이드 앱').
 - **디스코드 봇 '스토커'**: Edge Function `discord-build` (`/빌드`·`/다운로드`·`/월드`) — 아래 '디스코드 봇'.
-- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.40.3), Supabase 설정 **v22** (`supabase/setup.sql` 맨 위),
+- **현재 버전**: `wf_mastery_sync/__init__.py`의 `__version__` (이 파일을 쓸 때 2.40.4), Supabase 설정 **v22** (`supabase/setup.sql` 맨 위),
   안드로이드 1.8.0.
 - UI·주석·커밋 설명은 한국어. 화면 문구는 "~입니다·~됩니다"(2.18.0부터, 사용자가 "~해요"는 AI 같다고 함), 부탁은 "~해 주세요"·"~하세요" 그대로.
   디스코드 봇 `/다운로드` 맨 아래 줄 "문제나 버그가 있으면 양윤석한테 카톡하셈"은 사용자가 정한 문구라 그대로. 컴퓨터를 잘 모르는 친구도 쓰게 선택지는 적게.
@@ -27,7 +27,7 @@ build_exe.bat
 
 :: 따로 할 때
 python -m pip install -r requirements.txt pyinstaller pytest
-python -m pytest -q tests                 :: 전부 통과해야 함 (지금 94개)
+python -m pytest -q tests                 :: 전부 통과해야 함 (지금 95개)
 python -m PyInstaller --noconfirm --clean wf-mastery-sync.spec
 python tools\make_release.py              :: release\wf-mastery-sync-v<버전>-windows.zip + SHA256SUMS.txt
 python tools\build_mobile.py              :: docs\data\*.json (휴대폰용 고정 데이터) — 버전 올릴 때마다
@@ -510,6 +510,9 @@ python tools\build_worldko.py <export-plus 폴더> <WFCD json 폴더>  :: world.
 
 - 2.40.3 (설정 v22) 버그 신고 글 '해결됨'·'처리 전': `posts.solved` 재사용, `wf_set_solved`가 `bug`도 받음(쓴 사람·관리자, 답 채택 없음).
   v21 서버면 버튼을 눌렀을 때 '질문·나눔 글에서만' 오류만 뜸. 예전 버전 화면에는 표시가 안 보일 뿐. 알림 규칙은 안 바꿈.
+
+- 2.40.4 (설정 변경 없음) 빌드 목록 '동반자 무기' 칸: PC `#bSlot` '동반자'(예전엔 `pet` = 둘 다)를 `companion`·`companion_weapon` 둘로,
+  휴대폰 빌드 탭 칩 '동반자'·'동반자 무기'(`data-b` = 글 slot). `share.SLOT_GROUPS`의 `pet`은 남겨 둠.
 
 - 설정 v21 (프로그램 버전과 따로, SQL Editor 에서 한 번 실행) 관리자 '사람 관리'에 글·댓글이 없는 친구도: `wf_list_people`이 친구 통계 자리
   (`wf_collections` 이름 · `user_data` snapshot 이름)도 읽고, `_wf_key_of`(태그·관리자 지정 대상 찾기)도 같이 — 그래서 `language plpgsql`로 바꿈

@@ -4148,3 +4148,23 @@ def test_bosses_rules_same_pc_phone():
     assert pc == phone
     for name in ("function bsCount", "function bsRowHtml", "function bsBodyHtml"):
         assert name in pc
+
+
+def test_companion_weapon_list_filter():
+    """빌드 목록의 동반자·동반자 무기 칸이 따로 (PC 칸·휴대폰 칩, 글 slot 그대로)"""
+    from pathlib import Path
+    from wf_mastery_sync import share
+    root = Path(__file__).resolve().parent.parent
+    pc = (root / "wf_mastery_sync/data/web/index.html").read_text(encoding="utf-8")
+    ph = (root / "docs/index.html").read_text(encoding="utf-8")
+    got = []
+    old = share._req
+    share._req = lambda m, path, params=None, body=None: got.append((path, params or {})) or []
+    try:
+        for s in ("companion", "companion_weapon"):
+            assert f'data-v="{s}"' in pc and f'data-b="{s}" data-m="build"' in ph
+            got.clear()
+            share.list_posts(board="build", slot=s)
+            assert any(p.get("slot") == "eq." + s for path, p in got if path == "posts")
+    finally:
+        share._req = old
